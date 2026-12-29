@@ -102,12 +102,13 @@ function loadBundledClient(options: {
 test('Wave C-1: Single-anchor navigation hides duplicate Home topbar studio btn in standalone, renders Home 3-layer focus cards + wallet callouts + dual amounts, and cleans HomeActivityBar', () => {
   const env = loadBundledClient({ lang: 'zh' })
   try {
-    // 29 static shared-safe slots & sidebar.panellist === 1 strictly conserved (7 dynamic standalone slots mount only in standalone mode)
-    assert.equal(env.activeRegs().length, 29, 'static shared-safe slot count must stay exactly 29')
+    // 27 static shared-safe slots (shared keeps 1 panellist; standalone mounts 管家设置 + trailing + main + suppresses settings.section = 35 active)
+    assert.equal(env.activeRegs().length, 27, 'static shared-safe slot count must stay exactly 27')
     assert.equal(env.activeRegs().filter((r) => r.opts.name === 'sidebar.panellist').length, 1)
 
     env.plugin.fusionStore.setSnapshotData(STANDALONE_SNAPSHOT)
-    assert.equal(env.activeRegs().length, 36, 'standalone active slot count must be 29 static + 7 dynamic = 36')
+    assert.equal(env.activeRegs().length, 35, 'standalone active slot count must be 27 - 1 + 9 = 35')
+    assert.equal(env.activeRegs().filter((r) => r.opts.name === 'sidebar.panellist').length, 2)
     const HomeView = env.plugin.components.HomeView
     const homeHtml = renderToStaticMarkup(React.createElement(HomeView, {
       t: tZh,

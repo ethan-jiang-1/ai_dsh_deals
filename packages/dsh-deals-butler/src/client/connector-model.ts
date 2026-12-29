@@ -540,6 +540,7 @@ export interface ConnectorOverlayState {
   hubTab: ConfigHubTab
   selectedArchetypeId: string | null
   previousPanelId: string | null
+  deepLinkOrigin: { readonly panelId: string | null; readonly label: string } | null
   configPerspective: ConfigPerspective
   configTab: ConfigTab
   offlineMode: boolean
@@ -718,6 +719,7 @@ function initialState(): ConnectorOverlayState {
     hubTab: 'sources',
     selectedArchetypeId: null,
     previousPanelId: 'deals',
+    deepLinkOrigin: null,
     configPerspective: 'ai',
     configTab: 'systems',
     offlineMode: false,
@@ -1374,6 +1376,16 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
       remoteServices.connectors = null
       remoteServices.mcpManager = null
       remoteServices.connectorAccounts = null
+      if (boundLayout && typeof boundLayout.panelInfo?.subscribe === 'function') {
+        const offPanel = boundLayout.panelInfo.subscribe(() => {
+          const active = boundLayout?.panelInfo?.getSnapshot?.()?.activePanelId
+          if (active !== CONFIG_HUB_PANEL_ID && state.deepLinkOrigin !== null) {
+            state = { ...state, deepLinkOrigin: null }
+            emit()
+          }
+        })
+        if (typeof offPanel === 'function') remoteScopeDisposers.push(offPanel)
+      }
       if (!ctx || typeof ctx.inject !== 'function') return
       const injectFn = ctx.inject.bind(ctx)
       const mountRemote = <K extends keyof RemoteServiceBag>(
@@ -2118,16 +2130,26 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
       }
     },
     isConfigHubMounted: () => configHubMounted,
-    openConfigHub(tab: ConfigHubTab = 'sources', perspective?: ConfigPerspective, archetypeId?: string) {
+    openConfigHub(
+      tab: ConfigHubTab = 'sources',
+      perspective?: ConfigPerspective,
+      archetypeId?: string,
+      opts?: { readonly originLabel?: string },
+    ) {
+      const normalizedTab: ConfigHubTab = tab === 'lineage' ? 'sources' : tab
       const currentPanel = boundLayout?.panelInfo?.getSnapshot?.()?.activePanelId
       const nextPrevious = currentPanel !== undefined && currentPanel !== CONFIG_HUB_PANEL_ID
         ? currentPanel
         : state.previousPanelId
+      const originLabel = typeof opts?.originLabel === 'string' && opts.originLabel.trim() !== ''
+        ? opts.originLabel.trim()
+        : null
       state = {
         ...state,
         activeView: 'none',
-        hubTab: tab,
+        hubTab: normalizedTab,
         previousPanelId: nextPrevious,
+        deepLinkOrigin: originLabel !== null ? { panelId: nextPrevious, label: originLabel } : null,
         ...(perspective ? { configPerspective: perspective } : {}),
         ...(archetypeId !== undefined ? { selectedArchetypeId: archetypeId || null } : {}),
       }
@@ -2135,6 +2157,9 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
       if (configHubMounted && typeof boundLayout?.selectPanel === 'function') {
         try { boundLayout.selectPanel(CONFIG_HUB_PANEL_ID) } catch { /* noop */ }
       }
+      api.ensureRemoteSynced()
+    },
+    ensureRemoteSynced() {
       if (state.rpcStatus === 'idle' && (remoteServices.pluginManager || remoteServices.connectors)) {
         void api.syncRemoteRuntime()
       }
@@ -2144,11 +2169,10 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
       emit()
     },
     setHubTab(tab: ConfigHubTab) {
-      state = { ...state, hubTab: tab }
+      const normalizedTab: ConfigHubTab = tab === 'lineage' ? 'sources' : tab
+      state = { ...state, hubTab: normalizedTab }
       emit()
-      if (state.rpcStatus === 'idle' && (remoteServices.pluginManager || remoteServices.connectors)) {
-        void api.syncRemoteRuntime()
-      }
+      api.ensureRemoteSynced()
     },
     setAdvancedDraft(patch: Partial<AdvancedConfigDraft>) {
       state = { ...state, advancedDraft: { ...state.advancedDraft, ...patch } }
@@ -2159,10 +2183,12 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
       emit()
     },
     returnFromConfigHub(fallbackPanelId = 'deals', forceFallback = false) {
-      state = { ...state, activeView: 'none', aiSecretError: null, addFormError: null }
+      const targetPanel = forceFallback
+        ? fallbackPanelId
+        : (state.deepLinkOrigin ? state.deepLinkOrigin.panelId : state.previousPanelId)
+      state = { ...state, activeView: 'none', deepLinkOrigin: null, aiSecretError: null, addFormError: null }
       emit()
       if (typeof boundLayout?.selectPanel === 'function') {
-        const targetPanel = forceFallback ? fallbackPanelId : state.previousPanelId
         try {
           boundLayout.selectPanel(targetPanel)
         } catch {
@@ -2259,6 +2285,15 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
         ...state,
         official: state.official.map((c): OfficialConnectorItem => (c.id === id && c.phase === 'connected' ? { ...c, enabledForTurn: !c.enabledForTurn } : c)),
         custom: state.custom.map((c): CustomMcpItem => (c.id === id && c.phase === 'connected' ? { ...c, enabledForTurn: !c.enabledForTurn } : c)),
+      }
+      emit()
+    },
+    resetTurnSources() {
+      sourceToggleOverrides.clear()
+      state = {
+        ...state,
+        official: state.official.map((c): OfficialConnectorItem => (c.phase === 'connected' ? { ...c, enabledForTurn: true } : c)),
+        custom: state.custom.map((c): CustomMcpItem => (c.phase === 'connected' ? { ...c, enabledForTurn: true } : c)),
       }
       emit()
     },

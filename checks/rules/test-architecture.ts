@@ -65,8 +65,8 @@ export const LEGACY_REGRESSION_TEST_FILES: ReadonlySet<string> = new Set([
   'tests/tools/tool-guard-regressions.tooling.test.ts',
 ])
 
-/** Downward-only ratchet baselines (lowered in Wave 1B from 1734 / 21). */
-export const MAX_TESTS_EXPLICIT_ANY = 1580
+/** Downward-only ratchet baselines (lowered in Wave 1B from 1734 / 21; V10 lowered explicit any from 1580 to 1575). */
+export const MAX_TESTS_EXPLICIT_ANY = 1575
 export const MAX_CLIENT_HOOKS_TEST_FILES = 12
 
 const ACTIVE_BUG_FILE_RE = /^BUG-(\d{3,5})-[a-z0-9]+(?:-[a-z0-9]+)*\.md$/

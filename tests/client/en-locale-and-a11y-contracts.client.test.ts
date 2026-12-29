@@ -27,7 +27,7 @@ const tZh = (key: string): string => flatZh[key] ?? key
 const tEn = (key: string): string => flatEn[key] ?? key
 const render = (el: React.ReactElement): string => renderToStaticMarkup(el)
 
-test('BUG-486/488/510: long-name wrapping, warn contrast token, and ledger dock title wrapping are in CSS', () => {
+test('BUG-486/488/510: long-name wrapping, warn contrast token, and V10 retired dock / new hub & chip CSS', () => {
   assert.match(CSS, /\.dbt-v8-card-name\s*\{[^}]*overflow-wrap:\s*anywhere/, 'deal card name must wrap long unbroken names')
   assert.match(CSS, /\.dbt-v8-drawer-title\s*\{[^}]*overflow-wrap:\s*anywhere/, 'drawer title must wrap long unbroken names')
   assert.match(CSS, /\.dbt-v8-urgent-card\.is-warn \.dbt-v8-urgent-meta\s*\{[^}]*color:\s*#b45309/, 'light warn-card amount must use the measured accessible amber-700')
@@ -36,9 +36,9 @@ test('BUG-486/488/510: long-name wrapping, warn contrast token, and ledger dock 
     /body\[data-ds-dark-theme\] \.dbt-v8-urgent-card\.is-warn \.dbt-v8-urgent-meta[^{]*\{[^}]*--dsw-alias-state-warn-primary/,
     'dark warn-card amount must use the accessible real DSH dark warn token under body[data-ds-dark-theme]',
   )
-  const dockTitleRule = /\.dbt-ledger-dock-title\s*\{([^}]*)\}/.exec(SHELL_CSS)?.[1] ?? ''
-  assert.equal(dockTitleRule.includes('white-space: nowrap'), false, 'EN Data & Rules dock title must not be clipped by nowrap')
-  assert.match(dockTitleRule, /white-space:\s*normal/)
+  assert.equal(SHELL_CSS.includes('.dbt-ledger-dock'), false, 'V10 must retire obsolete .dbt-ledger-dock CSS')
+  assert.equal(SHELL_CSS.includes('.dbt-hub-context-strip'), true, 'V10 must style .dbt-hub-context-strip in SHELL_CSS')
+  assert.equal(SHELL_CSS.includes('.dbt-excluded-source-chip'), true, 'V10 must style .dbt-excluded-source-chip in SHELL_CSS')
 })
 
 test('BUG-490: stage filter pills expose aria-pressed and exactly one is selected', () => {

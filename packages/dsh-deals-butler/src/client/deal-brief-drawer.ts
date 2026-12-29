@@ -126,7 +126,7 @@ interface DealBriefDrawerProps {
     prompt: string,
     anchorMeta?: { anchorId?: string; anchorLabel?: string; autoParkedText?: string },
   ) => unknown
-  readonly onOpenStudioArchetype?: (archetypeId: string) => void
+  readonly onOpenStudioArchetype?: (archetypeId: string, originLabel?: string) => void
 }
 
 function safeBigIntToNumber(v: bigint): number | null {
@@ -825,7 +825,7 @@ export function createDealBriefDrawer(
                 type: 'button',
                 className: 'dbt-btn dbt-btn-ghost',
                 'data-testid': 'v8-open-archetype-studio-btn',
-                onClick: () => onOpenStudioArchetype(deal.archetypeId),
+                onClick: () => onOpenStudioArchetype(deal.archetypeId, deal.displayName || deal.name),
               }, t('v8.drawerOpenStudioBtn'))
               : null,
           ),

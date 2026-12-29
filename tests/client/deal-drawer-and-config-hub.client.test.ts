@@ -159,7 +159,7 @@ test('Wave B-1: DealBriefDrawer fixes meeting-note mislabel, duplicate risk tile
   jbMount.unmount()
 })
 
-test('Wave B-2: Config Hub unifies name to 资料与规程, cleans Tab 1/2/3/4, switches Tab 3 to percentage inputs + canonical IDs + collapsed legacy rules, and makes Tab 4 default empty', () => {
+test('Wave B-2: Config Hub unifies name to 管家设置, consolidates Tab 1 sources+lineage with raw paths collapsed, switches Tab 3 to percentage inputs + canonical IDs + collapsed legacy rules, and makes Tab 3(advanced) default empty', () => {
   const ssrUi = createUiPrimitives(React)
   const hookUi = createUiPrimitives(hookReact)
   const fusion = createSessionFusionStore()
@@ -179,29 +179,27 @@ test('Wave B-2: Config Hub unifies name to 资料与规程, cleans Tab 1/2/3/4, 
   })
   const renderHub = (translator: (k: string) => string) => renderToStaticMarkup(React.createElement(Hub as any, { t: translator }))
 
-  // Unified name across locales
-  assert.equal(zh.hubNavTitle, '资料与规程')
+  // Unified name across locales (V10: 管家设置)
+  assert.equal(zh.hubNavTitle, '管家设置')
   assert.equal(zh.studioModeTitle, '资料与规程')
   assert.equal(zh.dockOpenStudio, '资料与规程')
   assert.equal(zh.settingsHubUpgradeTitle.includes('已升级至全幅工作区'), false, 'Settings title must drop developer changelog wording')
   assert.equal(zh.settingsHubUpgradeDesc.includes('为避免在窄弹窗内挤压表格'), false, 'Settings desc must drop developer changelog wording')
 
-  // Tab 1: sources — active local folder hero + single AI button + zero banned jargon
+  // Tab 1: merged sources + lineage — active local folder hero + single AI button + 已读取 + collapsed raw paths + zero banned jargon
   conn.setHubTab('sources')
   const tab1Html = renderHub(tZh)
-  assert.match(tab1Html, /资料与规程/)
+  assert.match(tab1Html, /管家设置/)
   assert.match(tab1Html, /data-testid="intake-local-hero"/)
+  assert.match(tab1Html, /data-testid="lineage-card-view"/)
+  assert.match(tab1Html, /已读取/, 'merged Tab 1 must localize rulesSource status to 已读取')
+  assert.doesNotMatch(tab1Html, />read</, 'merged Tab 1 must not leak raw English status "read"')
   assert.equal((tab1Html.match(/查看接入向导/g) ?? []).length, 1, 'Tab 1 must show only one setup guide CTA instead of duplicating it')
-  const tab1Text = stripTags(tab1Html).toLowerCase()
+  const tab1WithoutRaw = tab1Html.replace(/<details[^>]*data-testid="lineage-raw-paths"[^>]*>[\s\S]*?<\/details>/g, '')
+  const tab1Text = stripTags(tab1WithoutRaw).toLowerCase()
   for (const term of BOSS_BANNED_JARGON) {
     assert.equal(tab1Text.includes(term.toLowerCase()), false, `Tab 1 leaked banned jargon "${term}"`)
   }
-
-  // Tab 2: lineage — Chinese 已读取 (no raw English 'read') + business-friendly names
-  conn.setHubTab('lineage')
-  const tab2Html = renderHub(tZh)
-  assert.match(tab2Html, /已读取/, 'Tab 2 must localize rulesSource status to 已读取')
-  assert.doesNotMatch(tab2Html, />read</, 'Tab 2 must not leak raw English status "read"')
 
   // Tab 3: rules — percentage inputs + canonical IDs + active deal count + collapsed legacy rules
   conn.setHubTab('rules')
@@ -301,7 +299,7 @@ test('Wave B-4 (Adversarial P1/P2 guards): table KV pills preserve money keys wi
   }))
   assert.doesNotMatch(drawerHtml, /周敏；金额/, 'formatReadableExcerpt must not strip = and glue 金额 onto 负责人 KV pill')
 
-  // Tab 2 lineage count badge must match LineageCardView total (8 tables + 10 docs + 1 snapshot + 1 rules = 20, NOT shadow 18)
+  // Merged Tab 1 (sources) count badge must match LineageCardView total (8 tables + 10 docs + 1 snapshot + 1 rules = 20)
   const fusion = createSessionFusionStore()
   fusion.setSnapshotData(STANDALONE_SNAPSHOT)
   const conn = createConnectorOverlayStore(fusion)
@@ -316,7 +314,7 @@ test('Wave B-4 (Adversarial P1/P2 guards): table KV pills preserve money keys wi
     RulesStudioView: stub,
   })
   const hubHtml = renderToStaticMarkup(React.createElement(Hub as React.ComponentType<Record<string, unknown>>, { t: tZh }))
-  assert.match(hubHtml, /data-testid="config-hub-tab-lineage"[^>]*><span>[^<]+<\/span><span[^>]*>20<\/span>/, 'Tab 2 lineage count badge must match LineageCardView total (20)')
+  assert.match(hubHtml, /data-testid="config-hub-tab-sources"[^>]*><span>[^<]+<\/span><span[^>]*>20<\/span>/, 'Merged Tab 1 sources count badge must match LineageCardView total (20)')
 
   // Tab 3 negative bps percent input (-5%) must be accepted for archetypes with min: -10000
   assert.equal(

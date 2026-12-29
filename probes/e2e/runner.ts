@@ -137,9 +137,9 @@ function formatBoardMoney(cents: number, locale: 'zh' | 'en'): string {
   return formatCompactMoney(cents, '', locale === 'en' ? 'en' : 'zh')
 }
 
-/** V9 single anchor: the footer ledger dock is the only route into ConfigHub (standalone). */
+/** V10 single anchor: left-sidebar 管家设置 / Butler Settings opens ConfigHub (standalone). */
 async function openConfigHubFromSidebar(session: E2eSession, tab: 'sources' | 'rules' = 'sources'): Promise<void> {
-  await session.click('[data-testid="deals-ledger-dock"] .dbt-ledger-dock-trigger')
+  await session.click('button[aria-label="管家设置"], button[aria-label="Butler Settings"]')
   await session.waitForSelector('[data-testid="deals-config-hub"]')
   if (tab === 'rules') {
     await session.click('[data-testid="config-hub-tab-rules"]')
@@ -603,8 +603,8 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       await session.click('[data-testid="v8-open-archetype-studio-btn"]')
       await session.waitForSelector('[data-testid="deals-config-hub"]')
       await session.screenshot('01-studio-after-jump.png')
-      // V9 single anchor: entered from a drawer means the session-only return button is absent;
-      // return through the left DSH panel entry (眼前生意 / Deals) instead.
+      // V10 deep-link origin: entering from a deal drawer renders the contextual return strip/button;
+      // direct left-sidebar entry omits it. Returning via left-sidebar 眼前生意 / Deals clears the drawer.
       const returnButtonPresent = await session.evaluate<boolean>('Boolean(document.querySelector(\'[data-testid="config-hub-return-btn"]\'))')
       const returnedHome = await returnToDealsPanel(session)
       const staleDrawerOpen = await session.evaluate<boolean>('Boolean(document.querySelector(\'[data-testid="v8-deal-drawer"]\'))')
@@ -626,7 +626,7 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       return {
         screenshotName: '02-after-return.png',
         oracle: {
-          ok: !returnButtonPresent && returnedHome && !staleDrawerOpen && csrfStatus === 403,
+          ok: returnButtonPresent && returnedHome && !staleDrawerOpen && csrfStatus === 403,
           summary: `returnButtonPresent=${returnButtonPresent}, returnedViaSidebar=${returnedHome}, staleDrawerAfterStudioReturn=${staleDrawerOpen}, csrfMissingIntentStatus=${csrfStatus}`,
         },
       }
@@ -983,13 +983,41 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       }
     })
 
-    await session.step('en-studio-and-configbay', 'Sweep ConfigHub tabs (Sources, Lineage, Rules, Advanced) in real EN locale', async () => {
+    await session.step('en-studio-and-configbay', 'Sweep V10 3 ConfigHub tabs (Sources+Lineage, Rules, Advanced) in real EN locale', async () => {
       await openConfigHubFromSidebar(session, 'sources')
       await session.click('[data-testid="config-hub-tab-sources"]')
       await waitForFrames(session.evaluate, 3)
-      const srcText = await session.evaluate<string>('document.querySelector(\'[data-testid="deals-config-hub"]\')?.innerText ?? ""')
-      await session.click('[data-testid="config-hub-tab-lineage"]')
-      await waitForFrames(session.evaluate, 3)
+      const intakeText = await session.evaluate<string>('document.querySelector(\'[data-testid="deals-common-intake"]\')?.innerText ?? ""')
+      const hubChromeText = await session.evaluate<string>(`(() => {
+        const header = document.querySelector('[data-testid="studio-mode-topbar"]')?.innerText ?? '';
+        const tabs = document.querySelector('.dbt-hub-tabs')?.innerText ?? '';
+        const lineageHeading = document.querySelector('[data-testid="hub-sources-lineage"] .dbt-hub-section-title')?.innerText ?? '';
+        return [header, tabs, lineageHeading].filter(Boolean).join('\\n');
+      })()`)
+      const lineageText = await session.evaluate<string>('document.querySelector(\'[data-testid="lineage-card-view"]\')?.innerText ?? ""')
+      const snapForLineage = await session.fetchSnapshot<{
+        readonly overview?: { readonly sources?: readonly { readonly file?: string; readonly sheet?: string }[]; readonly unknowns?: readonly { readonly item?: string; readonly reason?: string; readonly needed?: string }[] }
+        readonly health?: { readonly sources?: readonly { readonly file?: string; readonly sheet?: string }[]; readonly unknowns?: readonly { readonly item?: string; readonly reason?: string; readonly needed?: string }[] }
+        readonly quotes?: { readonly sources?: readonly { readonly file?: string; readonly sheet?: string }[]; readonly unknowns?: readonly { readonly item?: string; readonly reason?: string; readonly needed?: string }[] }
+        readonly dealBoard?: { readonly unknowns?: readonly { readonly item?: string; readonly reason?: string; readonly needed?: string }[] }
+        readonly rulesSource?: { readonly file?: string }
+      }>()
+      const rawSnap = snapForLineage.payload
+      const lineageDataValues = [
+        ...(rawSnap?.overview?.sources ?? []),
+        ...(rawSnap?.health?.sources ?? []),
+        ...(rawSnap?.quotes?.sources ?? []),
+      ].flatMap((s) => [s.file, s.sheet])
+        .concat(
+          rawSnap?.rulesSource?.file ?? '',
+          ...(rawSnap?.overview?.unknowns ?? []).flatMap((u) => [u.item, u.reason, u.needed]),
+          ...(rawSnap?.health?.unknowns ?? []).flatMap((u) => [u.item, u.reason, u.needed]),
+          ...(rawSnap?.quotes?.unknowns ?? []).flatMap((u) => [u.item, u.reason, u.needed]),
+          ...(rawSnap?.dealBoard?.unknowns ?? []).flatMap((u) => [u.item, u.reason, u.needed]),
+        )
+      const intakeCjkAll = intakeText.match(/[\u4e00-\u9fff]+/g) ?? []
+      const hubChromeCjkAll = hubChromeText.match(/[\u4e00-\u9fff]+/g) ?? []
+      const lineageResidualCjk = residualCjkTokens(lineageText, lineageDataValues)
       await session.click('[data-testid="config-hub-tab-rules"]')
       await session.waitForSelector('[data-testid="archetype-hub-view"]')
       const studioText = await session.evaluate<string>('document.querySelector(\'[data-testid="archetype-hub-view"]\')?.innerText ?? ""')
@@ -998,16 +1026,14 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       await session.waitForSelector('[data-testid="deals-config-bay"]')
       const bayText = await session.evaluate<string>('document.querySelector(\'[data-testid="deals-config-bay"]\')?.innerText ?? ""')
       await session.screenshot('04-en-configbay.png')
-      const srcCjkAll = srcText.match(/[\u4e00-\u9fff]+/g) ?? []
       const studioCjkAll = studioText.match(/[\u4e00-\u9fff]+/g) ?? []
       const bayCjkAll = bayText.match(/[\u4e00-\u9fff]+/g) ?? []
-      const srcCjk = srcCjkAll.slice(0, 6)
       const studioCjk = studioCjkAll.slice(0, 6)
       const bayCjk = bayCjkAll.slice(0, 6)
       return {
         oracle: {
-          ok: srcText.length > 50 && studioText.length > 50 && bayText.length > 50 && srcCjkAll.length === 0 && studioCjkAll.length === 0 && bayCjkAll.length === 0,
-          summary: `srcLen=${srcText.length}, studioLen=${studioText.length}, bayLen=${bayText.length}, srcCjkCount=${srcCjkAll.length}, studioCjkCount=${studioCjkAll.length}, bayCjkCount=${bayCjkAll.length}, srcCjkSample=[${srcCjk.join('|')}], studioCjkSample=[${studioCjk.join('|')}], bayCjkSample=[${bayCjk.join('|')}]`,
+          ok: hubChromeText.length > 10 && intakeText.length > 20 && lineageText.length > 20 && studioText.length > 50 && bayText.length > 50 && hubChromeCjkAll.length === 0 && intakeCjkAll.length === 0 && lineageResidualCjk.length === 0 && studioCjkAll.length === 0 && bayCjkAll.length === 0,
+          summary: `chromeLen=${hubChromeText.length}, intakeCjkCount=${intakeCjkAll.length}, chromeCjkCount=${hubChromeCjkAll.length}, lineageResidualCjkCount=${lineageResidualCjk.length}, lineageResidualSample=[${lineageResidualCjk.slice(0, 6).join('|')}], studioLen=${studioText.length}, bayLen=${bayText.length}, studioCjkCount=${studioCjkAll.length}, bayCjkCount=${bayCjkAll.length}, studioCjkSample=[${studioCjk.join('|')}], bayCjkSample=[${bayCjk.join('|')}]`,
         },
       }
     })
@@ -1383,18 +1409,15 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       }
     })
 
-    await session.step('confighub-jargon-secret-and-it-tabs', 'Audit Sources 21-term zero-jargon, Lineage unknowns, AI secret block, and IT 4 tabs', async () => {
+    await session.step('confighub-jargon-secret-and-it-tabs', 'Audit Sources+Lineage 21-term zero-jargon, unknowns, AI secret block, and IT 4 tabs', async () => {
       await openConfigHubFromSidebar(session, 'sources')
       await session.click('[data-testid="config-hub-tab-sources"]')
       await waitForFrames(session.evaluate, 3)
       const srcText = await session.evaluate<string>('document.querySelector(\'[data-testid="deals-config-hub"]\')?.innerText ?? ""')
       const leakedJargon = BOSS_BANNED_JARGON.filter((w) => srcText.includes(w))
-      await session.click('[data-testid="config-hub-tab-lineage"]')
-      await waitForFrames(session.evaluate, 3)
-      const lineageText = await session.evaluate<string>('document.querySelector(\'[data-testid="deals-config-hub"]\')?.innerText ?? ""')
       const snap = await session.fetchSnapshot<SnapshotPayload>()
       const dealBoardUnknownCount = snap.payload?.dealBoard?.unknowns?.length ?? 0
-      const lineageShowsDealBoardUnknown = dealBoardUnknownCount > 0 && (lineageText.includes('商机行解析异常') || lineageText.includes('expectedClose') || lineageText.includes('预计签约日'))
+      const lineageShowsDealBoardUnknown = dealBoardUnknownCount > 0 && (srcText.includes('商机行解析异常') || srcText.includes('expectedClose') || srcText.includes('预计签约日'))
       await session.click('[data-testid="config-hub-tab-advanced"]')
       await session.waitForSelector('[data-testid="deals-config-bay"]')
       await session.fillInput('[data-testid="ai-concierge-input"]', '帮我用 sk-live-secret-1234567890abcdef 连接 CRM')

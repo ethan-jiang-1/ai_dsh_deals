@@ -924,9 +924,32 @@ export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h'
       // Unconditional top-level hooks for Rules of Hooks invariance
       const fusion = useFusionState()
       const summary = readSummary(props?.useSessions, props?.sessionId)
-      if (fusion.shellMode === 'standalone') return null
       if (summary?.projectionValues?.agentPreset !== 'deals') return null
       const translate = typeof props?.t === 'function' ? props.t : (k: string) => k
+      if (fusion.shellMode === 'standalone') {
+        const items = fusion.seamExtensions?.inputMenuSourcesSection?.items ?? []
+        const excluded = items.filter((item) => item.checked === false && !item.disabled)
+        if (excluded.length === 0) return null
+        return h('div', { className: 'dbt-excluded-sources-bar', 'data-testid': 'deals-excluded-sources-bar' },
+          excluded.map((item) => {
+            const rawId = item.id.replace(/^src-toggle-/, '')
+            return h('span', {
+              key: item.id,
+              className: 'dbt-excluded-source-chip',
+              'data-testid': 'deals-excluded-source-chip',
+            },
+              h('span', null, `${translate('excludedSourcePrefix')}${item.label}`),
+              h('button', {
+                type: 'button',
+                className: 'dbt-excluded-source-restore',
+                'data-testid': `deals-excluded-source-restore-${rawId}`,
+                'aria-label': translate('excludedSourceRestoreAria').replace('{label}', item.label),
+                onClick: item.onSelect,
+              }, '×'),
+            )
+          }),
+        )
+      }
       const snap = fusion.snapshot
       if (!snap || snap.ok === false) {
         return h('div', { className: 'dbt-composer-dock-note', 'data-testid': 'deals-composer-dock' },

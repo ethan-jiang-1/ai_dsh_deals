@@ -62,8 +62,8 @@ test('FIX-06: duplicate .dbt-tag block is consolidated and --dbt-success-text is
 })
 
 test('FIX-07/08: honest naming, single-stage copy, no L1/source-file jargon, EN plural naturalization', () => {
-  assert.equal(zh.hubTabAdvanced, '高级接入与预览')
-  assert.equal(en.hubTabAdvanced, 'Advanced & Preview')
+  assert.equal(zh.hubTabAdvanced, '高级接入')
+  assert.equal(en.hubTabAdvanced, 'Advanced')
   assert.equal(zh.v8.openStudioBtn, '资料与规程')
   assert.equal(zh.fusionBadgeDrifted, '底表变更')
   assert.equal(zh.lagBannerPrefix.includes('L1'), false, 'lag banner must not leak L1 code to boss')

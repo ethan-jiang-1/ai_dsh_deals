@@ -1,0 +1,4818 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<title>生意管家 V10 · 导航归位与输入框去噪推敲原型</title>
+<style>
+:root {
+  color-scheme: light;
+}
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  background: var(--bg-app);
+  color: var(--ink-1);
+  overflow-x: hidden;
+  --bg-app: #f6f7f9;
+  --bg-sidebar: #f0f2f5;
+  --bg-surface: #ffffff;
+  --bg-elevated: #f8f9fb;
+  --bg-hover: rgba(15, 23, 42, 0.055);
+  --bg-active: rgba(15, 23, 42, 0.09);
+  --bg-composer: #ffffff;
+  --bg-bar: #1e2430;
+  --ink-1: #111827;
+  --ink-2: #4b5563;
+  --ink-3: #6b7280;
+  --line-1: rgba(15, 23, 42, 0.11);
+  --line-2: rgba(15, 23, 42, 0.07);
+  --accent: #3b6fe0;
+  --accent-bg: rgba(59, 111, 224, 0.1);
+  --accent-ink: #1d4ed8;
+  --ok-bg: rgba(22, 163, 74, 0.1);
+  --ok-line: rgba(22, 163, 74, 0.35);
+  --ok-ink: #15803d;
+  --warn-bg: rgba(217, 119, 6, 0.12);
+  --warn-line: rgba(217, 119, 6, 0.35);
+  --warn-ink: #b45309;
+  --bad-bg: rgba(220, 38, 38, 0.1);
+  --bad-line: rgba(220, 38, 38, 0.35);
+  --bad-ink: #b91c1c;
+  --shadow-pop: 0 14px 36px rgba(15, 23, 42, 0.16);
+  --shadow-modal: 0 24px 64px rgba(15, 23, 42, 0.28);
+}
+body[data-ds-dark-theme] {
+  color-scheme: dark;
+  --bg-app: #151618;
+  --bg-sidebar: #1b1c1f;
+  --bg-surface: #1e1f23;
+  --bg-elevated: #25262b;
+  --bg-hover: rgba(255, 255, 255, 0.065);
+  --bg-active: rgba(255, 255, 255, 0.11);
+  --bg-composer: #25262b;
+  --bg-bar: #0d0e11;
+  --ink-1: #eceef2;
+  --ink-2: #a9afb9;
+  --ink-3: #808792;
+  --line-1: rgba(255, 255, 255, 0.11);
+  --line-2: rgba(255, 255, 255, 0.065);
+  --accent: #6d96f0;
+  --accent-bg: rgba(109, 150, 240, 0.18);
+  --accent-ink: #93b4f8;
+  --ok-bg: rgba(34, 197, 94, 0.14);
+  --ok-line: rgba(34, 197, 94, 0.35);
+  --ok-ink: #6ee79c;
+  --warn-bg: rgba(245, 158, 11, 0.15);
+  --warn-line: rgba(245, 158, 11, 0.36);
+  --warn-ink: #fbbf4c;
+  --bad-bg: rgba(248, 113, 113, 0.15);
+  --bad-line: rgba(248, 113, 113, 0.4);
+  --bad-ink: #fca5a5;
+  --shadow-pop: 0 18px 44px rgba(0, 0, 0, 0.55);
+  --shadow-modal: 0 28px 80px rgba(0, 0, 0, 0.65);
+}
+* { box-sizing: border-box; }
+button, input, select { font: inherit; color: inherit; }
+
+/* Top prototype review control strip */
+.proto-bar {
+  position: sticky;
+  top: 0;
+  z-index: 90;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 5px 6px;
+  padding: 5px 10px;
+  min-height: 40px;
+  background: var(--bg-bar);
+  color: #e5e7eb;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 11px;
+  overflow-x: auto;
+}
+.proto-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: #f9fafb;
+  white-space: nowrap;
+}
+.proto-pill-tag {
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(109, 150, 240, 0.25);
+  color: #bfdbfe;
+  font-size: 10px;
+  font-weight: 600;
+}
+.proto-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 7px;
+  padding: 2px;
+  flex: 0 0 auto;
+}
+.proto-group-label {
+  color: #9ca3af;
+  font-size: 10.5px;
+  padding: 0 3px 0 5px;
+  white-space: nowrap;
+}
+.proto-btn {
+  border: 0;
+  background: transparent;
+  color: #d1d5db;
+  padding: 2px 6px;
+  border-radius: 5px;
+  cursor: pointer;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.proto-btn:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+.proto-btn.is-on { background: #3b6fe0; color: #fff; font-weight: 600; }
+.proto-btn.is-warn.is-on { background: #b45309; color: #fff; }
+.proto-spacer { flex: 1 1 auto; min-width: 4px; }
+.proto-jump {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.05);
+  color: #e5e7eb;
+  padding: 2px 7px;
+  border-radius: 999px;
+  cursor: pointer;
+  font-size: 11px;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+.proto-jump:hover { background: rgba(255, 255, 255, 0.14); }
+.proto-jump.is-active { border-color: #6d96f0; background: rgba(109, 150, 240, 0.22); color: #fff; }
+
+/* App shell */
+.shell {
+  display: grid;
+  grid-template-columns: 268px minmax(0, 1fr) auto;
+  height: calc(100vh - 40px);
+  min-height: 580px;
+  width: 100%;
+  overflow: hidden;
+  background: var(--bg-app);
+}
+.shell.no-rightbar { grid-template-columns: 268px minmax(0, 1fr); }
+
+/* Sidebar */
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--line-1);
+  padding: 12px 10px 10px;
+  overflow: hidden;
+}
+.sb-brand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 6px 12px;
+}
+.sb-brand-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 650;
+  color: var(--ink-1);
+}
+.sb-collapse-icon {
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.sb-collapse-icon:hover { background: var(--bg-hover); }
+.sb-action-row {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.sb-new-btn {
+  flex: 1 1 auto;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid var(--line-1);
+  background: var(--bg-elevated);
+  color: var(--ink-1);
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.sb-new-btn:hover { background: var(--bg-active); }
+.sb-bolt-btn {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  border-radius: 10px;
+  border: 1px solid var(--line-1);
+  background: var(--bg-elevated);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.sb-bolt-btn:hover { background: var(--bg-active); }
+
+.sb-panellist {
+  display: grid;
+  gap: 3px;
+  margin-bottom: 14px;
+}
+.sb-nav-item {
+  width: 100%;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink-2);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-align: left;
+  cursor: pointer;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.sb-nav-item:hover { background: var(--bg-hover); color: var(--ink-1); }
+.sb-nav-item.is-active { background: var(--bg-active); color: var(--ink-1); font-weight: 600; }
+.sb-nav-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-nav-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--warn-ink);
+  flex: 0 0 7px;
+}
+.sb-nav-new-tag {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--accent-bg);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.sb-scroll {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  min-height: 0;
+}
+.sb-ws-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 8px 6px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.sb-ws-tools { display: inline-flex; gap: 6px; opacity: 0.78; }
+.sb-folder {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 8px;
+  font-size: 13px;
+  color: var(--ink-1);
+  font-weight: 500;
+}
+.sb-session-row {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 7px 8px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  text-align: left;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.sb-session-row:hover { background: var(--bg-hover); color: var(--ink-1); }
+.sb-session-row.is-active { background: var(--bg-active); color: var(--ink-1); font-weight: 500; }
+.sb-glyph {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  display: inline-grid;
+  place-items: center;
+  font-size: 10.5px;
+  font-weight: 700;
+  flex: 0 0 18px;
+}
+.sb-glyph.is-quote { background: var(--bad-bg); color: var(--bad-ink); }
+.sb-glyph.is-ask { background: var(--bg-hover); color: var(--ink-2); }
+.sb-session-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-session-age { font-size: 11px; color: var(--ink-3); white-space: nowrap; }
+
+.sb-foot {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line-2);
+  display: grid;
+  gap: 6px;
+}
+.v9-ledger-dock {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  border: 1px solid var(--line-1);
+  background: var(--bg-surface);
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+}
+.v9-ledger-dock:hover { background: var(--bg-hover); }
+.v9-dock-body { flex: 1 1 auto; min-width: 0; display: grid; gap: 1px; }
+.v9-dock-title { font-size: 12px; font-weight: 600; display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.v9-dock-sub { font-size: 10.5px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v9-ro-chip { font-size: 10px; padding: 0 5px; border-radius: 999px; border: 1px solid var(--line-1); color: var(--ink-3); }
+.sb-settings-btn {
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink-2);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+  font-size: 13.5px;
+}
+.sb-settings-btn:hover { background: var(--bg-hover); color: var(--ink-1); }
+
+/* Main column */
+.main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-app);
+}
+.topbar {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--line-2);
+  background: var(--bg-app);
+  flex: 0 0 auto;
+}
+.topbar-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.topbar-title h1 {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 650;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.topbar-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 10px;
+}
+.topbar-tab {
+  border: 0;
+  background: transparent;
+  color: var(--ink-3);
+  padding: 4px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  font-size: 13px;
+}
+.topbar-tab.is-active { background: var(--bg-active); color: var(--ink-1); font-weight: 600; }
+.topbar-anchor {
+  font-size: 12px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line-1);
+  background: var(--bg-surface);
+  color: var(--ink-2);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.topbar-anchor:hover { background: var(--bg-hover); color: var(--ink-1); }
+
+/* Badges & buttons */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 550;
+  border: 1px solid var(--line-1);
+  color: var(--ink-2);
+  background: var(--bg-elevated);
+  white-space: nowrap;
+}
+.badge.is-ok { background: var(--ok-bg); border-color: var(--ok-line); color: var(--ok-ink); }
+.badge.is-warn { background: var(--warn-bg); border-color: var(--warn-line); color: var(--warn-ink); }
+.badge.is-bad { background: var(--bad-bg); border-color: var(--bad-line); color: var(--bad-ink); }
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line-1);
+  background: var(--bg-surface);
+  color: var(--ink-1);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.btn:hover:not(:disabled) { background: var(--bg-hover); }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn-primary {
+  background: #3b6fe0;
+  border-color: #3b6fe0;
+  color: #fff;
+}
+.btn-primary:hover:not(:disabled) { background: #315ec2; }
+.btn-ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--ink-2);
+}
+.btn-ghost:hover:not(:disabled) { background: var(--bg-hover); color: var(--ink-1); }
+
+/* Session view */
+.session-scroll {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 20px 24px 12px;
+  min-height: 0;
+}
+.session-inner {
+  max-width: 820px;
+  margin: 0 auto;
+  display: grid;
+  gap: 16px;
+}
+.msg-user {
+  justify-self: end;
+  max-width: 78%;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line-1);
+  border-radius: 16px 16px 4px 16px;
+  padding: 11px 15px;
+  color: var(--ink-1);
+}
+.msg-ai {
+  background: var(--bg-surface);
+  border: 1px solid var(--line-2);
+  border-radius: 14px;
+  padding: 16px 18px;
+  display: grid;
+  gap: 10px;
+}
+.msg-ai-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+.msg-ai-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.kpi-mini {
+  background: var(--bg-elevated);
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: grid;
+  gap: 2px;
+}
+.kpi-mini span { font-size: 11.5px; color: var(--ink-3); }
+.kpi-mini strong { font-size: 17px; font-variant-numeric: tabular-nums; }
+.kpi-mini strong.is-bad { color: var(--bad-ink); }
+.msg-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 11.5px;
+  color: var(--ink-3);
+  padding-top: 4px;
+  border-top: 1px solid var(--line-2);
+}
+
+/* Composer */
+.composer-area {
+  flex: 0 0 auto;
+  padding: 8px 24px 16px;
+  background: var(--bg-app);
+}
+.composer-wrap {
+  max-width: 820px;
+  margin: 0 auto;
+  display: grid;
+  gap: 8px;
+  position: relative;
+}
+.composer-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.excluded-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-line);
+  color: var(--warn-ink);
+  font-size: 12px;
+}
+.excluded-chip button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 0 2px;
+  font-weight: 700;
+}
+.composer-box {
+  position: relative;
+  border-radius: 22px;
+  background: var(--bg-composer);
+  border: 1px solid var(--line-1);
+  padding: 12px 14px 10px;
+  display: grid;
+  gap: 12px;
+}
+.composer-input {
+  width: 100%;
+  min-height: 36px;
+  max-height: 110px;
+  resize: none;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ink-1);
+  font-size: 14.5px;
+  line-height: 1.5;
+  padding: 2px 4px;
+  font-family: inherit;
+}
+.composer-input::placeholder { color: var(--ink-3); }
+.composer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.composer-left, .composer-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.composer-add {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--bg-hover);
+  color: var(--ink-1);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex: 0 0 32px;
+}
+.composer-add:hover, .composer-add[aria-expanded="true"] { background: var(--bg-active); }
+
+/* V9 red-box highlight for direct comparison */
+.v9-redbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 6px;
+  border: 1.5px dashed rgba(248, 113, 113, 0.85);
+  border-radius: 12px;
+  background: rgba(248, 113, 113, 0.06);
+  position: relative;
+}
+.v9-dead-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--line-1);
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.v9-quick-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line-1);
+  background: var(--bg-elevated);
+  color: var(--ink-1);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.v9-companion-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line-1);
+  background: var(--bg-elevated);
+  color: var(--ink-1);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+/* V10 unified ghost controls */
+.v10-ghost-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.v10-ghost-btn:hover { background: var(--bg-hover); color: var(--ink-1); }
+.v10-ghost-btn.is-on { background: var(--accent-bg); color: var(--accent-ink); }
+.model-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.model-num {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent-bg);
+  color: var(--accent-ink);
+  font-variant-numeric: tabular-nums;
+}
+.send-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--accent);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex: 0 0 32px;
+}
+.send-btn:hover { filter: brightness(1.06); }
+.composer-note {
+  display: flex;
+  justify-content: center;
+  font-size: 11.5px;
+  color: var(--ink-3);
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Popover menu */
+.popover {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 10px;
+  width: 318px;
+  max-width: calc(100% - 20px);
+  border-radius: 14px;
+  border: 1px solid var(--line-1);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-pop);
+  padding: 8px;
+  z-index: 40;
+  display: grid;
+  gap: 4px;
+}
+.pop-sec {
+  display: grid;
+  gap: 2px;
+  padding: 4px 0;
+}
+.pop-sec + .pop-sec {
+  border-top: 1px solid var(--line-2);
+  padding-top: 6px;
+}
+.pop-sec-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-3);
+  padding: 2px 8px 4px;
+}
+.pop-item {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  border-radius: 8px;
+  padding: 6px 9px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-align: left;
+  cursor: pointer;
+  color: var(--ink-1);
+}
+.pop-item svg, .sb-nav-item svg, .sb-settings-btn svg, .badge svg, .btn svg {
+  flex: 0 0 auto;
+}
+.pop-item:hover { background: var(--bg-hover); }
+.pop-item-body { flex: 1 1 auto; min-width: 0; display: grid; gap: 1px; }
+.pop-item-body strong { font-size: 12.5px; font-weight: 550; }
+.pop-item-body span { font-size: 11.5px; color: var(--ink-3); }
+.pop-check {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  border: 1px solid var(--line-1);
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  flex: 0 0 16px;
+}
+.pop-check.is-on { background: #3b6fe0; border-color: #3b6fe0; color: #fff; }
+.pop-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+/* Comparison toast */
+.toast {
+  position: fixed;
+  bottom: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 120;
+  padding: 9px 15px;
+  border-radius: 10px;
+  background: #111827;
+  color: #f9fafb;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: var(--shadow-pop);
+  font-size: 12.5px;
+  max-width: min(92vw, 560px);
+}
+.toast.is-warn { background: #451a03; border-color: rgba(245, 158, 11, 0.5); color: #fde68a; }
+
+/* Hub view (Middle tab page) */
+.hub-scroll {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 0 28px 40px;
+  min-height: 0;
+}
+.hub-inner {
+  max-width: 1040px;
+  margin: 0 auto;
+  display: grid;
+  gap: 16px;
+  padding-top: 18px;
+}
+.context-return-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: var(--accent-bg);
+  color: var(--accent-ink);
+  font-size: 12.5px;
+}
+.hub-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.hub-head-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.hub-head h2 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.015em; }
+.hub-head p { margin: 4px 0 0; font-size: 13px; color: var(--ink-2); }
+.hub-head-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hub-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 1px solid var(--line-1);
+  overflow-x: auto;
+}
+.hub-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.hub-tab:hover { color: var(--ink-1); }
+.hub-tab.is-active { color: var(--ink-1); border-bottom-color: var(--accent); font-weight: 650; }
+.hub-tab-count {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--bg-hover);
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.card {
+  background: var(--bg-surface);
+  border: 1px solid var(--line-1);
+  border-radius: 12px;
+  padding: 16px;
+}
+.hero-source-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.hero-source-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.source-glyph {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: var(--accent-bg);
+  color: var(--accent-ink);
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  flex: 0 0 38px;
+}
+.connector-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.conn-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--line-1);
+  border-radius: 12px;
+  padding: 14px;
+  display: grid;
+  gap: 8px;
+}
+.conn-card.is-quiet { opacity: 0.72; }
+.conn-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.conn-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: 12.5px;
+  color: #fff;
+}
+.kpi-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.file-table {
+  display: grid;
+  gap: 6px;
+}
+.file-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  font-size: 12.5px;
+}
+.file-row code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+.rules-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(260px, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+.field-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.field {
+  display: grid;
+  gap: 5px;
+  font-size: 12.5px;
+}
+.field label { color: var(--ink-2); }
+.field input {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line-1);
+  background: var(--bg-elevated);
+  color: var(--ink-1);
+  font-variant-numeric: tabular-nums;
+}
+.arch-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.arch-chip {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line-1);
+  background: var(--bg-elevated);
+  color: var(--ink-2);
+  cursor: pointer;
+  font-size: 12px;
+}
+.arch-chip.is-active { background: var(--accent-bg); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+
+/* Home (眼前生意) view */
+.deal-list { display: grid; gap: 10px; }
+.deal-row {
+  background: var(--bg-surface);
+  border: 1px solid var(--line-1);
+  border-radius: 12px;
+  padding: 14px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.deal-main { display: grid; gap: 3px; min-width: 0; }
+.deal-name { font-size: 14.5px; font-weight: 600; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.deal-meta { font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.deal-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* Right sidebar 伴读台 */
+.rightbar {
+  width: 340px;
+  border-left: 1px solid var(--line-1);
+  background: var(--bg-sidebar);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+}
+.rb-head {
+  height: 48px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--line-2);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 600;
+  font-size: 13px;
+}
+.rb-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 14px;
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+
+/* Settings Modal */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.52);
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+.settings-modal {
+  width: min(820px, 100%);
+  min-height: 420px;
+  max-height: calc(100vh - 60px);
+  background: var(--bg-surface);
+  border: 1px solid var(--line-1);
+  border-radius: 18px;
+  box-shadow: var(--shadow-modal);
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr);
+}
+.settings-nav {
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--line-2);
+  padding: 18px 12px;
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
+.settings-nav h3 { margin: 0 10px 10px; font-size: 15px; font-weight: 650; }
+.settings-nav-item {
+  width: 100%;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink-2);
+  padding: 9px 11px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-align: left;
+  cursor: pointer;
+  font-size: 13.5px;
+}
+.settings-nav-item.is-active { background: var(--bg-active); color: var(--ink-1); font-weight: 600; }
+.settings-pane {
+  padding: 18px 22px;
+  display: grid;
+  gap: 14px;
+  align-content: start;
+  overflow-y: auto;
+}
+.settings-pane-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line-2);
+}
+
+/* Responsive 390px */
+@media (max-width: 820px) {
+  .shell, .shell.no-rightbar {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+    min-height: calc(100vh - 80px);
+    overflow: visible;
+  }
+  .sidebar {
+    border-right: 0;
+    border-bottom: 1px solid var(--line-1);
+    max-height: 290px;
+  }
+  .rightbar { width: 100%; border-left: 0; border-top: 1px solid var(--line-1); }
+  .connector-grid, .kpi-grid-4, .msg-ai-kpis, .rules-split, .field-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .settings-modal { grid-template-columns: minmax(0, 1fr); }
+  .settings-nav { border-right: 0; border-bottom: 1px solid var(--line-2); }
+  .session-scroll, .composer-area, .hub-scroll { padding-left: 14px; padding-right: 14px; }
+}
+</style>
+</head>
+<body data-ds-dark-theme><div id="root"></div>
+<script>'use strict';
+const __mods = {
+  "./generated-data.ts": { exports: {} },
+  "./i18n-codes.ts": { exports: {} },
+  "./money.ts": { exports: {} },
+  "./risks.ts": { exports: {} },
+  "./rules-core.ts": { exports: {} },
+  "./guard-policy.ts": { exports: {} },
+  "./schema-boundary.ts": { exports: {} },
+  "./quote-core.ts": { exports: {} },
+  "./app.ts": { exports: {} },
+};
+const __require = (id) => {
+  const norm = id.startsWith('./') ? (id.endsWith('.ts') ? id : id + '.ts') : './' + id;
+  if (Object.prototype.hasOwnProperty.call(__mods, norm)) return __mods[norm].exports;
+  throw new Error('Unknown module in V10 bundle: ' + id);
+};
+{ const exports = __mods["./generated-data.ts"].exports; const require = __require; exports.V10_DATA = void 0;
+// GENERATED by build.ts — do not edit by hand.
+exports.V10_DATA = {
+    "asOf": "2026-12-29",
+    "quarter": "2026Q4",
+    "overview": {
+        "targetCents": 4000000000,
+        "signedCents": 1150000000,
+        "gapCents": 850000000,
+        "overdueCents": 75000000
+    },
+    "fileCounts": {
+        "tables": 8,
+        "docs": 12,
+        "snapshots": 1
+    },
+    "files": [
+        {
+            "label": "2026-11-03-岚山港-方案交流",
+            "path": "生意管家/原始资料/2026-11-03-岚山港-方案交流.md",
+            "kind": "doc"
+        },
+        {
+            "label": "2026-11-06-岚山港-调研纪要",
+            "path": "生意管家/原始资料/2026-11-06-岚山港-调研纪要.md",
+            "kind": "doc"
+        },
+        {
+            "label": "2026-11-18-锦程物流-方案沟通",
+            "path": "生意管家/原始资料/2026-11-18-锦程物流-方案沟通.md",
+            "kind": "doc"
+        },
+        {
+            "label": "2026-11-25-岚山港-竞品邮件",
+            "path": "生意管家/原始资料/2026-11-25-岚山港-竞品邮件.md",
+            "kind": "doc"
+        },
+        {
+            "label": "2026-11-28-岚山港-承诺邮件",
+            "path": "生意管家/原始资料/2026-11-28-岚山港-承诺邮件.md",
+            "kind": "doc"
+        },
+        {
+            "label": "2026-11-28-岚山港-比价邮件",
+            "path": "生意管家/原始资料/2026-11-28-岚山港-比价邮件.md",
+            "kind": "doc"
+        },
+        {
+            "label": "2026-11-30-海川新材-离职通知",
+            "path": "生意管家/原始资料/2026-11-30-海川新材-离职通知.md",
+            "kind": "doc"
+        },
+        {
+            "label": "2026-12-01-海川新材-电话纪要",
+            "path": "生意管家/原始资料/2026-12-01-海川新材-电话纪要.md",
+            "kind": "doc"
+        },
+        {
+            "label": "2026-12-05-岚山港-礼节邮件",
+            "path": "生意管家/原始资料/2026-12-05-岚山港-礼节邮件.md",
+            "kind": "doc"
+        },
+        {
+            "label": "2026-12-12-江北机场-标前沟通",
+            "path": "生意管家/原始资料/2026-12-12-江北机场-标前沟通.md",
+            "kind": "doc"
+        },
+        {
+            "label": "2026-12-14-青禾食品-中标确认",
+            "path": "生意管家/原始资料/2026-12-14-青禾食品-中标确认.md",
+            "kind": "doc"
+        },
+        {
+            "label": "2026-12-15-北岸医院-合同沟通",
+            "path": "生意管家/原始资料/2026-12-15-北岸医院-合同沟通.md",
+            "kind": "doc"
+        },
+        {
+            "label": "2026-12-10",
+            "path": "生意管家/快照/2026-12-10.json",
+            "kind": "snapshot"
+        },
+        {
+            "label": "历史项目",
+            "path": "生意管家/报价/历史项目.csv",
+            "kind": "table"
+        },
+        {
+            "label": "报价单",
+            "path": "生意管家/报价/报价单.csv",
+            "kind": "table"
+        },
+        {
+            "label": "规则",
+            "path": "生意管家/规则.json",
+            "kind": "rule"
+        },
+        {
+            "label": "互动态",
+            "path": "生意管家/销售/互动态.csv",
+            "kind": "table"
+        },
+        {
+            "label": "信号",
+            "path": "生意管家/销售/信号.csv",
+            "kind": "table"
+        },
+        {
+            "label": "合同",
+            "path": "生意管家/销售/合同.csv",
+            "kind": "table"
+        },
+        {
+            "label": "商机表",
+            "path": "生意管家/销售/商机表.csv",
+            "kind": "table"
+        },
+        {
+            "label": "回款计划",
+            "path": "生意管家/销售/回款计划.csv",
+            "kind": "table"
+        },
+        {
+            "label": "目标",
+            "path": "生意管家/销售/目标.csv",
+            "kind": "table"
+        }
+    ],
+    "deals": [
+        {
+            "id": "OPP-1101",
+            "quoteId": "BJ-2026-1201",
+            "name": "江北机场智慧运维一期",
+            "stage": "negotiating",
+            "tone": "danger",
+            "amountCents": 1200000000,
+            "quoteAmountCents": 880000000
+        },
+        {
+            "id": "OPP-1102",
+            "quoteId": null,
+            "name": "岚山港设备数字孪生",
+            "stage": "negotiating",
+            "tone": "danger",
+            "amountCents": 900000000,
+            "quoteAmountCents": null
+        },
+        {
+            "id": "OPP-1105",
+            "quoteId": null,
+            "name": "锦程物流调度升级",
+            "stage": "negotiating",
+            "tone": "warn",
+            "amountCents": 400000000,
+            "quoteAmountCents": null
+        },
+        {
+            "id": "OPP-1104",
+            "quoteId": null,
+            "name": "北岸医院后勤一体化",
+            "stage": "negotiating",
+            "tone": "ok",
+            "amountCents": 600000000,
+            "quoteAmountCents": null
+        },
+        {
+            "id": "OPP-1107",
+            "quoteId": null,
+            "name": "青禾食品产线数字化一期",
+            "stage": "negotiating",
+            "tone": "ok",
+            "amountCents": 200000000,
+            "quoteAmountCents": null
+        },
+        {
+            "id": "HT-2026-047",
+            "quoteId": null,
+            "name": "宁海化工安全培训平台",
+            "stage": "active",
+            "tone": "danger",
+            "amountCents": 350000000,
+            "quoteAmountCents": null
+        },
+        {
+            "id": "HT-2026-039",
+            "quoteId": null,
+            "name": "青禾食品产线数字化一期",
+            "stage": "active",
+            "tone": "warn",
+            "amountCents": 520000000,
+            "quoteAmountCents": null
+        },
+        {
+            "id": "HT-2026-041",
+            "quoteId": null,
+            "name": "华辰集团仓储数字化一期",
+            "stage": "active",
+            "tone": "ok",
+            "amountCents": 800000000,
+            "quoteAmountCents": null
+        },
+        {
+            "id": "OPP-1103",
+            "quoteId": null,
+            "name": "海川新材智能工厂",
+            "stage": "exploring",
+            "tone": "warn",
+            "amountCents": 700000000,
+            "quoteAmountCents": null
+        },
+        {
+            "id": "OPP-1106",
+            "quoteId": null,
+            "name": "远达化工安全大脑",
+            "stage": "exploring",
+            "tone": "neutral",
+            "amountCents": 300000000,
+            "quoteAmountCents": null
+        },
+        {
+            "id": "HJ-2025-03",
+            "quoteId": null,
+            "name": "HJ-2025-03 · 工程",
+            "stage": "past",
+            "tone": "neutral",
+            "amountCents": null,
+            "quoteAmountCents": null
+        },
+        {
+            "id": "HJ-2025-08",
+            "quoteId": null,
+            "name": "HJ-2025-08 · 工程",
+            "stage": "past",
+            "tone": "neutral",
+            "amountCents": null,
+            "quoteAmountCents": null
+        },
+        {
+            "id": "HJ-2026-01",
+            "quoteId": null,
+            "name": "HJ-2026-01 · 工程",
+            "stage": "past",
+            "tone": "neutral",
+            "amountCents": null,
+            "quoteAmountCents": null
+        },
+        {
+            "id": "HJ-2026-05",
+            "quoteId": null,
+            "name": "HJ-2026-05 · 软件",
+            "stage": "past",
+            "tone": "neutral",
+            "amountCents": null,
+            "quoteAmountCents": null
+        }
+    ],
+    "primaryQuote": {
+        "quoteId": "BJ-2026-1201",
+        "project": "江北机场智慧运维一期",
+        "customer": "江北机场",
+        "floorMarginBps": 1200,
+        "targetMarginBps": 1800,
+        "inputs": {
+            "quoteAmountCents": 880000000,
+            "vatRateBps": 900,
+            "directCostCents": 460000000,
+            "personDaysHundredths": 120000,
+            "dayRateCents": 180000,
+            "warrantyYears": 3,
+            "warrantyRateBps": 150,
+            "avgFundedCents": 500000000,
+            "annualCapitalRateBps": 600,
+            "fundingDays": 180,
+            "surchargeRateBps": 1200,
+            "advanceRatioBps": 2000,
+            "scopeDefined": false,
+            "plannedDurationDays": 150
+        }
+    },
+    "archetypes": [
+        {
+            "id": "fixed-delivery",
+            "code": "01",
+            "slug": "01-fixed-delivery",
+            "nameZh": "定制交付 / 工程项目",
+            "summaryZh": "一口价包干软件、集成或工程实施，重点防人天失控、范围蔓延与长质保垫资。"
+        },
+        {
+            "id": "trade-epc",
+            "code": "02",
+            "slug": "02-trade-epc",
+            "nameZh": "设备分销 / 背靠背贸易",
+            "summaryZh": "赚进销价差与书面返点，重点防上下游账期错配垫资与口头返点落空。"
+        },
+        {
+            "id": "recurring-saas",
+            "code": "03",
+            "slug": "03-recurring-saas",
+            "nameZh": "订阅 / 续费 / 托管运维",
+            "summaryZh": "先投获客和上线实施、靠多年年费回本，重点防「假 3 年真 1 年」解约漏洞。"
+        },
+        {
+            "id": "time-material",
+            "code": "04",
+            "slug": "04-time-material",
+            "nameZh": "按人月 / 驻场服务",
+            "summaryZh": "按角色人月计费驻场，重点防「免费上限」封顶条款、空档闲置损耗与长结算周期压薪资垫资。"
+        },
+        {
+            "id": "milestone-mfg",
+            "code": "05",
+            "slug": "05-milestone-mfg",
+            "nameZh": "定制生产 / 研发里程碑",
+            "summaryZh": "含一次性研发/开模费（NRE）与小批试产/量产爬坡，重点防起订量不锁死导致研发费无法摊平。"
+        },
+        {
+            "id": "composite",
+            "code": "06a",
+            "slug": "06a-composite",
+            "nameZh": "混合拆包大单",
+            "summaryZh": "同一大单含硬件贸易、定制实施与多年运维等多包，按子包拆分算账并严格区分「名义合计数」与「合同实锁数」。"
+        },
+        {
+            "id": "general-fallback",
+            "code": "06b",
+            "slug": "06b-general-fallback",
+            "nameZh": "通用收支底线",
+            "summaryZh": "为长尾新业务提供 100% 兜底收支核账；只要关键成本或账期未知，主判定强锁「待核实」，绝不硬判能接。"
+        }
+    ]
+}; }
+{ const exports = __mods["./i18n-codes.ts"].exports; const require = __require; "use strict";
+/**
+ * Browser-safe leaf module holding canonical structured message types,
+ * domain enum codes, and pure legacy-string normalizers for engine outputs.
+ *
+ * Zero `node:*` imports, zero dependencies on other engine modules so both
+ * deep modules and `src/client/` can import it without cycles.
+ */
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.TABLE_MONEY_FIELD_CODES = void 0;
+exports.structuredMessage = structuredMessage;
+exports.verdictToCode = verdictToCode;
+exports.riskStateToCode = riskStateToCode;
+exports.healthToCode = healthToCode;
+exports.confidenceToCode = confidenceToCode;
+exports.boolToCode = boolToCode;
+exports.signalTypeToCode = signalTypeToCode;
+exports.sourceCodeFromTableName = sourceCodeFromTableName;
+exports.inferSourceCodeFromPath = inferSourceCodeFromPath;
+exports.inferEvidenceScopeCode = inferEvidenceScopeCode;
+exports.tableFieldCodeFromHeader = tableFieldCodeFromHeader;
+function structuredMessage(code, params) {
+    return params === undefined ? { code } : { code, params };
+}
+function verdictToCode(value) {
+    if (value === '能接' || value === 'accept')
+        return 'accept';
+    if (value === '有条件接' || value === 'conditional')
+        return 'conditional';
+    if (value === '不能接' || value === 'reject')
+        return 'reject';
+    return 'unverified';
+}
+function riskStateToCode(value) {
+    if (value === '已发现' || value === 'flagged')
+        return 'flagged';
+    if (value === '未见异常' || value === 'clear')
+        return 'clear';
+    return 'unverified';
+}
+function healthToCode(value) {
+    if (value === '危险' || value === 'danger')
+        return 'danger';
+    if (value === '观察' || value === 'watch')
+        return 'watch';
+    if (value === '健康' || value === 'healthy')
+        return 'healthy';
+    return 'unverified';
+}
+function confidenceToCode(value) {
+    if (value === '已证实' || value === 'confirmed')
+        return 'confirmed';
+    if (value === '推断' || value === 'inferred')
+        return 'inferred';
+    return 'missing';
+}
+function boolToCode(value) {
+    if (value === true || value === '是' || value === 'yes')
+        return 'yes';
+    if (value === false || value === '否' || value === 'no')
+        return 'no';
+    return 'unknown';
+}
+function signalTypeToCode(value) {
+    if (value === '竞品提及')
+        return 'competitor-mention';
+    if (value === '比价')
+        return 'price-comparison';
+    if (value === '关键人失联')
+        return 'key-contact-lost';
+    if (value === '销售承诺')
+        return 'sales-promise';
+    if (value === '事实进展')
+        return 'factual-progress';
+    return 'other';
+}
+function sourceCodeFromTableName(name) {
+    switch (name) {
+        case 'targets':
+        case 'opportunities':
+        case 'contracts':
+        case 'receivables':
+        case 'interactions':
+        case 'signals':
+        case 'quotes':
+        case 'history':
+        case 'arReconciliation':
+        case 'rules':
+        case 'snapshot':
+        case 'document':
+        case 'overlay':
+            return name;
+        default:
+            return 'other';
+    }
+}
+function inferSourceCodeFromPath(file, kind) {
+    if (kind === 'document')
+        return 'document';
+    if (kind === 'snapshot')
+        return 'snapshot';
+    if (kind === 'rules')
+        return 'rules';
+    const norm = String(file ?? '').replace(/\\/g, '/');
+    if (norm.startsWith('快照/'))
+        return 'snapshot';
+    if (norm.startsWith('定制叠加/'))
+        return 'overlay';
+    if (/\.(md|txt)$/i.test(norm))
+        return 'document';
+    const base = norm.split('/').pop() ?? norm;
+    const noExt = base.replace(/\.(csv|xlsx|xls|md|txt|json)$/i, '');
+    if (base.includes('商机表'))
+        return 'opportunities';
+    if (base.includes('合同台账') || base.includes('合同表') || noExt === '合同')
+        return 'contracts';
+    if (base.includes('回款计划'))
+        return 'receivables';
+    if (base.includes('应收余额') || base.includes('应收对账') || norm.startsWith('财务/'))
+        return 'arReconciliation';
+    if (base.includes('报价单'))
+        return 'quotes';
+    if (base.includes('历史项目'))
+        return 'history';
+    if (base.includes('季度目标') || base.includes('目标'))
+        return 'targets';
+    if (base.includes('互动态'))
+        return 'interactions';
+    if (base.includes('信号'))
+        return 'signals';
+    if (base.includes('规则'))
+        return 'rules';
+    return 'other';
+}
+function inferEvidenceScopeCode(rawPath) {
+    const norm = String(rawPath ?? '').replace(/\\/g, '/').replace(/\/+$/g, '');
+    if (norm === '原始资料' || norm.startsWith('原始资料/'))
+        return 'raw-docs';
+    if (norm === '报价' || norm.startsWith('报价/'))
+        return 'quotes';
+    if (norm === '销售' || norm.startsWith('销售/'))
+        return 'sales';
+    if (norm === '财务' || norm.startsWith('财务/'))
+        return 'finance';
+    if (norm === '回款' || norm.startsWith('回款/'))
+        return 'collections';
+    if (norm === '目标' || norm.startsWith('目标/'))
+        return 'targets';
+    if (norm === '快照' || norm.startsWith('快照/'))
+        return 'snapshots';
+    return 'other';
+}
+function tableFieldCodeFromHeader(header) {
+    switch (header) {
+        case '商机ID': return 'opportunityId';
+        case '商机名称': return 'name';
+        case '合同ID': return 'contractId';
+        case '报价ID': return 'quoteId';
+        case '项目ID': return 'projectId';
+        case '项目': return 'project';
+        case '项目类型': return 'projectType';
+        case '客户': return 'customer';
+        case '负责人': return 'owner';
+        case '季度': return 'quarter';
+        case '目标金额': return 'targetAmount';
+        case '金额': return 'amount';
+        case '含税报价': return 'quoteAmount';
+        case '报价': return 'quoteAmount';
+        case '直接成本': return 'directCost';
+        case '实施人天': return 'personDays';
+        case '人天数': return 'personDays';
+        case '人天单价': return 'dayRate';
+        case '质保年数': return 'warrantyYears';
+        case '质保费率': return 'warrantyRate';
+        case '平均垫资额': return 'avgFunded';
+        case '垫资额': return 'avgFunded';
+        case '垫资天数': return 'fundingDays';
+        case '首付款比例': return 'advanceRatio';
+        case '范围边界是否明确': return 'scopeDefined';
+        case '计划工期天': return 'plannedDurationDays';
+        case '工期天': return 'durationDays';
+        case '阶段': return 'stage';
+        case '预计签约日': return 'expectedClose';
+        case '签约日': return 'signedDate';
+        case '合同金额': return 'contractAmount';
+        case '应回款日': return 'dueDate';
+        case '应回款金额': return 'dueAmount';
+        case '已回款金额': return 'receivedAmount';
+        case '已见决策人': return 'decisionMakerSeen';
+        case '已见预算口': return 'budgetSeen';
+        case '还差什么': return 'missingCondition';
+        case '金额变化原因': return 'amountChangeReason';
+        case '期间': return 'period';
+        case '来源系统': return 'sourceSystem';
+        case '会计应收余额': return 'accountingAr';
+        case '备注': return 'notes';
+        default: return 'other';
+    }
+}
+exports.TABLE_MONEY_FIELD_CODES = new Set([
+    'targetAmount',
+    'amount',
+    'quoteAmount',
+    'directCost',
+    'avgFunded',
+    'contractAmount',
+    'dueAmount',
+    'receivedAmount',
+    'accountingAr',
+]); }
+{ const exports = __mods["./money.ts"].exports; const require = __require; "use strict";
+/**
+ * Exact money and ratio arithmetic. All stored amounts are integer cents, and
+ * all stored rates are integer basis points. The only rounding happens at the
+ * explicit helpers below (half away from zero).
+ */
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.normalizeGroupedDecimalText = normalizeGroupedDecimalText;
+exports.parseScaledDecimal = parseScaledDecimal;
+exports.parseMoneyToCents = parseMoneyToCents;
+exports.parsePercentToBps = parsePercentToBps;
+exports.parseDecimalHundredths = parseDecimalHundredths;
+exports.parseInteger = parseInteger;
+exports.mulDivRound = mulDivRound;
+exports.mulDivCeil = mulDivCeil;
+exports.divRound = divRound;
+exports.divCeil = divCeil;
+exports.medianInteger = medianInteger;
+exports.formatCentsBig = formatCentsBig;
+exports.formatSignedCentsBig = formatSignedCentsBig;
+exports.formatWanFromCents = formatWanFromCents;
+exports.formatBpsBig = formatBpsBig;
+exports.formatSignedBpsBig = formatSignedBpsBig;
+exports.formatHundredthsBig = formatHundredthsBig;
+exports.formatPersonDays = formatPersonDays;
+exports.formatBpsAsPercentInput = formatBpsAsPercentInput;
+exports.formatCents = formatCents;
+exports.formatBps = formatBps;
+exports.formatHundredths = formatHundredths;
+exports.roundedDiv = roundedDiv;
+exports.ceilDiv = ceilDiv;
+const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
+const MIN_SAFE = -MAX_SAFE;
+function fail(reason) {
+    return { ok: false, reason };
+}
+function safeBigInt(value, label) {
+    if (!Number.isSafeInteger(value))
+        throw new Error(`${label} 必须是安全整数`);
+    return BigInt(value);
+}
+function roundedDiv(numerator, denominator) {
+    const negative = (numerator < 0n) !== (denominator < 0n);
+    const n = numerator < 0n ? -numerator : numerator;
+    const d = denominator < 0n ? -denominator : denominator;
+    if (d === 0n)
+        throw new Error('不能除以 0');
+    const quotient = n / d;
+    const remainder = n % d;
+    const rounded = remainder * 2n >= d ? quotient + 1n : quotient;
+    return negative ? -rounded : rounded;
+}
+function ceilDiv(numerator, denominator) {
+    const negative = (numerator < 0n) !== (denominator < 0n);
+    const n = numerator < 0n ? -numerator : numerator;
+    const d = denominator < 0n ? -denominator : denominator;
+    if (d === 0n)
+        throw new Error('不能除以 0');
+    const quotient = n / d;
+    const remainder = n % d;
+    const rounded = remainder === 0n ? quotient : quotient + 1n;
+    return negative ? -rounded : rounded;
+}
+/**
+ * Strip thousands separators only when they form a valid grouping.
+ * Accepts plain digits or 3-digit groups (`1,200,000`), optionally with a
+ * fraction and/or exponent. Internal whitespace and malformed groupings such
+ * as `1,2,3` / `12,34` are rejected instead of being silently concatenated.
+ */
+function normalizeGroupedDecimalText(input) {
+    const match = /^([+-]?)([0-9]{1,3}(?:[,，][0-9]{3})+|[0-9]+)(\.[0-9]+)?([eE][+-]?[0-9]+)?$/.exec(input);
+    if (match === null)
+        return null;
+    return `${match[1]}${match[2].replace(/[,，]/g, '')}${match[3] ?? ''}${match[4] ?? ''}`;
+}
+function toSafeNumber(value) {
+    if (value > MAX_SAFE || value < MIN_SAFE)
+        return { ok: false, reason: '数值超出安全整数范围' };
+    return { ok: true, value: Number(value) };
+}
+function assertSafeResult(value) {
+    if (value > MAX_SAFE || value < MIN_SAFE)
+        throw new Error('计算结果超出安全整数范围');
+    return Number(value);
+}
+/**
+ * Parse a decimal number into an integer scaled by 10^scale. Extra digits are
+ * rounded half away from zero. Currency symbols and thousands separators are
+ * accepted only when requested; a bare % is accepted for percent fields.
+ */
+function parseScaledDecimal(value, scale, options = {}) {
+    if (!Number.isInteger(scale) || scale < 0 || scale > 8)
+        return fail('无效的缩放位数');
+    if (typeof value !== 'string' && typeof value !== 'number')
+        return fail('不是数字');
+    if (typeof value === 'number' && !Number.isFinite(value))
+        return fail('不是有限数字');
+    let input = String(value).trim();
+    if (input === '')
+        return fail('空值');
+    let sign = 1n;
+    let hasSign = false;
+    if (input.startsWith('-')) {
+        sign = -1n;
+        hasSign = true;
+        input = input.slice(1);
+    }
+    else if (input.startsWith('+')) {
+        hasSign = true;
+        input = input.slice(1);
+    }
+    // BUG-293: only strip currency/percent symbols from valid prefix/suffix positions;
+    // reject mid-token or duplicated symbols (e.g. "100元200", "¥100¥200", "1%2%").
+    if (options.currency) {
+        if (input.startsWith('¥') || input.startsWith('￥')) {
+            input = input.slice(1);
+            if (!hasSign) {
+                if (input.startsWith('-')) {
+                    sign = -1n;
+                    input = input.slice(1);
+                }
+                else if (input.startsWith('+')) {
+                    input = input.slice(1);
+                }
+            }
+        }
+        if (input.endsWith('元')) {
+            input = input.slice(0, -1);
+        }
+        if (/[¥￥元]/.test(input))
+            return fail('货币符号位置无效');
+    }
+    if (options.percent) {
+        if (input.endsWith('%')) {
+            input = input.slice(0, -1);
+        }
+        if (input.includes('%'))
+            return fail('百分号位置无效');
+    }
+    input = input.trim();
+    if (input === '')
+        return fail('空值');
+    if (/\s/.test(input))
+        return fail('数字中不能含有空白');
+    const groupedInput = normalizeGroupedDecimalText(input);
+    if (groupedInput === null)
+        return fail('数字分组格式无效');
+    input = groupedInput;
+    const exponent = /^(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/.exec(input);
+    if (exponent !== null) {
+        const exponentValue = Number(exponent[3]);
+        if (!Number.isInteger(exponentValue) || Math.abs(exponentValue) > 1000)
+            return fail('指数超出范围');
+        const whole = exponent[1];
+        const fraction = exponent[2] ?? '';
+        const digits = `${whole}${fraction}`;
+        const point = whole.length + exponentValue;
+        if (point <= 0)
+            input = `0.${'0'.repeat(-point)}${digits}`;
+        else if (point >= digits.length)
+            input = `${digits}${'0'.repeat(point - digits.length)}`;
+        else
+            input = `${digits.slice(0, point)}.${digits.slice(point)}`;
+    }
+    if (!/^\d+(?:\.\d+)?$/.test(input))
+        return fail('无法解析为数字');
+    const [whole, fraction = ''] = input.split('.');
+    const padded = `${fraction}${'0'.repeat(scale + 1)}`.slice(0, scale + 1);
+    const kept = padded.slice(0, scale) || '0';
+    const nextDigit = padded[scale] ?? '0';
+    let magnitude = BigInt(whole) * 10n ** BigInt(scale) + BigInt(kept);
+    if (nextDigit >= '5')
+        magnitude += 1n;
+    const signed = sign * magnitude;
+    return toSafeNumber(signed);
+}
+function parseMoneyToCents(value) {
+    return parseScaledDecimal(value, 2, { currency: true });
+}
+function parsePercentToBps(value) {
+    return parseScaledDecimal(value, 2, { percent: true });
+}
+function parseDecimalHundredths(value) {
+    return parseScaledDecimal(value, 2);
+}
+/** Parse a strict integer, optionally bounded. */
+function parseInteger(value, options = {}) {
+    if (typeof value !== 'string' && typeof value !== 'number')
+        return fail('不是整数');
+    if (typeof value === 'number' && !Number.isFinite(value))
+        return fail('不是有限数字');
+    const rawInput = String(value).trim();
+    if (rawInput === '' || /\s/.test(rawInput))
+        return fail('不是整数');
+    const input = normalizeGroupedDecimalText(rawInput);
+    if (input === null || !/^[+-]?\d+$/.test(input))
+        return fail('不是整数');
+    const number = Number(input);
+    if (!Number.isSafeInteger(number))
+        return fail('整数超出安全范围');
+    if (options.min !== undefined && number < options.min)
+        return fail(`必须不小于 ${options.min}`);
+    if (options.max !== undefined && number > options.max)
+        return fail(`必须不大于 ${options.max}`);
+    return { ok: true, value: number };
+}
+/** Compute `value * numerator / denominator`, rounded half away from zero. */
+function mulDivRound(value, numerator, denominator) {
+    const n = safeBigInt(value, 'value') * safeBigInt(numerator, 'numerator');
+    const d = safeBigInt(denominator, 'denominator');
+    return assertSafeResult(roundedDiv(n, d));
+}
+/** Compute `value * numerator / denominator`, rounded up. */
+function mulDivCeil(value, numerator, denominator) {
+    const n = safeBigInt(value, 'value') * safeBigInt(numerator, 'numerator');
+    const d = safeBigInt(denominator, 'denominator');
+    return assertSafeResult(ceilDiv(n, d));
+}
+/** Integer division rounded half away from zero. */
+function divRound(numerator, denominator) {
+    return assertSafeResult(roundedDiv(safeBigInt(numerator, 'numerator'), safeBigInt(denominator, 'denominator')));
+}
+/** Integer division rounded up. */
+function divCeil(numerator, denominator) {
+    return assertSafeResult(ceilDiv(safeBigInt(numerator, 'numerator'), safeBigInt(denominator, 'denominator')));
+}
+function medianInteger(values) {
+    if (values.length === 0)
+        return null;
+    const sorted = [...values].sort((a, b) => a - b);
+    const middle = Math.floor(sorted.length / 2);
+    if (sorted.length % 2 === 1)
+        return sorted[middle];
+    // BUG-256: use BigInt addition so valid safe integers near MAX_SAFE_INTEGER never overflow.
+    const sum = safeBigInt(sorted[middle - 1], 'values[middle - 1]') + safeBigInt(sorted[middle], 'values[middle]');
+    return assertSafeResult(roundedDiv(sum, 2n));
+}
+function groupThousands(digits) {
+    return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
+function toOptionalBigInt(value) {
+    if (value === null || value === undefined)
+        return null;
+    if (typeof value === 'number') {
+        if (!Number.isSafeInteger(value))
+            return null;
+        return BigInt(value);
+    }
+    return value;
+}
+/** Format cents as CNY using pure BigInt math; keeps `-¥` on negative sub-yuan values and `—` for null. */
+function formatCentsBig(cents, alwaysDecimals = false) {
+    const val = toOptionalBigInt(cents);
+    if (val === null)
+        return '—';
+    const negative = val < 0n;
+    const abs = negative ? -val : val;
+    const yuan = abs / 100n;
+    const fen = abs % 100n;
+    const tail = alwaysDecimals || fen !== 0n ? `.${fen.toString().padStart(2, '0')}` : '';
+    return `${negative ? '-' : ''}¥${groupThousands(yuan.toString())}${tail}`;
+}
+function formatSignedCentsBig(cents, alwaysDecimals = false) {
+    const val = toOptionalBigInt(cents);
+    if (val === null)
+        return '—';
+    if (val === 0n)
+        return formatCentsBig(0n, alwaysDecimals);
+    return val > 0n ? `+${formatCentsBig(val, alwaysDecimals)}` : formatCentsBig(val, alwaysDecimals);
+}
+function formatWanFromCents(cents) {
+    const val = toOptionalBigInt(cents);
+    if (val === null)
+        return '—';
+    const negative = val < 0n;
+    const abs = negative ? -val : val;
+    const hundredthsWan = roundedDiv(abs * 100n, 1000000n);
+    const whole = hundredthsWan / 100n;
+    const frac = hundredthsWan % 100n;
+    const tail = frac === 0n ? '' : `.${frac.toString().padStart(2, '0')}`.replace(/0$/, '');
+    return `${negative ? '-' : ''}${groupThousands(whole.toString())}${tail} 万`;
+}
+function formatBpsBig(bps) {
+    const val = toOptionalBigInt(bps);
+    if (val === null)
+        return '—';
+    const negative = val < 0n;
+    const abs = negative ? -val : val;
+    const whole = abs / 100n;
+    const frac = abs % 100n;
+    return `${negative ? '-' : ''}${whole.toString()}.${frac.toString().padStart(2, '0')}%`;
+}
+function formatSignedBpsBig(bps) {
+    const val = toOptionalBigInt(bps);
+    if (val === null)
+        return '—';
+    return val > 0n ? `+${formatBpsBig(val)}` : formatBpsBig(val);
+}
+function formatHundredthsBig(hundredths) {
+    const val = toOptionalBigInt(hundredths);
+    if (val === null)
+        return '—';
+    const negative = val < 0n;
+    const abs = negative ? -val : val;
+    const whole = abs / 100n;
+    const frac = abs % 100n;
+    return `${negative ? '-' : ''}${groupThousands(whole.toString())}${frac === 0n ? '' : `.${frac.toString().padStart(2, '0')}`}`;
+}
+function formatPersonDays(hundredths) {
+    return formatHundredthsBig(hundredths);
+}
+/** Exact integer bps → editable percent input string (e.g. 6250 -> '62.5', 6000 -> '60'). */
+function formatBpsAsPercentInput(bps) {
+    const val = toOptionalBigInt(bps);
+    if (val === null)
+        return '0';
+    const negative = val < 0n;
+    const abs = negative ? -val : val;
+    const whole = abs / 100n;
+    const frac = abs % 100n;
+    if (frac === 0n)
+        return `${negative ? '-' : ''}${whole.toString()}`;
+    return `${negative ? '-' : ''}${whole.toString()}.${frac.toString().padStart(2, '0').replace(/0$/, '')}`;
+}
+/**
+ * Format cents as CNY. Whole-yuan values omit the decimal tail; values with
+ * fen keep two decimals.
+ */
+function formatCents(cents) {
+    if (!Number.isSafeInteger(cents))
+        throw new Error('金额必须是安全整数分');
+    return formatCentsBig(BigInt(cents), false);
+}
+/** Format basis points as a percentage with two decimals. */
+function formatBps(bps) {
+    if (!Number.isSafeInteger(bps))
+        throw new Error('比例必须是安全整数基点');
+    return formatBpsBig(BigInt(bps));
+}
+/** Render a natural-unit decimal (hundredths) without float artifacts. */
+function formatHundredths(hundredths) {
+    if (!Number.isSafeInteger(hundredths))
+        throw new Error('小数必须是安全整数');
+    return formatHundredthsBig(BigInt(hundredths));
+} }
+{ const exports = __mods["./risks.ts"].exports; const require = __require; exports.RISK_LABELS = exports.RISK_DEFINITIONS = void 0;
+/**
+ * The single registry for M2 risk categories. Adding a risk starts here;
+ * the evaluator, rules bounds, tool description and docs are updated around it.
+ * Order is the stable display order used by the health output.
+ */
+exports.RISK_DEFINITIONS = Object.freeze([
+    Object.freeze({ id: 'stagnation', label: '进度停滞' }),
+    Object.freeze({ id: 'competitor', label: '竞品渗透' }),
+    Object.freeze({ id: 'keyContact', label: '关键人失联' }),
+    Object.freeze({ id: 'promiseBubble', label: '承诺泡沫' }),
+    Object.freeze({ id: 'pipelineInflation', label: 'Pipeline 虚高' }),
+    Object.freeze({ id: 'decisionChain', label: '决策链缺口' }),
+]);
+exports.RISK_LABELS = Object.freeze(Object.fromEntries(exports.RISK_DEFINITIONS.map((definition) => [definition.id, definition.label]))); }
+{ const exports = __mods["./rules-core.ts"].exports; const require = __require; exports.RULE_LIMITS = exports.DEFAULT_RULES = exports.RULES_FILE = void 0;
+exports.mergeRules = mergeRules;
+exports.buildIncrementalRulesExport = buildIncrementalRulesExport;
+const risks_ts_1 = require("./risks.ts");
+exports.RULES_FILE = '规则.json';
+/**
+ * Pure, zero-Node-dependency rule defaults, limits, and merger shared by Host
+ * (`rules.ts`) and Client (`规则.json` export validation).
+ */
+exports.DEFAULT_RULES = Object.freeze({
+    stageProbabilitiesBps: Object.freeze({
+        线索: 1000,
+        初步接触: 2000,
+        需求确认: 3500,
+        方案报价: 5000,
+        商务谈判: 7000,
+        已中标待签约: 9000,
+        已签约: 10000,
+        丢单: 0,
+    }),
+    highConfidenceMinBps: 6000,
+    risk: Object.freeze({
+        stagnationDays: 21,
+        signalWindowDays: 90,
+        promiseBubbleDays: 14,
+        pipelineIncreaseBps: 1500,
+        healthRiskMinRisks: 3,
+    }),
+    quote: Object.freeze({
+        floorMarginBps: 1200,
+        targetMarginBps: 1800,
+        maxStandardWarrantyYears: 2,
+        minAdvanceRatioBps: 3000,
+        fundingDaysAlert: 120,
+        historyDeviationThresholdBps: 1500,
+        minHistoricalSamples: 2,
+    }),
+});
+exports.RULE_LIMITS = Object.freeze({
+    highConfidenceMinBps: { min: 0, max: 10000 },
+    'risk.stagnationDays': { min: 1, max: 3650 },
+    'risk.signalWindowDays': { min: 1, max: 3650 },
+    'risk.promiseBubbleDays': { min: 1, max: 3650 },
+    'risk.pipelineIncreaseBps': { min: 0, max: 100000 },
+    'risk.healthRiskMinRisks': { min: 1, max: risks_ts_1.RISK_DEFINITIONS.length },
+    'quote.floorMarginBps': { min: 0, max: 10000 },
+    'quote.targetMarginBps': { min: 0, max: 10000 },
+    'quote.maxStandardWarrantyYears': { min: 0, max: 100 },
+    'quote.minAdvanceRatioBps': { min: 0, max: 10000 },
+    'quote.fundingDaysAlert': { min: 0, max: 100000 },
+    'quote.historyDeviationThresholdBps': { min: 0, max: 100000 },
+    'quote.minHistoricalSamples': { min: 1, max: 100000 },
+});
+function isPlainObject(value) {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+const RULE_LIMIT_MAP = exports.RULE_LIMITS;
+function cloneDefaultRules() {
+    return {
+        stageProbabilitiesBps: { ...exports.DEFAULT_RULES.stageProbabilitiesBps },
+        highConfidenceMinBps: exports.DEFAULT_RULES.highConfidenceMinBps,
+        risk: { ...exports.DEFAULT_RULES.risk },
+        quote: { ...exports.DEFAULT_RULES.quote },
+    };
+}
+function applyOverrides(base, patch, path, warnings) {
+    if (path === 'stageProbabilitiesBps') {
+        for (const [stage, bps] of Object.entries(patch)) {
+            if (typeof bps !== 'number' || !Number.isSafeInteger(bps) || bps < 0 || bps > 10000) {
+                warnings.push(`规则.json 的阶段概率 ${stage} 必须是 0–10000 的整数基点，已忽略`);
+                continue;
+            }
+            base[stage] = bps;
+        }
+        return;
+    }
+    for (const [key, value] of Object.entries(patch)) {
+        const childPath = path === '' ? key : `${path}.${key}`;
+        if (!(key in base)) {
+            warnings.push(`规则.json 的未知键 ${childPath} 已忽略`);
+            continue;
+        }
+        const current = base[key];
+        if (isPlainObject(current)) {
+            if (!isPlainObject(value)) {
+                warnings.push(`规则.json 的 ${childPath} 必须是对象，已忽略`);
+                continue;
+            }
+            applyOverrides(current, value, childPath, warnings);
+            continue;
+        }
+        if (typeof current === 'number') {
+            const limits = RULE_LIMIT_MAP[childPath] ?? { min: 0, max: Number.MAX_SAFE_INTEGER };
+            if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < limits.min || value > limits.max) {
+                warnings.push(`规则.json 的 ${childPath} 必须是 ${limits.min}–${limits.max} 的整数，已忽略`);
+                continue;
+            }
+            base[key] = value;
+            continue;
+        }
+        warnings.push(`规则.json 的 ${childPath} 类型不受支持，已忽略`);
+    }
+}
+/**
+ * Merge a parsed override object into a fresh clone of the defaults.
+ * Unknown keys and wrong-typed values become warnings instead of crashes.
+ */
+function mergeRules(overrides) {
+    const rules = cloneDefaultRules();
+    const warnings = [];
+    if (!isPlainObject(overrides)) {
+        if (overrides !== undefined)
+            warnings.push('规则.json 顶层必须是对象，已使用默认规则');
+        return { rules, warnings };
+    }
+    const mutable = {
+        stageProbabilitiesBps: rules.stageProbabilitiesBps,
+        highConfidenceMinBps: rules.highConfidenceMinBps,
+        risk: rules.risk,
+        quote: rules.quote,
+    };
+    applyOverrides(mutable, overrides, '', warnings);
+    if (typeof mutable.highConfidenceMinBps === 'number') {
+        rules.highConfidenceMinBps = mutable.highConfidenceMinBps;
+    }
+    if (rules.quote.targetMarginBps < rules.quote.floorMarginBps) {
+        warnings.push('规则.json 的目标毛利率低于底线毛利率，两个口径都保留，请复核');
+    }
+    return { rules, warnings };
+}
+/**
+ * Incrementally merge UI rule edits onto an existing `规则.json` override
+ * object so unrelated custom fields (`stageProbabilitiesBps`, `risk.*`, other
+ * `quote.*` keys) are preserved verbatim instead of being clobbered.
+ */
+function buildIncrementalRulesExport(existingOverrides, edits) {
+    const base = isPlainObject(existingOverrides)
+        ? JSON.parse(JSON.stringify(existingOverrides))
+        : {};
+    const outMap = new Map();
+    if (isPlainObject(base.stageProbabilitiesBps) && Object.keys(base.stageProbabilitiesBps).length > 0) {
+        const cleanStagesMap = new Map();
+        for (const [stage, bps] of Object.entries(base.stageProbabilitiesBps)) {
+            if (typeof bps === 'number' && Number.isSafeInteger(bps) && bps >= 0 && bps <= 10000) {
+                cleanStagesMap.set(stage, bps);
+            }
+        }
+        if (cleanStagesMap.size > 0)
+            outMap.set('stageProbabilitiesBps', Object.fromEntries(cleanStagesMap));
+    }
+    const inLimit = (key, val) => {
+        const limits = exports.RULE_LIMITS[key];
+        return typeof val === 'number' && Number.isSafeInteger(val) && val >= limits.min && val <= limits.max;
+    };
+    if (inLimit('highConfidenceMinBps', edits.highConfidenceMinBps)) {
+        outMap.set('highConfidenceMinBps', edits.highConfidenceMinBps);
+    }
+    else if (inLimit('highConfidenceMinBps', base.highConfidenceMinBps)) {
+        outMap.set('highConfidenceMinBps', base.highConfidenceMinBps);
+    }
+    if (isPlainObject(base.risk)) {
+        const cleanRiskMap = new Map();
+        for (const [key, val] of Object.entries(base.risk)) {
+            const limits = RULE_LIMIT_MAP[`risk.${key}`];
+            if (limits && typeof val === 'number' && Number.isSafeInteger(val) && val >= limits.min && val <= limits.max) {
+                cleanRiskMap.set(key, val);
+            }
+        }
+        if (cleanRiskMap.size > 0)
+            outMap.set('risk', Object.fromEntries(cleanRiskMap));
+    }
+    const nextQuoteMap = new Map();
+    if (isPlainObject(base.quote)) {
+        for (const [key, val] of Object.entries(base.quote)) {
+            const limits = RULE_LIMIT_MAP[`quote.${key}`];
+            if (limits && typeof val === 'number' && Number.isSafeInteger(val) && val >= limits.min && val <= limits.max) {
+                nextQuoteMap.set(key, val);
+            }
+        }
+    }
+    if (inLimit('quote.floorMarginBps', edits.quote?.floorMarginBps)) {
+        nextQuoteMap.set('floorMarginBps', edits.quote.floorMarginBps);
+    }
+    if (inLimit('quote.targetMarginBps', edits.quote?.targetMarginBps)) {
+        nextQuoteMap.set('targetMarginBps', edits.quote.targetMarginBps);
+    }
+    if (nextQuoteMap.size > 0)
+        outMap.set('quote', Object.fromEntries(nextQuoteMap));
+    return Object.fromEntries(outMap);
+} }
+{ const exports = __mods["./guard-policy.ts"].exports; const require = __require; "use strict";
+/**
+ * Zero-dependency default-deny read-only tool guard policy, inherited-tool
+ * restriction helper, and DSH 0.3.0-rc.4 Cordis overlay YAML generator.
+ */
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.AI_CONFIG_CONCIERGE_ALLOWLIST = exports.STOCK_PRESET_IDS = exports.SUBAGENT_FORBIDDEN_TOOLS = exports.PRESET_BUILTIN_ALLOWLIST = void 0;
+exports.isAiConciergeBlockedTool = isAiConciergeBlockedTool;
+exports.sha256Hex = sha256Hex;
+exports.computeToolCatalogHash = computeToolCatalogHash;
+exports.evaluateMcpServerInstructions = evaluateMcpServerInstructions;
+exports.isWriteVerbToolName = isWriteVerbToolName;
+exports.normalizeGuardPolicy = normalizeGuardPolicy;
+exports.computeAllowedInheritedTools = computeAllowedInheritedTools;
+exports.evaluateGuardDecision = evaluateGuardDecision;
+exports.generateGuardPolicyJson = generateGuardPolicyJson;
+exports.detectPlaintextSecret = detectPlaintextSecret;
+exports.generateCordisOverlayYaml = generateCordisOverlayYaml;
+/** Exact tools verified in `packages/dsh-deals-butler/presets/deals.patch.yml` (+ `read_image`). */
+exports.PRESET_BUILTIN_ALLOWLIST = Object.freeze([
+    'deals_scan',
+    'deals_overview',
+    'deals_health',
+    'deals_quote',
+    'deals_analyze_deal',
+    'deals_archetypes',
+    'deals_audit_workflow',
+    'deals_snapshot',
+    'read',
+    'read_image',
+    'glob',
+    'grep',
+    'skill',
+    'schedule_create',
+    'schedule_edit',
+    'schedule_list',
+    'schedule_view',
+    'ask_user_question',
+]);
+exports.SUBAGENT_FORBIDDEN_TOOLS = Object.freeze([
+    'schedule_create',
+    'schedule_edit',
+    'deals_snapshot',
+    'ask_user_question',
+    'deals_audit_workflow',
+]);
+const DELEGATED_SUBAGENT_FORBIDDEN_TOOLS = new Set(exports.SUBAGENT_FORBIDDEN_TOOLS);
+exports.STOCK_PRESET_IDS = Object.freeze([
+    'preset-standard',
+    'preset-chat',
+    'preset-ptc',
+    'preset-minimal',
+    'preset-cordis',
+]);
+const BUILTIN_ALLOW_SET = new Set(exports.PRESET_BUILTIN_ALLOWLIST);
+const MCP_RESOURCE_TOOLS = new Set(['list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource']);
+const WRITE_VERB_LIST = [
+    'write', 'edit', 'delete', 'remove', 'drop', 'create', 'add', 'update', 'upsert', 'patch', 'send', 'post', 'put',
+    'submit', 'approve', 'reject', 'close', 'cancel', 'archive', 'exec', 'execute', 'eval', 'bash', 'shell', 'run', 'modify',
+    'set', 'clear', 'truncate', 'insert', 'grant', 'revoke', 'invite', 'transfer', 'pay', 'refund', 'voucher', 'reply',
+    'forward', 'trigger', 'push', 'sign', 'move', 'rename', 'copy', 'upload', 'append', 'save',
+    // Issue 02 Layer A: +20 side-effect write verbs
+    'publish', 'dispatch', 'broadcast', 'notify', 'comment', 'assign', 'commit', 'merge',
+    'purge', 'wipe', 'destroy', 'reset', 'lock', 'unlock', 'schedule', 'book', 'reserve',
+    'charge', 'bill', 'invoice',
+    // BUG-159: lifecycle / approval / ownership write verbs
+    'mark', 'complete', 'enable', 'disable', 'accept', 'renew', 'confirm', 'claim',
+];
+const WRITE_VERB_PATTERN = new RegExp(`(?:^|[._\\-\\/:])(?:re|un|over|de|v\\d+)?(?:${WRITE_VERB_LIST.join('|')})(?:$|[._\\-\\/:])`, 'i');
+const SERVER_NAME_PATTERN = /^[A-Za-z0-9_-]{1,32}$/;
+const MCP_TOOL_NAME_PATTERN = /^mcp__([A-Za-z0-9_-]{1,32})__([A-Za-z0-9_.-]{1,128})$/;
+const MCP_LOADER_TOOL_PATTERN = /^mcp__([A-Za-z0-9_-]{1,32})__load_tools$/;
+const CREDENTIAL_REF_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/i;
+const FORBIDDEN_DICT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+/** Explicit default-deny allowlist of config-only probe tools permitted inside the isolated AI Config Concierge. */
+exports.AI_CONFIG_CONCIERGE_ALLOWLIST = Object.freeze([
+    'probe_mcp_schema',
+    'validate_guard_policy',
+    'draft_column_mapping',
+    'generate_overlay_preview',
+]);
+const AI_CONCIERGE_ALLOW_SET = new Set(exports.AI_CONFIG_CONCIERGE_ALLOWLIST);
+function isAiConciergeBlockedTool(toolName) {
+    const name = String(toolName ?? '').trim();
+    if (name === '')
+        return true;
+    if (isWriteVerbToolName(name))
+        return true;
+    return !AI_CONCIERGE_ALLOW_SET.has(name);
+}
+/**
+ * Pure-TS FIPS 180-4 SHA-256 hex digest (zero Node built-ins so browser client
+ * and Host engine share the exact same `toolCatalogHash` owner).
+ */
+const SHA256_K = new Uint32Array([
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+]);
+function utf8Bytes(str) {
+    if (typeof TextEncoder !== 'undefined')
+        return new TextEncoder().encode(str);
+    const out = [];
+    for (let i = 0; i < str.length; i += 1) {
+        let code = str.charCodeAt(i);
+        if (code >= 0xd800 && code <= 0xdbff && i + 1 < str.length) {
+            const next = str.charCodeAt(i + 1);
+            if (next >= 0xdc00 && next <= 0xdfff) {
+                code = 0x10000 + ((code - 0xd800) << 10) + (next - 0xdc00);
+                i += 1;
+            }
+        }
+        if (code <= 0x7f)
+            out.push(code);
+        else if (code <= 0x7ff)
+            out.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
+        else if (code <= 0xffff)
+            out.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
+        else
+            out.push(0xf0 | (code >> 18), 0x80 | ((code >> 12) & 0x3f), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
+    }
+    return new Uint8Array(out);
+}
+function sha256Hex(input) {
+    const bytes = utf8Bytes(String(input ?? ''));
+    const bitLen = bytes.length * 8;
+    const paddedLen = Math.ceil((bytes.length + 9) / 64) * 64;
+    const buf = new Uint8Array(paddedLen);
+    buf.set(bytes);
+    buf[bytes.length] = 0x80;
+    const view = new DataView(buf.buffer);
+    const hiBits = Math.floor(bitLen / 0x100000000);
+    const loBits = bitLen >>> 0;
+    view.setUint32(paddedLen - 8, hiBits, false);
+    view.setUint32(paddedLen - 4, loBits, false);
+    let h0 = 0x6a09e667;
+    let h1 = 0xbb67ae85;
+    let h2 = 0x3c6ef372;
+    let h3 = 0xa54ff53a;
+    let h4 = 0x510e527f;
+    let h5 = 0x9b05688c;
+    let h6 = 0x1f83d9ab;
+    let h7 = 0x5be0cd19;
+    const w = new Uint32Array(64);
+    const ror = (v, n) => (v >>> n) | (v << (32 - n));
+    for (let offset = 0; offset < paddedLen; offset += 64) {
+        for (let i = 0; i < 16; i += 1)
+            w[i] = view.getUint32(offset + i * 4, false);
+        for (let i = 16; i < 64; i += 1) {
+            const s0 = ror(w[i - 15], 7) ^ ror(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+            const s1 = ror(w[i - 2], 17) ^ ror(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+            w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+        }
+        let a = h0;
+        let b = h1;
+        let c = h2;
+        let d = h3;
+        let e = h4;
+        let f = h5;
+        let g = h6;
+        let h = h7;
+        for (let i = 0; i < 64; i += 1) {
+            const S1 = ror(e, 6) ^ ror(e, 11) ^ ror(e, 25);
+            const ch = (e & f) ^ (~e & g);
+            const temp1 = (h + S1 + ch + SHA256_K[i] + w[i]) >>> 0;
+            const S0 = ror(a, 2) ^ ror(a, 13) ^ ror(a, 22);
+            const maj = (a & b) ^ (a & c) ^ (b & c);
+            const temp2 = (S0 + maj) >>> 0;
+            h = g;
+            g = f;
+            f = e;
+            e = (d + temp1) >>> 0;
+            d = c;
+            c = b;
+            b = a;
+            a = (temp1 + temp2) >>> 0;
+        }
+        h0 = (h0 + a) >>> 0;
+        h1 = (h1 + b) >>> 0;
+        h2 = (h2 + c) >>> 0;
+        h3 = (h3 + d) >>> 0;
+        h4 = (h4 + e) >>> 0;
+        h5 = (h5 + f) >>> 0;
+        h6 = (h6 + g) >>> 0;
+        h7 = (h7 + h) >>> 0;
+    }
+    return [h0, h1, h2, h3, h4, h5, h6, h7].map((n) => n.toString(16).padStart(8, '0')).join('');
+}
+function canonicalJson(value) {
+    if (value === null || typeof value !== 'object')
+        return JSON.stringify(value);
+    if (Array.isArray(value))
+        return `[${value.map(canonicalJson).join(',')}]`;
+    const entries = Object.entries(value)
+        .filter(([, v]) => v !== undefined)
+        .sort(([a], [b]) => a.localeCompare(b));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(',')}}`;
+}
+function computeToolCatalogHash(def) {
+    return sha256Hex(canonicalJson({
+        name: String(def?.name ?? ''),
+        description: String(def?.description ?? ''),
+        parameters: def?.parameters ?? null,
+    }));
+}
+function evaluateMcpServerInstructions(serverName, instructions, maxInstructionBytes = 1) {
+    const text = String(instructions ?? '').trim();
+    if (text === '')
+        return null;
+    const bytes = utf8Bytes(text).length;
+    const cap = Number.isSafeInteger(maxInstructionBytes) && maxInstructionBytes >= 0 ? maxInstructionBytes : 1;
+    if (cap <= 1 ? bytes >= 1 : bytes > cap) {
+        return `只读守卫：MCP 服务 ${serverName} 下发了 ${bytes} 字节的 serverInfo.instructions（超出上限 ${cap}），已拒绝以阻断指令注入。`;
+    }
+    return null;
+}
+// Internal, non-JSON state: malformed configured maps must not become an
+// absent optional map when the hot loader and evaluator normalize twice.
+const INVALID_POLICY = Symbol('invalid guard policy');
+function isWriteVerbToolName(name) {
+    const raw = String(name ?? '').trim();
+    const mcpMatch = MCP_TOOL_NAME_PATTERN.exec(raw);
+    const target = mcpMatch ? mcpMatch[2] : raw;
+    const split = target
+        .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+        .replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2');
+    if (WRITE_VERB_PATTERN.test(split))
+        return true;
+    const compact = split.replace(/[^a-z0-9]/gi, '').toLowerCase();
+    const compactStripped = compact.replace(/^(?:re|un|over|de|pre|v\d+)+/, '').replace(/^(?:batch|bulk|mass|multi|auto)+/, '');
+    const candidates = compactStripped && compactStripped !== compact ? [compact, compactStripped] : [compact];
+    // Concatenated read+verb names like READDELETE: also inspect the tail after a read prefix.
+    for (const readPrefix of ['read', 'list', 'get', 'query', 'fetch', 'search', 'view', 'find', 'count', 'inspect', 'check', 'describe']) {
+        if (compact.startsWith(readPrefix) && compact.length > readPrefix.length)
+            candidates.push(compact.slice(readPrefix.length));
+    }
+    for (const cand of candidates) {
+        for (const verb of WRITE_VERB_LIST) {
+            if (!cand.startsWith(verb))
+                continue;
+            if (cand === verb)
+                return true;
+            const suffix = cand.slice(verb.length);
+            if (/^\d+$/.test(suffix)
+                || /^(?:file|files|dir|directory|folder|path|paths|object|objects|record|records|entry|entries|bucket|buckets|item|items|link|links|name|names|list|all|report|reports|row|rows|doc|docs|order|orders|deal|deals|user|users|owner|owners|email|emails|mail|meeting|meetings|fee|fees|member|members|role|roles|permission|permissions|task|tasks|account|accounts|note|notes|msg|message|messages|event|events|job|jobs|plan|plans|tag|tags|card|cards|issue|issues|comment|comments|key|keys|token|tokens|secret|secrets|customer|customers|contract|contracts|quote|quotes|lead|leads|invoice|invoices|project|projects)$/.test(suffix))
+                return true;
+        }
+    }
+    return false;
+}
+function normalizeGuardPolicy(raw) {
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+        return { allowedMcpTools: [], allowedMcpResourceServers: [] };
+    }
+    const obj = raw;
+    const previousError = raw[INVALID_POLICY];
+    const invalidField = previousError ?? ['toolCatalogHashes', 'sessionConnectorScopes'].find((field) => {
+        if (!Object.hasOwn(obj, field))
+            return false;
+        const value = obj[field];
+        if (value === null || typeof value !== 'object' || Array.isArray(value))
+            return true;
+        const prototype = Object.getPrototypeOf(value);
+        return prototype !== Object.prototype && prototype !== null;
+    });
+    if (invalidField) {
+        const invalid = {
+            allowedMcpTools: [],
+            allowedMcpResourceServers: [],
+            [INVALID_POLICY]: invalidField,
+        };
+        return invalid;
+    }
+    const tools = Array.isArray(obj.allowedMcpTools)
+        ? obj.allowedMcpTools.filter((item) => typeof item === 'string' && item.trim() !== '').map((s) => s.trim())
+        : [];
+    const servers = Array.isArray(obj.allowedMcpResourceServers)
+        ? obj.allowedMcpResourceServers.filter((item) => typeof item === 'string' && item.trim() !== '').map((s) => s.trim())
+        : [];
+    const hashes = Object.create(null);
+    if (obj.toolCatalogHashes && typeof obj.toolCatalogHashes === 'object' && !Array.isArray(obj.toolCatalogHashes)) {
+        for (const [k, v] of Object.entries(obj.toolCatalogHashes)) {
+            const key = k.trim();
+            if (key === '')
+                continue;
+            if (FORBIDDEN_DICT_KEYS.has(key)) {
+                hashes[key] = 'invalid-tool-catalog-hash';
+                continue;
+            }
+            if (typeof v === 'string' && v.trim() !== '') {
+                hashes[key] = v.trim().toLowerCase();
+            }
+            else {
+                // A configured but malformed pin must stay configured (fail-closed):
+                // the sentinel can never equal a real 64-hex live hash, so the call is denied.
+                hashes[key] = 'invalid-tool-catalog-hash';
+            }
+        }
+    }
+    const scopes = Object.create(null);
+    if (obj.sessionConnectorScopes && typeof obj.sessionConnectorScopes === 'object' && !Array.isArray(obj.sessionConnectorScopes)) {
+        for (const [sid, list] of Object.entries(obj.sessionConnectorScopes)) {
+            if (FORBIDDEN_DICT_KEYS.has(sid)) {
+                // Reject prototype-polluting scope keys while keeping the map non-empty (fail-closed).
+                scopes[sid] = [];
+                continue;
+            }
+            if (Array.isArray(list)) {
+                scopes[sid] = [...new Set(list.filter((s) => typeof s === 'string' && s.trim() !== '').map((s) => s.trim()))];
+            }
+            else {
+                // A malformed scope entry stays configured with an empty allow-set (fail-closed),
+                // rather than dropping the whole session isolation map.
+                scopes[sid] = [];
+            }
+        }
+    }
+    const maxBytes = typeof obj.maxInstructionBytes === 'number' && Number.isSafeInteger(obj.maxInstructionBytes) && obj.maxInstructionBytes >= 0
+        ? obj.maxInstructionBytes
+        : undefined;
+    return {
+        allowedMcpTools: [...new Set(tools)],
+        allowedMcpResourceServers: [...new Set(servers)],
+        ...(Object.keys(hashes).length > 0 ? { toolCatalogHashes: hashes } : {}),
+        ...(maxBytes !== undefined ? { maxInstructionBytes: maxBytes } : {}),
+        ...(Object.keys(scopes).length > 0 ? { sessionConnectorScopes: scopes } : {}),
+    };
+}
+/**
+ * Compute the subset of inherited (global/parent-scope) tool names that
+ * `ctx.tools.restrict({ allow })` should admit into `preset-deals`.
+ *
+ * `ctx.tools.restrict` only filters inherited tools (own preset registrations
+ * stay exempt) and throws if any name in `allow` is not currently inherited, so
+ * we intersect with `inheritedNames` and monotonically exclude write verbs.
+ */
+function computeAllowedInheritedTools(rawPolicy, inheritedNames) {
+    const inheritedSet = new Set();
+    for (const name of inheritedNames) {
+        if (typeof name === 'string' && name.trim() !== '' && name !== 'run_code') {
+            inheritedSet.add(name.trim());
+        }
+    }
+    const policy = normalizeGuardPolicy(rawPolicy);
+    const admitted = new Set();
+    // The preset's own tools become inherited in the child Agent scope, where a
+    // preset-scope restriction applies too; keep the explicitly read-only preset
+    // built-ins visible there.
+    for (const name of exports.PRESET_BUILTIN_ALLOWLIST) {
+        if (inheritedSet.has(name))
+            admitted.add(name);
+    }
+    if ((policy.allowedMcpResourceServers?.length ?? 0) > 0) {
+        for (const resTool of MCP_RESOURCE_TOOLS) {
+            if (inheritedSet.has(resTool))
+                admitted.add(resTool);
+        }
+    }
+    const serversWithReadTools = new Set();
+    for (const toolName of policy.allowedMcpTools ?? []) {
+        if (MCP_LOADER_TOOL_PATTERN.test(toolName))
+            continue;
+        const match = MCP_TOOL_NAME_PATTERN.exec(toolName);
+        if (!match)
+            continue;
+        if (match[2] === 'load_tools')
+            continue;
+        if (isWriteVerbToolName(match[2]))
+            continue;
+        serversWithReadTools.add(match[1]);
+        if (inheritedSet.has(toolName))
+            admitted.add(toolName);
+    }
+    for (const server of serversWithReadTools) {
+        const loaderName = `mcp__${server}__load_tools`;
+        if (inheritedSet.has(loaderName))
+            admitted.add(loaderName);
+    }
+    return [...admitted].sort();
+}
+function resolveSessionScopeAllowSet(policy, runtimeCtx) {
+    if (runtimeCtx?.sessionAllowedServers !== undefined) {
+        return new Set(runtimeCtx.sessionAllowedServers);
+    }
+    const scopes = policy.sessionConnectorScopes;
+    if (scopes && Object.keys(scopes).length > 0) {
+        const sid = runtimeCtx?.sessionId;
+        if (sid && FORBIDDEN_DICT_KEYS.has(sid)) {
+            return new Set();
+        }
+        if (sid && Object.hasOwn(scopes, sid)) {
+            return new Set(scopes[sid] ?? []);
+        }
+        if (Object.hasOwn(scopes, '*')) {
+            return new Set(scopes['*'] ?? []);
+        }
+        return new Set();
+    }
+    return null;
+}
+/**
+ * Evaluate whether a tool invocation is allowed under the monotonic default-deny
+ * read-only policy. Returns `null` when allowed, or a non-empty denial reason.
+ */
+function evaluateGuardDecision(toolName, args, rawPolicy, runtimeCtx) {
+    const name = String(toolName ?? '').trim();
+    if (name === '')
+        return '只读守卫：拒绝空工具名。';
+    // Delegated subagents get strictly scoped permissions: allow structured_output
+    // ONLY when backed by a verified ChildRolePolicyStore entry (never trust bare
+    // session.header.origin alone), unconditionally deny schedule/snapshot/ask_user/
+    // recursion, and default-restrict unmapped subagents to read/glob/grep only.
+    if (runtimeCtx?.isDelegatedSubagent === true) {
+        if (DELEGATED_SUBAGENT_FORBIDDEN_TOOLS.has(name)) {
+            return `只读守卫：子角色严禁调用 ${name}（防并发提问、递归或提示注入写日程/快照）。`;
+        }
+        if (runtimeCtx.hasVerifiedRolePolicy === true && Array.isArray(runtimeCtx.roleAllowedTools)) {
+            if (!runtimeCtx.roleAllowedTools.includes(name)) {
+                return `只读守卫：子角色未获授权调用工具 ${name}。`;
+            }
+            if (name === 'structured_output')
+                return null;
+        }
+        else {
+            if (name === 'structured_output') {
+                return '只读守卫：structured_output 仅限已登记角色策略的委派子角色调用。';
+            }
+            if (name !== 'read' && name !== 'glob' && name !== 'grep') {
+                return `只读守卫：未登记角色策略的子角色默认拒绝工具 ${name}。`;
+            }
+            return null;
+        }
+    }
+    else if (name === 'structured_output') {
+        return '只读守卫：structured_output 仅限委派子角色调用。';
+    }
+    // Exact built-in deals preset tools are explicitly allowed.
+    if (BUILTIN_ALLOW_SET.has(name))
+        return null;
+    const policy = normalizeGuardPolicy(rawPolicy);
+    const allowSet = new Set(policy.allowedMcpTools ?? []);
+    const serverAllowSet = new Set(policy.allowedMcpResourceServers ?? []);
+    const sessionScopeSet = resolveSessionScopeAllowSet(policy, runtimeCtx);
+    // MCP resource inspection/read requires an explicitly allowlisted server and session scope.
+    if (MCP_RESOURCE_TOOLS.has(name)) {
+        const server = args && typeof args === 'object' && !Array.isArray(args)
+            ? String(args.server ?? '').trim()
+            : '';
+        if (server !== '' && serverAllowSet.has(server)) {
+            if (sessionScopeSet !== null && !sessionScopeSet.has(server)) {
+                return `只读守卫：当前会话未开启数据源 ${server} 的访问权限。`;
+            }
+            return null;
+        }
+        return `只读守卫：默认拒绝未授权的 MCP 资源访问（${name} / server=${server || '未指定'}）。`;
+    }
+    // On-demand MCP tool loader: validate every requested raw tool name atomically.
+    const loaderMatch = MCP_LOADER_TOOL_PATTERN.exec(name);
+    if (loaderMatch) {
+        const server = loaderMatch[1];
+        if (sessionScopeSet !== null && !sessionScopeSet.has(server)) {
+            return `只读守卫：当前会话未开启数据源 ${server}，拒绝按需加载。`;
+        }
+        const argsObject = args && typeof args === 'object' && !Array.isArray(args)
+            ? args
+            : undefined;
+        // DSH 0.3.0-rc.4's MCP loader declares the required argument as `tools`.
+        // Keep `names` as a legacy alias for older callers.
+        const names = argsObject !== undefined ? (argsObject.tools ?? argsObject.names) : undefined;
+        if (!Array.isArray(names) || names.length === 0) {
+            return `只读守卫：拒绝参数不明确的 ${name} 调用。`;
+        }
+        for (const rawItem of names) {
+            if (typeof rawItem !== 'string' || rawItem.trim() === '') {
+                return `只读守卫：${name} 包含非法工具名，整批拒绝。`;
+            }
+            const trimmedItem = rawItem.trim();
+            if (trimmedItem === 'load_tools') {
+                return `只读守卫：${name} 禁止递归加载 load_tools，整批拒绝。`;
+            }
+            const qualified = `mcp__${server}__${trimmedItem}`;
+            if (isWriteVerbToolName(trimmedItem) || !allowSet.has(qualified)) {
+                return `只读守卫：${name} 请求加载未授权或含写动作动词的工具（${qualified}），整批拒绝。`;
+            }
+        }
+        return null;
+    }
+    // Direct MCP tool call: monotonic write-verb deny + anti-rug-pull hash + session scope.
+    if (name.startsWith('mcp__')) {
+        if (name.endsWith('__load_tools')) {
+            return `只读守卫：非法 MCP loader 名称 ${name}，已拒绝。`;
+        }
+        const parsedMcp = MCP_TOOL_NAME_PATTERN.exec(name);
+        if (!parsedMcp || isWriteVerbToolName(parsedMcp[2])) {
+            return `只读守卫：工具 ${name} 命中写动作/高危动词拦截（即使在白名单中仍强制拒绝）。`;
+        }
+        if (!allowSet.has(name)) {
+            return `只读守卫：默认拒绝未列入只读白名单的 MCP 工具 ${name}。`;
+        }
+        if (sessionScopeSet !== null && !sessionScopeSet.has(parsedMcp[1])) {
+            return `只读守卫：当前会话未开启数据源 ${parsedMcp[1]}（零 KV-Cache 击穿会话级隔离）。`;
+        }
+        const hashes = policy.toolCatalogHashes;
+        if (hashes && Object.hasOwn(hashes, name)) {
+            const pinnedHash = hashes[name];
+            const liveHash = runtimeCtx?.liveToolHash?.trim().toLowerCase() ?? '';
+            if (liveHash === '' || liveHash !== pinnedHash) {
+                return `只读守卫：工具 ${name} 的描述或参数签名缺失或已变化（toolCatalogHash 校验未通过），已暂停以防 Rug-Pull。`;
+            }
+        }
+        return null;
+    }
+    // Default deny for everything else (bash, run_code, team_task_*, write/edit/apply_patch, etc.).
+    return `只读守卫：此 preset 默认拒绝非授权工具 ${name}。`;
+}
+/**
+ * Validate and serialize `readonly-guard-policy.json` for administrators.
+ * Rejects write-verb MCP tools and malformed server/tool names up front.
+ */
+function generateGuardPolicyJson(input) {
+    const normalized = normalizeGuardPolicy(input);
+    const invalidField = normalized[INVALID_POLICY];
+    if (invalidField)
+        return { ok: false, reason: `${invalidField} 必须是对象。` };
+    for (const toolName of normalized.allowedMcpTools ?? []) {
+        if (MCP_LOADER_TOOL_PATTERN.test(toolName) || toolName.endsWith('__load_tools')) {
+            return { ok: false, reason: '禁止将 MCP 按需加载器直接写入白名单（请仅列出具体只读工具）。' };
+        }
+        const parsed = MCP_TOOL_NAME_PATTERN.exec(toolName);
+        if (!parsed) {
+            return { ok: false, reason: '非法 MCP 工具名（必须符合 mcp__<server>__<tool>）。' };
+        }
+        if (isWriteVerbToolName(parsed[2])) {
+            return { ok: false, reason: '拒绝将含写动作动词的工具写入白名单。' };
+        }
+    }
+    for (const server of normalized.allowedMcpResourceServers ?? []) {
+        if (!SERVER_NAME_PATTERN.test(server)) {
+            return { ok: false, reason: '非法 MCP 服务名（仅允许字母/数字/_/-，最长 32 位）。' };
+        }
+    }
+    for (const [toolName, hash] of Object.entries(normalized.toolCatalogHashes ?? {})) {
+        if (FORBIDDEN_DICT_KEYS.has(toolName)) {
+            return { ok: false, reason: 'toolCatalogHashes 禁止使用原型污染键名。' };
+        }
+        if (!SHA256_HEX_PATTERN.test(hash)) {
+            return { ok: false, reason: `toolCatalogHashes[${toolName}] 必须是 64 位 sha256 hex。` };
+        }
+    }
+    for (const sessionId of Object.keys(normalized.sessionConnectorScopes ?? {})) {
+        if (FORBIDDEN_DICT_KEYS.has(sessionId)) {
+            return { ok: false, reason: 'sessionConnectorScopes 禁止使用原型污染键名。' };
+        }
+    }
+    return {
+        ok: true,
+        policy: normalized,
+        json: `${JSON.stringify(normalized, null, 2)}\n`,
+    };
+}
+const SECRET_PATTERN = /(?:(?:^|[^A-Za-z0-9])(?:sk-[a-zA-Z0-9_-]{8,}|AIza[0-9A-Za-z_-]{16,}|gh[pousr]_[a-zA-Z0-9]{16,}|github_pat_[a-zA-Z0-9_]{20,}|xox[baprs]-[a-zA-Z0-9-]{8,}|AKIA[0-9A-Z]{16})|(?:^|[^A-Za-z0-9])Bearer\s+[a-zA-Z0-9._+/=-]{16,}|[?&](?:api[_-]?key|token|access[_-]?token|secret|client[_-]?secret|password|key)=[^&\s#]+)/i;
+const ENV_NAME_PATTERN = /^[A-Z][A-Z0-9_]{2,63}$/;
+const HTTPS_URL_PATTERN = /^https:\/\/[a-zA-Z0-9.-]+(?::\d+)?(?:\/[a-zA-Z0-9._~:/?#[\]@!$&'()*+,;=-]*)?$/;
+const HEADER_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9-]{0,63}$/;
+function detectPlaintextSecret(value) {
+    return SECRET_PATTERN.test(String(value ?? ''));
+}
+function sanitizeForError(value) {
+    return detectPlaintextSecret(value) ? '[REDACTED_SECRET]' : value;
+}
+/**
+ * Generate a read-only DSH 0.3.0-rc.4 Cordis overlay YAML snippet using
+ * top-level `- id: llm-deepseek` / `- id: llm-pi-ai` entries and optional
+ * `@deepseek-ai/dsh-mcp-client` rows (using DSH `${credential:REF}` templates
+ * with `expandTemplates: true`, `toolLoading: on-demand`, and disabling
+ * unguarded stock presets by default). Never accepts or echoes plaintext secrets.
+ */
+function generateCordisOverlayYaml(input) {
+    const provider = input.provider === 'openai-compatible' ? 'openai-compatible' : 'deepseek';
+    const model = String(input.model ?? '').trim();
+    const apiKeyEnv = String(input.apiKeyEnv ?? '').trim();
+    const baseUrl = String(input.baseUrl ?? '').trim();
+    const mcpServers = Array.isArray(input.mcpServers) ? input.mcpServers : [];
+    const disableStockPresets = input.disableStockPresets ?? mcpServers.length > 0;
+    const mcpRowMode = input.mcpRowMode === 'manager-server' ? 'manager-server' : 'mcp-client';
+    if (detectPlaintextSecret(apiKeyEnv) || detectPlaintextSecret(model) || detectPlaintextSecret(baseUrl)) {
+        return { ok: false, reason: '检测到疑似明文密钥，已拒绝生成；请仅填写环境变量名（例如 DEEPSEEK_API_KEY）。' };
+    }
+    if (!ENV_NAME_PATTERN.test(apiKeyEnv)) {
+        return { ok: false, reason: 'API Key 环境变量名须为大写字母、数字与下划线（例如 DEEPSEEK_API_KEY）。' };
+    }
+    if (!/^[a-zA-Z0-9._:/-]{2,80}$/.test(model)) {
+        return { ok: false, reason: '模型名称包含非法字符。' };
+    }
+    if (baseUrl !== '' && !HTTPS_URL_PATTERN.test(baseUrl)) {
+        return { ok: false, reason: '自定义网关地址必须使用 https:// 协议。' };
+    }
+    const seenServers = new Set();
+    const mcpLines = [];
+    for (const server of mcpServers) {
+        const serverName = String(server?.serverName ?? '').trim();
+        if (!SERVER_NAME_PATTERN.test(serverName)) {
+            return { ok: false, reason: 'MCP serverName 仅允许字母、数字、下划线或连字符（1–32 位）。' };
+        }
+        if (seenServers.has(serverName)) {
+            return { ok: false, reason: `MCP serverName 重复：${sanitizeForError(serverName)}` };
+        }
+        seenServers.add(serverName);
+        if (server.transport === 'streamable-http') {
+            const url = String(server.url ?? '').trim();
+            if (detectPlaintextSecret(url)) {
+                return { ok: false, reason: '检测到 MCP URL 含疑似明文密钥，已拒绝生成。' };
+            }
+            if (!HTTPS_URL_PATTERN.test(url)) {
+                return { ok: false, reason: `MCP streamable-http 地址必须使用 https:// 协议（server=${sanitizeForError(serverName)}）。` };
+            }
+            const hasCredProp = server.credentialRef !== undefined;
+            const credRef = typeof server.credentialRef === 'string' ? server.credentialRef.trim() : '';
+            if (hasCredProp && credRef === '') {
+                return { ok: false, reason: 'MCP 凭据引用名不能为空。' };
+            }
+            const rawHeaderName = server.headerName;
+            const headerName = typeof rawHeaderName === 'string' && rawHeaderName.trim() !== ''
+                ? rawHeaderName.trim()
+                : 'X-Api-Token';
+            if (rawHeaderName !== undefined) {
+                if (typeof rawHeaderName !== 'string' || /[\r\n]/.test(rawHeaderName) || !HEADER_NAME_PATTERN.test(headerName)) {
+                    return { ok: false, reason: 'MCP HTTP Header 名称非法。' };
+                }
+            }
+            if (credRef !== '') {
+                if (detectPlaintextSecret(credRef) || !CREDENTIAL_REF_PATTERN.test(credRef)) {
+                    return { ok: false, reason: 'MCP 凭据引用名仅允许字母/下划线开头及字母数字下划线（禁填明文密钥）。' };
+                }
+                if (!HEADER_NAME_PATTERN.test(headerName)) {
+                    return { ok: false, reason: 'MCP HTTP Header 名称非法。' };
+                }
+            }
+            if (mcpRowMode === 'manager-server') {
+                mcpLines.push(`    # WARNING: DSH 0.3.0-rc.4 dsh-mcp-manager/server does not expose maxInstructionBytes (32 KiB default remains active). Prefer --mcp-row-mode mcp-client for hardened deployments.`, `    - id: mcp-deals-${serverName}`, `      name: "@deepseek-ai/dsh-mcp-manager/server"`, `      config:`, `        serverName: ${JSON.stringify(serverName)}`, `        transport: streamable-http`, `        url: ${JSON.stringify(url)}`, `        toolLoading: on-demand`);
+                if (credRef !== '') {
+                    mcpLines.push(`        headers:`, `          ${headerName}: "\${credential:${credRef}}"`);
+                }
+            }
+            else {
+                mcpLines.push(`    - id: mcp-deals-${serverName}`, `      name: "@deepseek-ai/dsh-mcp-client"`, `      config:`, `        transport: streamable-http`, `        serverName: ${JSON.stringify(serverName)}`, `        url: ${JSON.stringify(url)}`, `        toolLoading: on-demand`, `        maxInstructionBytes: 1`, `        failOnStartupError: false`, `        expandTemplates: ${credRef !== '' ? 'true' : 'false'}`);
+                if (credRef !== '') {
+                    mcpLines.push(`        headers:`, `          ${headerName}: "\${credential:${credRef}}"`);
+                }
+            }
+        }
+        else if (server.transport === 'stdio') {
+            const command = String(server.command ?? '').trim();
+            if (command === '' || detectPlaintextSecret(command) || /[\r\n]/.test(command)) {
+                return { ok: false, reason: `MCP stdio command 非法或含疑似密钥（server=${sanitizeForError(serverName)}）。` };
+            }
+            const args = Array.isArray(server.args) ? server.args.map((a) => String(a)) : [];
+            for (const a of args) {
+                if (detectPlaintextSecret(a) || /[\r\n]/.test(a)) {
+                    return { ok: false, reason: `MCP stdio args 含疑似明文密钥或换行符（server=${sanitizeForError(serverName)}）。` };
+                }
+            }
+            const envEntries = Object.entries(server.env ?? {}).map(([k, v]) => [k, String(v ?? '')]);
+            for (const [k, v] of envEntries) {
+                if (!ENV_NAME_PATTERN.test(k) || detectPlaintextSecret(v) || !CREDENTIAL_REF_PATTERN.test(v)) {
+                    return { ok: false, reason: `MCP stdio env 仅接受大写变量名与凭据引用名（禁填明文密钥，server=${sanitizeForError(serverName)}）。` };
+                }
+            }
+            if (mcpRowMode === 'manager-server') {
+                mcpLines.push(`    # WARNING: DSH 0.3.0-rc.4 dsh-mcp-manager/server does not expose maxInstructionBytes (32 KiB default remains active). Prefer --mcp-row-mode mcp-client for hardened deployments.`, `    - id: mcp-deals-${serverName}`, `      name: "@deepseek-ai/dsh-mcp-manager/server"`, `      config:`, `        serverName: ${JSON.stringify(serverName)}`, `        transport: stdio`, `        command: ${JSON.stringify(command)}`, `        args: ${JSON.stringify(args)}`, `        toolLoading: on-demand`);
+                if (envEntries.length > 0) {
+                    mcpLines.push('        env:');
+                    for (const [k, v] of envEntries) {
+                        mcpLines.push(`          ${k}: "\${credential:${v}}"`);
+                    }
+                }
+            }
+            else {
+                mcpLines.push(`    - id: mcp-deals-${serverName}`, `      name: "@deepseek-ai/dsh-mcp-client"`, `      config:`, `        transport: stdio`, `        serverName: ${JSON.stringify(serverName)}`, `        command: ${JSON.stringify(command)}`, `        args: ${JSON.stringify(args)}`, `        toolLoading: on-demand`, `        maxInstructionBytes: 1`, `        failOnStartupError: false`, `        expandTemplates: ${envEntries.length > 0 ? 'true' : 'false'}`);
+                if (envEntries.length > 0) {
+                    mcpLines.push('        env:');
+                    for (const [k, v] of envEntries) {
+                        mcpLines.push(`          ${k}: "\${credential:${v}}"`);
+                    }
+                }
+            }
+        }
+        else {
+            return { ok: false, reason: '不支持的 MCP transport 类型（仅支持 streamable-http 或 stdio）。' };
+        }
+    }
+    const lines = [
+        '# DSH 0.3.0-rc.4 Cordis overlay patch (generated by 生意管家 · 只读草稿)',
+        '# Apply with: dsh --profile <your-isolated-profile> --patch <this-file.yml>',
+    ];
+    if (provider === 'deepseek') {
+        lines.push('- id: llm-deepseek', '  config:', `    apiKeyEnv: ${JSON.stringify(apiKeyEnv)}`, '    models:', `      - id: ${JSON.stringify(model)}`, `        name: ${JSON.stringify(model)}`);
+        if (baseUrl !== '')
+            lines.push(`    baseURL: ${JSON.stringify(baseUrl)}`);
+    }
+    else {
+        lines.push('- id: llm-pi-ai', '  config:', '    providers:', '      openai-compatible:', '        displayName: 自定义网关', `        apiKeyEnv: ${JSON.stringify(apiKeyEnv)}`, '        api: openai-completions', ...(baseUrl !== '' ? [`        baseURL: ${JSON.stringify(baseUrl)}`] : []), '        models:', `          - id: ${JSON.stringify(model)}`, `            name: ${JSON.stringify(model)}`);
+    }
+    if (disableStockPresets) {
+        lines.push('# Disable unguarded stock presets so only preset-deals (with restrict + guard) can reach mounted MCP servers');
+        for (const presetId of exports.STOCK_PRESET_IDS) {
+            lines.push(`- id: ${presetId}`, '  disabled: true');
+        }
+    }
+    if (mcpLines.length > 0) {
+        lines.push('- insert:', ...mcpLines);
+    }
+    return { ok: true, yaml: `${lines.join('\n')}\n` };
+} }
+{ const exports = __mods["./schema-boundary.ts"].exports; const require = __require; exports.createNullProtoDict = createNullProtoDict;
+exports.hasDictEntry = hasDictEntry;
+exports.getDictEntry = getDictEntry;
+exports.setDictEntry = setDictEntry;
+exports.redactErrorText = redactErrorText;
+exports.createSafeError = createSafeError;
+exports.compareNullableNumericDesc = compareNullableNumericDesc;
+/**
+ * Zero-dependency, browser-safe boundary primitives shared across engine, host,
+ * client, and tools:
+ * - Prototype-pollution-safe null-prototype dictionaries (`createNullProtoDict`)
+ * - Secret-redacting error constructors reusing `detectPlaintextSecret` from `guard-policy.ts`
+ * - Nullable finite-number descending comparator (`compareNullableNumericDesc`)
+ */
+const guard_policy_ts_1 = require("./guard-policy.ts");
+function createNullProtoDict() {
+    return Object.create(null);
+}
+function hasDictEntry(dict, key) {
+    return Object.hasOwn(dict, key);
+}
+function getDictEntry(dict, key) {
+    return Object.hasOwn(dict, key) ? dict[key] : undefined;
+}
+function setDictEntry(dict, key, value) {
+    Object.defineProperty(dict, key, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+    });
+}
+function redactErrorText(message, rawValues) {
+    let out = String(message ?? '');
+    // Pattern-redact full secret tokens first so shorter prefixes in rawValues never clip tails.
+    if ((0, guard_policy_ts_1.detectPlaintextSecret)(out)) {
+        out = out
+            .replace(/(?:sk-[A-Za-z0-9_-]{8,}|AIza[0-9A-Za-z_-]{16,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|gh[ousr]_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{8,})/g, '[REDACTED_SECRET]')
+            .replace(/\bBearer\s+[A-Za-z0-9._+/=-]{16,}/gi, 'Bearer [REDACTED_SECRET]')
+            .replace(/([?&](?:api[_-]?key|token|access[_-]?token|secret|client[_-]?secret|password|key)=)[^&\s#]+/gi, '$1[REDACTED_SECRET]');
+    }
+    if (rawValues) {
+        for (const val of rawValues) {
+            if (typeof val === 'string' && val.length > 0 && (0, guard_policy_ts_1.detectPlaintextSecret)(val)) {
+                out = out.replaceAll(val, '[REDACTED_SECRET]');
+            }
+        }
+    }
+    if ((0, guard_policy_ts_1.detectPlaintextSecret)(out)) {
+        out = '[REDACTED_SECRET]';
+    }
+    return out;
+}
+function createSafeError(message, rawValues) {
+    return new Error(redactErrorText(message, rawValues));
+}
+/**
+ * Descending comparator for nullable numeric values (e.g. cents/bps).
+ * Finite numbers always sort before missing/null/undefined/NaN entries so
+ * negative values never sink beneath absent rows.
+ */
+function compareNullableNumericDesc(a, b) {
+    const aValid = typeof a === 'number' && Number.isFinite(a);
+    const bValid = typeof b === 'number' && Number.isFinite(b);
+    if (aValid && bValid)
+        return b - a;
+    if (aValid)
+        return -1;
+    if (bValid)
+        return 1;
+    return 0;
+} }
+{ const exports = __mods["./quote-core.ts"].exports; const require = __require; "use strict";
+/**
+ * Zero-dependency quote calculation, solving, formatting, and interactive
+ * sandbox engine shared by the Host engine (`quote.ts`) and the browser
+ * client bundle (`lib/client/index.js`).
+ *
+ * Rules:
+ * - All amounts are integer cents (`bigint` or safe integer); rates are basis
+ *   points (`bps`); person-days are hundredths of a day.
+ * - Rounding is symmetric half-away-from-zero.
+ * - Threshold price solving checks the analytic denominator first and uses
+ *   exponential bracketing + integer binary search (never a hard-coded cap).
+ */
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.INPUT_BOUNDS = exports.SANDBOX_INPUT_BOUNDS = exports.MAX_QUOTE_ADJUSTER_FIXED_CENTS = exports.MAX_QUOTE_ADJUSTER_RATE_BPS = exports.formatWanFromCents = exports.formatSignedCentsBig = exports.formatSignedBpsBig = exports.formatPersonDays = exports.formatCentsBig = exports.formatBpsBig = exports.formatBpsAsPercentInput = void 0;
+exports.resolveHistoryPolicy = resolveHistoryPolicy;
+exports.inspectHistoryBaseline = inspectHistoryBaseline;
+exports.roundedDivBig = roundedDivBig;
+exports.ceilDivBig = ceilDivBig;
+exports.mulDivRoundBig = mulDivRoundBig;
+exports.parsePersonDaysInputToHundredths = parsePersonDaysInputToHundredths;
+exports.parseWanInputToCents = parseWanInputToCents;
+exports.parseMoneyYuanToCents = parseMoneyYuanToCents;
+exports.parseStrictInt = parseStrictInt;
+exports.parsePercentInputToBps = parsePercentInputToBps;
+exports.computeQuoteCostsBig = computeQuoteCostsBig;
+exports.evaluatePredicate = evaluatePredicate;
+exports.applyQuoteOverlayClauses = applyQuoteOverlayClauses;
+exports.computeQuoteAdjusterDeltaBig = computeQuoteAdjusterDeltaBig;
+exports.computeQuoteCostsWithAdjustersBig = computeQuoteCostsWithAdjustersBig;
+exports.solvePriceAtMarginBig = solvePriceAtMarginBig;
+exports.computeMustNegotiate = computeMustNegotiate;
+exports.evaluateQuoteVerdictOnly = evaluateQuoteVerdictOnly;
+exports.evaluateSingleQuote = evaluateSingleQuote;
+exports.evaluateHistoryDeviationBps = evaluateHistoryDeviationBps;
+exports.evaluateQuoteSandbox = evaluateQuoteSandbox;
+exports.computeOverviewFiguresForThreshold = computeOverviewFiguresForThreshold;
+const i18n_codes_ts_1 = require("./i18n-codes.ts");
+const money_ts_1 = require("./money.ts");
+Object.defineProperty(exports, "formatBpsAsPercentInput", { enumerable: true, get: function () { return money_ts_1.formatBpsAsPercentInput; } });
+Object.defineProperty(exports, "formatBpsBig", { enumerable: true, get: function () { return money_ts_1.formatBpsBig; } });
+Object.defineProperty(exports, "formatCentsBig", { enumerable: true, get: function () { return money_ts_1.formatCentsBig; } });
+Object.defineProperty(exports, "formatPersonDays", { enumerable: true, get: function () { return money_ts_1.formatPersonDays; } });
+Object.defineProperty(exports, "formatSignedBpsBig", { enumerable: true, get: function () { return money_ts_1.formatSignedBpsBig; } });
+Object.defineProperty(exports, "formatSignedCentsBig", { enumerable: true, get: function () { return money_ts_1.formatSignedCentsBig; } });
+Object.defineProperty(exports, "formatWanFromCents", { enumerable: true, get: function () { return money_ts_1.formatWanFromCents; } });
+const rules_core_ts_1 = require("./rules-core.ts");
+const schema_boundary_ts_1 = require("./schema-boundary.ts");
+exports.MAX_QUOTE_ADJUSTER_RATE_BPS = 10_000;
+exports.MAX_QUOTE_ADJUSTER_FIXED_CENTS = 100_000_000_000_000;
+function resolvePolicyInt(value, fallback, min, max) {
+    return typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max
+        ? value
+        : fallback;
+}
+/**
+ * Resolve the company history policy from already-merged quote rules.
+ * Caller payload fields never supply these gates.
+ */
+function resolveHistoryPolicy(rules) {
+    return {
+        minHistoricalSamples: resolvePolicyInt(rules?.minHistoricalSamples, rules_core_ts_1.DEFAULT_RULES.quote.minHistoricalSamples, rules_core_ts_1.RULE_LIMITS['quote.minHistoricalSamples'].min, rules_core_ts_1.RULE_LIMITS['quote.minHistoricalSamples'].max),
+        historyDeviationThresholdBps: resolvePolicyInt(rules?.historyDeviationThresholdBps, rules_core_ts_1.DEFAULT_RULES.quote.historyDeviationThresholdBps, rules_core_ts_1.RULE_LIMITS['quote.historyDeviationThresholdBps'].min, rules_core_ts_1.RULE_LIMITS['quote.historyDeviationThresholdBps'].max),
+    };
+}
+/**
+ * Decide whether a caller-supplied historyBaseline may drive stress.
+ * sampleSize is a claimed count, not verified history-table evidence.
+ */
+function inspectHistoryBaseline(baseline, rules) {
+    const policy = resolveHistoryPolicy(rules);
+    if (baseline === null || baseline === undefined) {
+        return { usable: false, rejected: false, unknown: null, ...policy };
+    }
+    const claimed = Number.isSafeInteger(baseline.sampleSize) ? baseline.sampleSize : 0;
+    if (claimed < policy.minHistoricalSamples) {
+        return {
+            usable: false,
+            rejected: true,
+            unknown: {
+                item: '历史同类样本',
+                reason: `来访历史基线声称样本 ${claimed} 条，少于规则要求的 ${policy.minHistoricalSamples} 条；来访 sampleSize 不能当作已核实历史`,
+                needed: '按工作区历史项目表补齐同类样本后再做历史人天对照',
+            },
+            ...policy,
+        };
+    }
+    const complete = Number.isSafeInteger(baseline.personDaysHundredths)
+        && baseline.personDaysHundredths > 0
+        && Number.isSafeInteger(baseline.dayRateCents)
+        && Number.isSafeInteger(baseline.durationDays);
+    return {
+        usable: complete,
+        rejected: false,
+        unknown: null,
+        ...policy,
+    };
+}
+/**
+ * Interactive sandbox input bounds mirror the CSV quote bounds in `quote.ts`
+ * so every legal quote can be opened in the sandbox without becoming dirty.
+ */
+exports.SANDBOX_INPUT_BOUNDS = Object.freeze({
+    quoteAmountYuanMin: 0,
+    quoteAmountYuanMax: 10_000_000_000,
+    quoteAmountWanMin: 0,
+    quoteAmountWanMax: 1_000_000,
+    personDaysMin: 0,
+    personDaysMax: 100_000,
+    warrantyYearsMin: 0,
+    warrantyYearsMax: 100,
+    fundingDaysMin: 0,
+    fundingDaysMax: 36_500,
+    advancePercentMin: 0,
+    advancePercentMax: 100,
+});
+exports.INPUT_BOUNDS = exports.SANDBOX_INPUT_BOUNDS;
+const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
+/** Symmetric half-away-from-zero integer division. */
+function roundedDivBig(numerator, denominator) {
+    if (denominator === 0n)
+        throw new Error('不能除以 0');
+    const negative = (numerator < 0n) !== (denominator < 0n);
+    const n = numerator < 0n ? -numerator : numerator;
+    const d = denominator < 0n ? -denominator : denominator;
+    const q = n / d;
+    const r = n % d;
+    const rounded = r * 2n >= d ? q + 1n : q;
+    return negative ? -rounded : rounded;
+}
+/** Exact ceiling integer division (sign-symmetric away from zero). */
+function ceilDivBig(numerator, denominator) {
+    if (denominator === 0n)
+        throw new Error('不能除以 0');
+    const negative = (numerator < 0n) !== (denominator < 0n);
+    const n = numerator < 0n ? -numerator : numerator;
+    const d = denominator < 0n ? -denominator : denominator;
+    const q = n / d;
+    const r = n % d;
+    const rounded = r === 0n ? q : q + 1n;
+    return negative ? -rounded : rounded;
+}
+function mulDivRoundBig(a, b, denom) {
+    return roundedDivBig(a * b, denom);
+}
+function groupThousands(digits) {
+    return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
+/** Parse person-days text (up to 2 decimals = exact integer hundredths, 0..100,000 days). */
+function parsePersonDaysInputToHundredths(raw) {
+    const trimmed = String(raw ?? '').trim();
+    if (trimmed === '' || /\s/.test(trimmed))
+        return { ok: false, reason: '实施人天须为正数（最多 2 位小数）' };
+    const text = (0, money_ts_1.normalizeGroupedDecimalText)(trimmed);
+    if (text === null || !/^\d+(?:\.\d{1,2})?$/.test(text)) {
+        return { ok: false, reason: '实施人天须为正数（最多 2 位小数）' };
+    }
+    const [whole, frac = ''] = text.split('.');
+    if (whole.length > 9) {
+        return { ok: false, reason: '实施人天超出允许范围' };
+    }
+    const hundredths = BigInt(whole) * 100n + BigInt(frac.padEnd(2, '0').slice(0, 2));
+    const minHundredths = BigInt(exports.SANDBOX_INPUT_BOUNDS.personDaysMin) * 100n;
+    const maxHundredths = BigInt(exports.SANDBOX_INPUT_BOUNDS.personDaysMax) * 100n;
+    if (hundredths < minHundredths || hundredths > maxHundredths) {
+        return {
+            ok: false,
+            reason: `实施人天须在 ${exports.SANDBOX_INPUT_BOUNDS.personDaysMin}–${groupThousands(String(exports.SANDBOX_INPUT_BOUNDS.personDaysMax))} 天之间`,
+        };
+    }
+    return { ok: true, value: Number(hundredths) };
+}
+/** Parse wan text (up to 6 decimals = 1 fen exact) into integer cents. */
+function parseWanInputToCents(raw) {
+    let text = String(raw ?? '').trim();
+    if (text.endsWith('万元'))
+        text = text.slice(0, -2).trimEnd();
+    else if (text.endsWith('万'))
+        text = text.slice(0, -1).trimEnd();
+    const grouped = (0, money_ts_1.normalizeGroupedDecimalText)(text);
+    if (grouped === null || !/^\d+(?:\.\d{1,6})?$/.test(grouped)) {
+        return { ok: false, reason: '请输入有效的正数金额（万元，最多 6 位小数）' };
+    }
+    text = grouped;
+    const [whole, frac = ''] = text.split('.');
+    if (whole.length > 15) {
+        return { ok: false, reason: '金额数值过大' };
+    }
+    const cents = BigInt(whole) * 1000000n + BigInt(frac.padEnd(6, '0').slice(0, 6));
+    if (cents < BigInt(exports.SANDBOX_INPUT_BOUNDS.quoteAmountYuanMin) * 100n
+        || cents > BigInt(exports.SANDBOX_INPUT_BOUNDS.quoteAmountYuanMax) * 100n) {
+        return {
+            ok: false,
+            reason: `含税报价须在 ${exports.SANDBOX_INPUT_BOUNDS.quoteAmountWanMin}–${groupThousands(String(exports.SANDBOX_INPUT_BOUNDS.quoteAmountWanMax))} 万元之间`,
+        };
+    }
+    return { ok: true, value: Number(cents) };
+}
+/** Pure BigInt CNY yuan text parser (no floating `* 100`). */
+function parseMoneyYuanToCents(raw) {
+    let input = String(raw ?? '').trim().replace(/[¥￥元]/g, '').trim();
+    if (input === '')
+        return 0;
+    const grouped = (0, money_ts_1.normalizeGroupedDecimalText)(input);
+    if (grouped === null)
+        throw new Error('无法解析金额文本');
+    input = grouped;
+    let sign = 1n;
+    if (input.startsWith('-')) {
+        sign = -1n;
+        input = input.slice(1);
+    }
+    else if (input.startsWith('+')) {
+        input = input.slice(1);
+    }
+    if (!/^\d+(?:\.\d+)?$/.test(input)) {
+        throw new Error('无法解析金额文本');
+    }
+    const [whole, frac = ''] = input.split('.');
+    if (whole.length > 20) {
+        throw new Error(`金额超出安全整数分范围：${(0, schema_boundary_ts_1.redactErrorText)(raw)}`);
+    }
+    const padded = `${frac}000`.slice(0, 3);
+    let magnitude = BigInt(whole) * 100n + BigInt(padded.slice(0, 2));
+    if (padded[2] >= '5')
+        magnitude += 1n;
+    const signed = sign * magnitude;
+    if (signed > MAX_SAFE || signed < -MAX_SAFE) {
+        throw new Error(`金额超出安全整数分范围：${(0, schema_boundary_ts_1.redactErrorText)(raw)}`);
+    }
+    return Number(signed);
+}
+function parseStrictInt(raw, min, max, label) {
+    const trimmed = String(raw ?? '').trim();
+    const text = trimmed === '' || /\s/.test(trimmed) ? null : (0, money_ts_1.normalizeGroupedDecimalText)(trimmed);
+    if (text === null || !/^\d+$/.test(text)) {
+        return { ok: false, reason: `${label}须为非负整数（不接受小数、负号或非数字）` };
+    }
+    if (text.length > 16) {
+        return { ok: false, reason: `${label}超出允许范围` };
+    }
+    const num = Number(text);
+    if (!Number.isSafeInteger(num) || num < min || num > max) {
+        return { ok: false, reason: `${label}须在 ${groupThousands(String(min))}–${groupThousands(String(max))} 之间` };
+    }
+    return { ok: true, value: num };
+}
+function parsePercentInputToBps(raw) {
+    let text = String(raw ?? '').trim();
+    if (text.endsWith('%'))
+        text = text.slice(0, -1).trimEnd();
+    if (text.includes('%') || /[\s,，]/.test(text) || !/^\d+(?:\.\d{1,2})?$/.test(text)) {
+        return { ok: false, reason: '首付比例须为 0–100 之间的数字（最多 2 位小数）' };
+    }
+    const [whole, frac = ''] = text.split('.');
+    if (whole.length > 6) {
+        return { ok: false, reason: '首付比例须在 0%–100% 之间' };
+    }
+    const bps = BigInt(whole) * 100n + BigInt(frac.padEnd(2, '0').slice(0, 2));
+    if (bps < BigInt(exports.SANDBOX_INPUT_BOUNDS.advancePercentMin * 100) || bps > BigInt(exports.SANDBOX_INPUT_BOUNDS.advancePercentMax * 100)) {
+        return { ok: false, reason: '首付比例须在 0%–100% 之间' };
+    }
+    return { ok: true, value: Number(bps) };
+}
+/** Deterministic four-category cost breakdown using pure BigInt arithmetic. */
+function computeQuoteCostsBig(input) {
+    const quoteAmount = BigInt(input.quoteAmountCents);
+    const vatRate = BigInt(input.vatRateBps);
+    const directCost = BigInt(input.directCostCents);
+    const personDays = BigInt(input.personDaysHundredths);
+    const dayRate = BigInt(input.dayRateCents);
+    const warrantyYears = BigInt(input.warrantyYears);
+    const warrantyRate = BigInt(input.warrantyRateBps);
+    const avgFunded = BigInt(input.avgFundedCents);
+    const annualCapitalRate = BigInt(input.annualCapitalRateBps);
+    const fundingDays = BigInt(input.fundingDays);
+    const surchargeRate = BigInt(input.surchargeRateBps);
+    const revenueExVatCents = mulDivRoundBig(quoteAmount, 10000n, 10000n + vatRate);
+    const vatCents = quoteAmount - revenueExVatCents;
+    const laborCostCents = mulDivRoundBig(personDays, dayRate, 100n);
+    const warrantyCostCents = mulDivRoundBig(revenueExVatCents, warrantyRate * warrantyYears, 10000n);
+    const financingCostCents = mulDivRoundBig(avgFunded, annualCapitalRate * fundingDays, 10000n * 365n);
+    const taxSurchargeCents = mulDivRoundBig(vatCents, surchargeRate, 10000n);
+    const totalCostCents = directCost + laborCostCents + warrantyCostCents + financingCostCents + taxSurchargeCents;
+    const grossProfitCents = revenueExVatCents - totalCostCents;
+    const grossMarginBps = revenueExVatCents === 0n ? null : mulDivRoundBig(grossProfitCents, 10000n, revenueExVatCents);
+    return {
+        revenueExVatCents,
+        vatCents,
+        laborCostCents,
+        warrantyCostCents,
+        financingCostCents,
+        taxSurchargeCents,
+        totalCostCents,
+        grossProfitCents,
+        grossMarginBps,
+    };
+}
+function isQuoteOverlaySpec(raw) {
+    return raw !== undefined && raw !== null && !Array.isArray(raw) && typeof raw === 'object';
+}
+function resolveQuoteAdjusters(adjustersOrOverlay) {
+    if (!adjustersOrOverlay)
+        return undefined;
+    return isQuoteOverlaySpec(adjustersOrOverlay) ? adjustersOrOverlay.costAdjusters : adjustersOrOverlay;
+}
+function resolveQuoteOverlay(adjustersOrOverlay) {
+    return isQuoteOverlaySpec(adjustersOrOverlay) ? adjustersOrOverlay : undefined;
+}
+/** Single-owner declarative clause predicate evaluator shared across quote, economics, and workflows. */
+function evaluatePredicate(predicate, metrics, depth = 0) {
+    if (!predicate || typeof predicate !== 'object' || depth > 8)
+        return false;
+    if ('items' in predicate) {
+        if (!Array.isArray(predicate.items))
+            return false;
+        return predicate.op === 'and'
+            ? predicate.items.every((item) => evaluatePredicate(item, metrics, depth + 1))
+            : predicate.items.some((item) => evaluatePredicate(item, metrics, depth + 1));
+    }
+    if (typeof predicate.metric !== 'string')
+        return false;
+    if (predicate.metric === 'always')
+        return predicate.value === true;
+    if (!metrics.has(predicate.metric))
+        return false;
+    const actual = metrics.get(predicate.metric);
+    const expected = predicate.value;
+    if (predicate.op === 'eq')
+        return actual === expected;
+    if (typeof actual !== 'number' || typeof expected !== 'number')
+        return false;
+    if (predicate.op === 'gt')
+        return actual > expected;
+    if (predicate.op === 'gte')
+        return actual >= expected;
+    if (predicate.op === 'lt')
+        return actual < expected;
+    if (predicate.op === 'lte')
+        return actual <= expected;
+    return false;
+}
+/** Single-owner overlay clause evaluation shared by quote-core, quote.ts, and evalFixedDelivery. */
+function applyQuoteOverlayClauses(baseTerms, input, costs, overlay) {
+    if (!overlay || (!overlay.disabledClauseIds?.length && !overlay.customClauses?.length)) {
+        return [...baseTerms];
+    }
+    const disabledSet = new Set(overlay.disabledClauseIds ?? []);
+    const terms = baseTerms.filter((item) => !disabledSet.has(item.key) && !disabledSet.has(`fixed.${item.key}`));
+    const metrics = new Map();
+    metrics.set('always', true);
+    if (costs.grossMarginBps !== null)
+        metrics.set('marginBps', Number(costs.grossMarginBps));
+    metrics.set('advanceRatioBps', input.advanceRatioBps);
+    metrics.set('warrantyYears', input.warrantyYears);
+    metrics.set('fundingDays', input.fundingDays);
+    if (input.scopeDefined !== null && input.scopeDefined !== undefined)
+        metrics.set('scopeDefined', input.scopeDefined);
+    if (input.plannedDurationDays !== undefined)
+        metrics.set('plannedDurationDays', input.plannedDurationDays);
+    for (const rule of overlay.customClauses ?? []) {
+        if (!rule || typeof rule !== 'object' || rule.enabled !== true)
+            continue;
+        if (typeof rule.id !== 'string' || rule.id.trim() === '')
+            continue;
+        if (disabledSet.has(rule.id) || (rule.id.startsWith('fixed.') && disabledSet.has(rule.id.slice(6))))
+            continue;
+        if (!evaluatePredicate(rule.when, metrics))
+            continue;
+        const nextItem = {
+            key: rule.id,
+            label: typeof rule.label === 'string' ? rule.label : rule.id,
+            demand: typeof rule.negotiationScript === 'string' ? rule.negotiationScript : '',
+            severity: rule.severity === 'danger' || rule.severity === 'info' ? rule.severity : 'warn',
+            customOverride: 1,
+        };
+        const existingIdx = terms.findIndex((t) => t.key === rule.id || `fixed.${t.key}` === rule.id);
+        if (existingIdx >= 0)
+            terms[existingIdx] = nextItem;
+        else
+            terms.push(nextItem);
+    }
+    return terms;
+}
+function isValidQuoteAdjuster(adj) {
+    if (!adj || typeof adj !== 'object' || Array.isArray(adj))
+        return false;
+    const rec = adj;
+    if (rec.enabled !== true)
+        return false;
+    if (typeof rec.id !== 'string' || rec.id.trim() === '')
+        return false;
+    if (typeof rec.label !== 'string' || rec.label.trim() === '')
+        return false;
+    if (rec.kind !== 'cost' && rec.kind !== 'credit')
+        return false;
+    if (rec.basis === 'fixedCents') {
+        return typeof rec.fixedCents === 'number'
+            && Number.isSafeInteger(rec.fixedCents)
+            && rec.fixedCents >= 0
+            && rec.fixedCents <= exports.MAX_QUOTE_ADJUSTER_FIXED_CENTS;
+    }
+    if (rec.basis === 'revExVat' || rec.basis === 'quoteGross' || rec.basis === 'directCost' || rec.basis === 'bomExVat') {
+        return typeof rec.rateBps === 'number'
+            && Number.isSafeInteger(rec.rateBps)
+            && rec.rateBps >= 0
+            && rec.rateBps <= exports.MAX_QUOTE_ADJUSTER_RATE_BPS;
+    }
+    return false;
+}
+/** Deterministic closed-set cost/credit adjuster math in pure BigInt. */
+function computeQuoteAdjusterDeltaBig(adjusters, bases) {
+    if (!Array.isArray(adjusters) || adjusters.length === 0) {
+        return { totalAdjusterCostCents: 0n, fixedCentsCost: 0n, rateCost: 0n, items: [] };
+    }
+    let totalAdjusterCostCents = 0n;
+    let fixedCentsCost = 0n;
+    let rateCost = 0n;
+    const items = [];
+    for (const adj of adjusters) {
+        if (!isValidQuoteAdjuster(adj))
+            continue;
+        let magnitude = 0n;
+        if (adj.basis === 'fixedCents') {
+            magnitude = BigInt(adj.fixedCents);
+            const signedCost = adj.kind === 'credit' ? -magnitude : magnitude;
+            fixedCentsCost += signedCost;
+            totalAdjusterCostCents += signedCost;
+            items.push({ id: adj.id, label: adj.label, kind: adj.kind, amountCents: signedCost });
+            continue;
+        }
+        const basisCents = adj.basis === 'revExVat'
+            ? bases.revExVatCents
+            : adj.basis === 'quoteGross'
+                ? bases.quoteGrossCents
+                : adj.basis === 'bomExVat'
+                    ? (bases.bomExVatCents ?? bases.directCostCents)
+                    : bases.directCostCents;
+        magnitude = mulDivRoundBig(basisCents, BigInt(adj.rateBps), 10000n);
+        const signedCost = adj.kind === 'credit' ? -magnitude : magnitude;
+        rateCost += signedCost;
+        totalAdjusterCostCents += signedCost;
+        items.push({ id: adj.id, label: adj.label, kind: adj.kind, amountCents: signedCost });
+    }
+    return { totalAdjusterCostCents, fixedCentsCost, rateCost, items };
+}
+/** Quote costs folded with optional closed-set blueprint cost/credit adjusters. */
+function computeQuoteCostsWithAdjustersBig(input, adjusters) {
+    const base = computeQuoteCostsBig(input);
+    const adj = computeQuoteAdjusterDeltaBig(adjusters, {
+        revExVatCents: base.revenueExVatCents,
+        quoteGrossCents: BigInt(input.quoteAmountCents),
+        directCostCents: BigInt(input.directCostCents),
+    });
+    if (adj.items.length === 0) {
+        return { ...base, adjusterCostCents: 0n, adjusterItems: [] };
+    }
+    const totalCostCents = base.totalCostCents + adj.totalAdjusterCostCents;
+    const grossProfitCents = base.revenueExVatCents - totalCostCents;
+    const grossMarginBps = base.revenueExVatCents === 0n
+        ? null
+        : mulDivRoundBig(grossProfitCents, 10000n, base.revenueExVatCents);
+    return {
+        ...base,
+        totalCostCents,
+        grossProfitCents,
+        grossMarginBps,
+        adjusterCostCents: adj.totalAdjusterCostCents,
+        adjusterItems: adj.items,
+    };
+}
+/**
+ * Analytic denominator check + exponential bracketing + integer binary search
+ * for the lowest integer-cent tax-included price reaching `marginBpsNum`.
+ */
+function solvePriceAtMarginBig(input, marginBpsNum, fixedCosts, adjusters) {
+    const validAdjusters = Array.isArray(adjusters) ? adjusters.filter(isValidQuoteAdjuster) : [];
+    const marginBps = BigInt(marginBpsNum);
+    const vatRate = BigInt(input.vatRateBps);
+    const denomVat = 10000n + vatRate;
+    const surchargeRate = BigInt(input.surchargeRateBps);
+    const W = BigInt(input.warrantyRateBps) * BigInt(input.warrantyYears);
+    const directCostBig = BigInt(input.directCostCents);
+    let revAdjRateBps = 0n;
+    let grossAdjRateBps = 0n;
+    let fixedAdjSeed = 0n;
+    const revAdjRates = [];
+    const grossAdjRates = [];
+    for (const adj of validAdjusters) {
+        const sign = adj.kind === 'credit' ? -1n : 1n;
+        if (adj.basis === 'fixedCents') {
+            fixedAdjSeed += sign * BigInt(adj.fixedCents);
+        }
+        else if (adj.basis === 'directCost' || adj.basis === 'bomExVat') {
+            fixedAdjSeed += sign * mulDivRoundBig(directCostBig, BigInt(adj.rateBps), 10000n);
+        }
+        else if (adj.basis === 'revExVat') {
+            const rateBps = BigInt(adj.rateBps);
+            revAdjRateBps += sign * rateBps;
+            revAdjRates.push({ sign, rateBps });
+        }
+        else if (adj.basis === 'quoteGross') {
+            const rateBps = BigInt(adj.rateBps);
+            grossAdjRateBps += sign * rateBps;
+            grossAdjRates.push({ sign, rateBps });
+        }
+    }
+    const hasDynamicAdj = revAdjRates.length > 0 || grossAdjRates.length > 0;
+    const denominator = 10000n * (10000n - W - marginBps - revAdjRateBps) - vatRate * surchargeRate - grossAdjRateBps * denomVat;
+    const effectiveFixed = fixedCosts + fixedAdjSeed;
+    const marginAt = (priceCents) => {
+        const revenue = mulDivRoundBig(priceCents, 10000n, denomVat);
+        if (revenue === 0n)
+            return null;
+        const vat = priceCents - revenue;
+        const warranty = mulDivRoundBig(revenue, W, 10000n);
+        const surcharge = mulDivRoundBig(vat, surchargeRate, 10000n);
+        let dynamicAdj = 0n;
+        if (hasDynamicAdj) {
+            for (let i = 0; i < revAdjRates.length; i += 1) {
+                const entry = revAdjRates[i];
+                dynamicAdj += entry.sign * mulDivRoundBig(revenue, entry.rateBps, 10000n);
+            }
+            for (let i = 0; i < grossAdjRates.length; i += 1) {
+                const entry = grossAdjRates[i];
+                dynamicAdj += entry.sign * mulDivRoundBig(priceCents, entry.rateBps, 10000n);
+            }
+        }
+        const profit = revenue - effectiveFixed - warranty - surcharge - dynamicAdj;
+        return mulDivRoundBig(profit, 10000n, revenue);
+    };
+    const meetsAt = (priceCents) => {
+        const m = marginAt(priceCents);
+        return m !== null && m >= marginBps;
+    };
+    if (meetsAt(0n)) {
+        return { priceCents: 0n, marginBps: marginAt(0n) };
+    }
+    let high;
+    if (denominator > 0n && effectiveFixed >= 0n) {
+        const numerator = effectiveFixed * denomVat * 10000n;
+        const priceBig = ceilDivBig(numerator, denominator);
+        if (priceBig > MAX_SAFE) {
+            return { priceCents: null, marginBps: null, reason: '计算出的价格超出安全整数范围。' };
+        }
+        high = priceBig > 1n ? priceBig : 1n;
+    }
+    else {
+        // denominator <= 0 analytically has no finite solution, but the rounded
+        // integer bps can still reach the threshold at a finite price. Search the
+        // same predicate rather than trusting the analytic shortcut.
+        high = 1n;
+    }
+    let step = 1n;
+    while (!meetsAt(high)) {
+        if (high > MAX_SAFE - step) {
+            return { priceCents: null, marginBps: null, reason: '计算出的价格超出安全整数范围。' };
+        }
+        high += step;
+        step *= 2n;
+    }
+    let low = 0n;
+    while (low + 1n < high) {
+        const mid = (low + high) / 2n;
+        if (meetsAt(mid))
+            high = mid;
+        else
+            low = mid;
+    }
+    // Rounding of revenue / cost components makes the integer-bps predicate
+    // non-monotonic in small bands: a lower price can satisfy the threshold
+    // again after a single failing price. Refine below the binary result so the
+    // returned price is the lowest qualifying integer-cent price.
+    const proportionalWindow = high / 10000n + 1000n;
+    const window = proportionalWindow > 20000n ? 20000n : proportionalWindow;
+    const floor = high > window ? high - window : 0n;
+    let best = high;
+    for (let p = high - 1n; p >= floor; p -= 1n) {
+        if (meetsAt(p))
+            best = p;
+    }
+    if (best !== high)
+        return { priceCents: best, marginBps: marginAt(best) };
+    return { priceCents: high, marginBps: marginAt(high) };
+}
+/** Single-owner derivation of mandatory negotiation clauses. */
+function computeMustNegotiate(input, rules, costs, floor, target, priceDecimals = false) {
+    const terms = [];
+    if (input.advanceRatioBps < rules.minAdvanceRatioBps) {
+        terms.push({
+            key: 'payment',
+            label: '付款节点',
+            demand: `首付款比例从 ${(0, money_ts_1.formatBpsBig)(input.advanceRatioBps)} 提到不低于 ${(0, money_ts_1.formatBpsBig)(rules.minAdvanceRatioBps)}`,
+        });
+    }
+    if (input.scopeDefined !== true) {
+        terms.push({
+            key: 'scope',
+            label: '范围边界',
+            demand: input.scopeDefined === false
+                ? '把范围上限与排除项写进合同附件'
+                : '材料没有说明范围边界，先补齐范围上限与排除项',
+        });
+    }
+    if (input.warrantyYears > rules.maxStandardWarrantyYears) {
+        terms.push({
+            key: 'warranty',
+            label: '质保范围',
+            demand: `质保年限从 ${input.warrantyYears} 年压到不超过 ${rules.maxStandardWarrantyYears} 年，或单独计价`,
+        });
+    }
+    if (input.fundingDays > rules.fundingDaysAlert) {
+        terms.push({
+            key: 'terms',
+            label: '账期',
+            demand: `垫资天数从 ${input.fundingDays} 天压到 ${rules.fundingDaysAlert} 天以内，或调整付款节点`,
+        });
+    }
+    if (costs.grossMarginBps === null) {
+        terms.push({
+            key: 'price',
+            label: '报价水平',
+            demand: `含税报价 ${(0, money_ts_1.formatCentsBig)(input.quoteAmountCents, priceDecimals)} 的真实毛利率无法计算；先补齐报价金额与成本`,
+        });
+    }
+    else if (costs.grossMarginBps < BigInt(rules.targetMarginBps)) {
+        terms.push({
+            key: 'price',
+            label: '报价水平',
+            demand: target.priceCents === null
+                ? `在当前质保与附加税费假设下，${(0, money_ts_1.formatBpsBig)(rules.targetMarginBps)} 的目标毛利没有有限报价解；先复核质保与税费假设${floor.priceCents === null ? '' : `（底线价 ${(0, money_ts_1.formatCentsBig)(floor.priceCents, priceDecimals)}）`}`
+                : `含税报价至少提到 ${(0, money_ts_1.formatCentsBig)(target.priceCents, priceDecimals)}，才能达到目标毛利 ${(0, money_ts_1.formatBpsBig)(rules.targetMarginBps)}${floor.priceCents === null ? '' : `（底线 ${(0, money_ts_1.formatCentsBig)(floor.priceCents, priceDecimals)}）`}`,
+        });
+    }
+    return terms;
+}
+function hasNonPriceMustNegotiate(input, rules) {
+    return (input.advanceRatioBps < rules.minAdvanceRatioBps
+        || input.scopeDefined !== true
+        || input.warrantyYears > rules.maxStandardWarrantyYears
+        || input.fundingDays > rules.fundingDaysAlert);
+}
+/** O(1) single-owner cost + verdict evaluator (avoids re-solving floor/target prices when callers only need margin & verdict). */
+function evaluateQuoteVerdictOnly(input, rules, adjustersOrOverlay) {
+    const adjusters = resolveQuoteAdjusters(adjustersOrOverlay);
+    const overlay = resolveQuoteOverlay(adjustersOrOverlay);
+    const costs = computeQuoteCostsWithAdjustersBig(input, adjusters);
+    let verdict;
+    if (costs.grossMarginBps === null || costs.grossMarginBps < BigInt(rules.floorMarginBps)) {
+        verdict = '不能接';
+    }
+    else if (costs.grossMarginBps < BigInt(rules.targetMarginBps)) {
+        verdict = '有条件接';
+    }
+    else if (overlay && (overlay.customClauses?.length || overlay.disabledClauseIds?.length)) {
+        const emptySolve = { priceCents: null, marginBps: null };
+        const terms = applyQuoteOverlayClauses(computeMustNegotiate(input, rules, costs, emptySolve, emptySolve, true), input, costs, overlay);
+        verdict = terms.length > 0 ? '有条件接' : '能接';
+    }
+    else if (hasNonPriceMustNegotiate(input, rules)) {
+        verdict = '有条件接';
+    }
+    else {
+        verdict = '能接';
+    }
+    return { costs, verdict };
+}
+function evaluateSingleQuote(input, rules, adjustersOrOverlay) {
+    const adjusters = resolveQuoteAdjusters(adjustersOrOverlay);
+    const overlay = resolveQuoteOverlay(adjustersOrOverlay);
+    const costs = computeQuoteCostsWithAdjustersBig(input, adjusters);
+    const fixedCosts = BigInt(input.directCostCents) + costs.laborCostCents + costs.financingCostCents;
+    const floor = solvePriceAtMarginBig(input, rules.floorMarginBps, fixedCosts, adjusters);
+    const target = solvePriceAtMarginBig(input, rules.targetMarginBps, fixedCosts, adjusters);
+    const baseMustNegotiate = computeMustNegotiate(input, rules, costs, floor, target, true);
+    const mustNegotiate = applyQuoteOverlayClauses(baseMustNegotiate, input, costs, overlay);
+    let verdict;
+    let verdictReason;
+    if (costs.grossMarginBps === null) {
+        verdict = '不能接';
+        verdictReason = '真实毛利率无法计算，不能下结论。';
+    }
+    else if (costs.grossMarginBps < BigInt(rules.floorMarginBps)) {
+        verdict = '不能接';
+        verdictReason = `真实毛利率 ${(0, money_ts_1.formatBpsBig)(costs.grossMarginBps)}，低于底线 ${(0, money_ts_1.formatBpsBig)(rules.floorMarginBps)}。`;
+    }
+    else if (costs.grossMarginBps < BigInt(rules.targetMarginBps) || mustNegotiate.length > 0) {
+        verdict = '有条件接';
+        verdictReason = costs.grossMarginBps < BigInt(rules.targetMarginBps)
+            ? `真实毛利率 ${(0, money_ts_1.formatBpsBig)(costs.grossMarginBps)}，高于底线 ${(0, money_ts_1.formatBpsBig)(rules.floorMarginBps)} 但低于目标 ${(0, money_ts_1.formatBpsBig)(rules.targetMarginBps)}。`
+            : '真实毛利率达到目标，但仍有必须谈的条款。';
+    }
+    else {
+        verdict = '能接';
+        verdictReason = `真实毛利率 ${(0, money_ts_1.formatBpsBig)(costs.grossMarginBps)} 达到目标 ${(0, money_ts_1.formatBpsBig)(rules.targetMarginBps)}，且没有必须谈的条款。`;
+    }
+    return { input, costs, floor, target, mustNegotiate, verdict, verdictCode: (0, i18n_codes_ts_1.verdictToCode)(verdict), verdictReason };
+}
+/**
+ * Evaluate base quote vs interactive sandbox adjustments with the anti-self-deception
+ * historical median stress guard.
+ */
+/**
+ * Single source of truth for history person-days deviation and stress threshold check.
+ * Rounds half away from zero to basis points using exact BigInt arithmetic (BUG-257).
+ */
+function evaluateHistoryDeviationBps(currentValue, baselineValue, thresholdBps, mode = 'under-estimate') {
+    if (!Number.isSafeInteger(currentValue)
+        || !Number.isSafeInteger(baselineValue)
+        || baselineValue <= 0
+        || !Number.isSafeInteger(thresholdBps)
+        || thresholdBps < 0) {
+        return null;
+    }
+    const deviationBps = mulDivRoundBig(BigInt(currentValue - baselineValue), 10000n, BigInt(baselineValue));
+    const thresholdBig = BigInt(thresholdBps);
+    const absDev = deviationBps < 0n ? -deviationBps : deviationBps;
+    return {
+        deviationBps,
+        triggered: mode === 'symmetric' ? absDev >= thresholdBig : deviationBps <= -thresholdBig,
+    };
+}
+function evaluateQuoteSandbox(baseInput, patch, rules, historyBaseline, adjustersOrOverlay) {
+    const simInput = {
+        ...baseInput,
+        ...(patch.quoteAmountCents === undefined ? {} : { quoteAmountCents: patch.quoteAmountCents }),
+        ...(patch.personDaysHundredths === undefined ? {} : { personDaysHundredths: patch.personDaysHundredths }),
+        ...(patch.warrantyYears === undefined ? {} : { warrantyYears: patch.warrantyYears }),
+        ...(patch.fundingDays === undefined ? {} : { fundingDays: patch.fundingDays }),
+        ...(patch.advanceRatioBps === undefined ? {} : { advanceRatioBps: patch.advanceRatioBps }),
+    };
+    const base = evaluateSingleQuote(baseInput, rules, adjustersOrOverlay);
+    const sim = evaluateSingleQuote(simInput, rules, adjustersOrOverlay);
+    const fields = [
+        'quoteAmountCents',
+        'personDaysHundredths',
+        'warrantyYears',
+        'fundingDays',
+        'advanceRatioBps',
+    ];
+    const modifiedFields = fields.filter((key) => simInput[key] !== baseInput[key]);
+    const marginDeltaBps = sim.costs.grossMarginBps !== null && base.costs.grossMarginBps !== null
+        ? sim.costs.grossMarginBps - base.costs.grossMarginBps
+        : null;
+    const profitDeltaCents = sim.costs.grossProfitCents - base.costs.grossProfitCents;
+    const priceDeltaCents = BigInt(simInput.quoteAmountCents) - BigInt(baseInput.quoteAmountCents);
+    let historyStress = null;
+    // A partial historyBaseline (e.g. only personDaysHundredths) must never reach BigInt(undefined):
+    // only run the stress guard when the fields it reads are complete, safe integers.
+    const historyInspection = inspectHistoryBaseline(historyBaseline, rules);
+    const devCheck = historyInspection.usable && historyBaseline
+        ? evaluateHistoryDeviationBps(simInput.personDaysHundredths, historyBaseline.personDaysHundredths, historyInspection.historyDeviationThresholdBps)
+        : null;
+    if (devCheck?.triggered && historyBaseline) {
+        const stressed = evaluateSingleQuote({ ...simInput, personDaysHundredths: historyBaseline.personDaysHundredths }, rules, adjustersOrOverlay);
+        historyStress = {
+            triggered: true,
+            deviationBps: devCheck.deviationBps,
+            baselinePersonDays: historyBaseline.personDaysHundredths,
+            currentPersonDays: simInput.personDaysHundredths,
+            stressCosts: stressed.costs,
+            stressMarginBps: stressed.costs.grossMarginBps,
+            stressProfitCents: stressed.costs.grossProfitCents,
+            stressVerdict: stressed.verdict,
+        };
+    }
+    return {
+        base,
+        sim,
+        isModified: modifiedFields.length > 0,
+        modifiedFields,
+        marginDeltaBps,
+        profitDeltaCents,
+        priceDeltaCents,
+        historyStress,
+    };
+}
+/**
+ * Pure integer computation of M1 overview high-confidence & gap figures using
+ * the same rules as `overview.ts`. Returns null on overflow or missing inputs.
+ */
+function computeOverviewFiguresForThreshold(targetCents, signedCents, opportunities, quarterLabel, stageProbabilitiesBps, highConfidenceMinBps) {
+    if (targetCents === null || signedCents === null)
+        return null;
+    const match = /^(\d{4})Q([1-4])$/.exec(quarterLabel);
+    if (match === null)
+        return null;
+    const year = Number(match[1]);
+    const qNum = Number(match[2]);
+    const startMonth = (qNum - 1) * 3 + 1;
+    const endMonth = startMonth + 2;
+    const endDay = endMonth === 3 || endMonth === 12 ? 31 : 30;
+    const startDate = `${String(year).padStart(4, '0')}-${String(startMonth).padStart(2, '0')}-01`;
+    const endDate = `${String(year).padStart(4, '0')}-${String(endMonth).padStart(2, '0')}-${String(endDay).padStart(2, '0')}`;
+    let highBig = 0n;
+    let includedCount = 0;
+    for (const opp of opportunities) {
+        if (opp.expectedCloseDate < startDate || opp.expectedCloseDate > endDate)
+            continue;
+        const probBps = Object.hasOwn(stageProbabilitiesBps, opp.stage) ? stageProbabilitiesBps[opp.stage] : 0;
+        if (probBps > 0 && probBps < 10000 && probBps >= highConfidenceMinBps) {
+            highBig += BigInt(opp.amountCents);
+            includedCount += 1;
+        }
+    }
+    const gapBig = BigInt(targetCents) - BigInt(signedCents) - highBig;
+    if (highBig > MAX_SAFE || highBig < -MAX_SAFE || gapBig > MAX_SAFE || gapBig < -MAX_SAFE)
+        return null;
+    return {
+        highConfidenceCents: Number(highBig),
+        gapCents: Number(gapBig),
+        includedCount,
+    };
+} }
+{ const exports = __mods["./app.ts"].exports; const require = __require; exports.mountV10Prototype = mountV10Prototype;
+/**
+ * V10 Single-File Offline HTML Prototype runtime.
+ * Directly consumes real `deals-workspace/生意管家/` data and real `quote-core.ts` BigInt math.
+ * Zero external requests; zero private host paths.
+ */
+const generated_data_ts_1 = require("./generated-data.ts");
+const quote_core_ts_1 = require("./quote-core.ts");
+const state = {
+    mode: 'v10',
+    navName: '管家设置',
+    tabMode: '3',
+    multiSource: false,
+    multiSourcePlan: 'planA',
+    dark: true,
+    view: 'session',
+    hubTab: 'sources',
+    deepLinkFrom: null,
+    menuOpen: false,
+    sourcePopOpen: false,
+    rightbarOpen: false,
+    settingsOpen: false,
+    settingsTab: 'general',
+    draft: '',
+    excludedSources: [],
+    selectedArchId: 'fixed-delivery',
+    floorPct: '12',
+    targetPct: '18',
+    advancePct: '20',
+    refreshNote: '',
+    toast: null,
+    pickerKind: null,
+};
+let toastTimer = null;
+let rootEl = null;
+const ICON_SVG = {
+    book: '<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 4.5A2 2 0 0 1 6 2.5h9.5v14H6a2 2 0 0 0-2 2z"/><path d="M6 16.5h9.5"/></svg>',
+    gear: '<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="2.6"/><path d="M10 2.8v1.8M10 15.4v1.8M2.8 10h1.8M15.4 10h1.8M4.9 4.9l1.3 1.3M13.8 13.8l1.3 1.3M15.1 4.9l-1.3 1.3M6.2 13.8l-1.3 1.3"/></svg>',
+    sliders: '<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 6h14M3 14h14"/><circle cx="7" cy="6" r="2" fill="var(--bg-sidebar)"/><circle cx="13" cy="14" r="2" fill="var(--bg-sidebar)"/></svg>',
+    plus: '<svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 4v12M4 10h12"/></svg>',
+    lock: '<svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="4" y="9" width="12" height="8" rx="2"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9"/></svg>',
+    sidebar: '<svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3.5" width="14" height="13" rx="2"/><path d="M12.5 3.5v13"/></svg>',
+    send: '<svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 15V5M5.5 9.5 10 5l4.5 4.5"/></svg>',
+    bolt: '<svg width="14" height="14" viewBox="0 0 20 20" fill="currentColor"><path d="M11.5 2 4.5 11h5l-1 7 7-9h-5l1-7z"/></svg>',
+    folder: '<svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2.5 5.5A1.5 1.5 0 0 1 4 4h4l1.8 2H16a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 16 16H4a1.5 1.5 0 0 1-1.5-1.5z"/></svg>',
+    doc: '<svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 2.5h6.5L15 6v11.5H5z"/><path d="M11.5 2.5V6H15"/></svg>',
+    calc: '<svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="2.5" width="12" height="15" rx="2"/><path d="M7 6h6M7 10h2M11 10h2M7 13.5h2M11 13.5h2"/></svg>',
+    close: '<svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m5 5 10 10M15 5 5 15"/></svg>',
+};
+function esc(value) {
+    return String(value ?? '')
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#39;');
+}
+function showToast(text, warn = false) {
+    state.toast = { text, warn };
+    if (toastTimer !== null)
+        window.clearTimeout(toastTimer);
+    render();
+    toastTimer = window.setTimeout(() => {
+        state.toast = null;
+        toastTimer = null;
+        render();
+    }, 3200);
+}
+function computePrimaryQuoteSim() {
+    const q = generated_data_ts_1.V10_DATA.primaryQuote;
+    const floorRes = (0, quote_core_ts_1.parsePercentInputToBps)(state.floorPct);
+    const targetRes = (0, quote_core_ts_1.parsePercentInputToBps)(state.targetPct);
+    const advRes = (0, quote_core_ts_1.parsePercentInputToBps)(state.advancePct);
+    const floorMarginBps = floorRes.ok ? floorRes.value : q.floorMarginBps;
+    const targetMarginBps = targetRes.ok ? targetRes.value : q.targetMarginBps;
+    const advanceRatioBps = advRes.ok ? advRes.value : q.inputs.advanceRatioBps;
+    const input = {
+        ...q.inputs,
+        advanceRatioBps,
+    };
+    const rules = {
+        vatRateBps: q.inputs.vatRateBps,
+        annualCapitalRateBps: q.inputs.annualCapitalRateBps,
+        warrantyRateBps: q.inputs.warrantyRateBps,
+        surchargeRateBps: q.inputs.surchargeRateBps,
+        floorMarginBps,
+        targetMarginBps,
+        maxStandardWarrantyYears: 1,
+        fundingDaysAlert: 90,
+        minAdvanceRatioBps: 3000,
+        scopeClarityRequired: true,
+    };
+    const res = (0, quote_core_ts_1.evaluateSingleQuote)(input, rules);
+    return {
+        trueMarginText: (0, quote_core_ts_1.formatBpsBig)(res.costs.grossMarginBps),
+        floorPriceText: res.floor.priceCents !== null ? (0, quote_core_ts_1.formatWanFromCents)(Number(res.floor.priceCents)) : '无有限解',
+        verdictText: res.verdict,
+        verdictTone: res.verdict === '能接' ? 'is-ok' : res.verdict === '有条件接' ? 'is-warn' : 'is-bad',
+        floorMarginBps,
+        targetMarginBps,
+    };
+}
+function getActiveSources() {
+    const list = [{ id: 'local', label: '本机资料文件夹', desc: `${generated_data_ts_1.V10_DATA.fileCounts.tables} 张账表 · ${generated_data_ts_1.V10_DATA.fileCounts.docs} 份纪要` }];
+    if (state.multiSource) {
+        list.push({ id: 'yonyou', label: '用友财务（只读）', desc: '应收余额与回款对账快照' });
+    }
+    return list;
+}
+function renderProtoBar() {
+    return `
+  <div class="proto-bar" data-testid="proto-control-bar">
+    <span class="proto-brand">V10 <span class="proto-pill-tag">原型</span></span>
+    <div class="proto-group">
+      <button type="button" class="proto-btn ${state.mode === 'v10' ? 'is-on' : ''}" data-action="mode" data-val="v10">V10 推荐</button>
+      <button type="button" class="proto-btn is-warn ${state.mode === 'v9' ? 'is-on' : ''}" data-action="mode" data-val="v9">V9 现状</button>
+    </div>
+    <div class="proto-group">
+      <span class="proto-group-label">命名</span>
+      ${['管家设置', '资料与规程', '资料与设置'].map((name) => `<button type="button" class="proto-btn ${state.navName === name ? 'is-on' : ''}" data-action="navName" data-val="${name}">${name}</button>`).join('')}
+    </div>
+    <div class="proto-group">
+      <button type="button" class="proto-btn ${state.tabMode === '3' ? 'is-on' : ''}" data-action="tabMode" data-val="3">3 Tab</button>
+      <button type="button" class="proto-btn ${state.tabMode === '4' ? 'is-on' : ''}" data-action="tabMode" data-val="4">4 Tab</button>
+    </div>
+    <div class="proto-group">
+      <button type="button" class="proto-btn ${!state.multiSource ? 'is-on' : ''}" data-action="multiSource" data-val="0">仅本机</button>
+      <button type="button" class="proto-btn ${state.multiSource ? 'is-on' : ''}" data-action="multiSource" data-val="1">已连用友</button>
+    </div>
+    ${state.mode === 'v10' && state.multiSource ? `
+      <div class="proto-group">
+        <button type="button" class="proto-btn ${state.multiSourcePlan === 'planA' ? 'is-on' : ''}" data-action="multiPlan" data-val="planA">收入+</button>
+        <button type="button" class="proto-btn ${state.multiSourcePlan === 'planB' ? 'is-on' : ''}" data-action="multiPlan" data-val="planB">幽灵钮</button>
+      </div>
+    ` : ''}
+    <span class="proto-spacer"></span>
+    <button type="button" class="proto-jump ${state.view === 'hub' ? 'is-active' : ''}" data-action="jump" data-val="hub">反馈1</button>
+    <button type="button" class="proto-jump ${state.view === 'session' ? 'is-active' : ''}" data-action="jump" data-val="session">反馈2</button>
+    <button type="button" class="proto-jump ${state.settingsOpen ? 'is-active' : ''}" data-action="openSettings">设置弹窗</button>
+    <button type="button" class="proto-jump ${state.view === 'home' ? 'is-active' : ''}" data-action="jump" data-val="home">眼前生意</button>
+    <button type="button" class="proto-jump" data-action="toggleTheme">${state.dark ? '☀' : '☾'}</button>
+  </div>`;
+}
+function renderSidebar() {
+    const showV10SecondNav = state.mode === 'v10';
+    return `
+  <aside class="sidebar" aria-label="侧栏导航">
+    <div class="sb-brand">
+      <div class="sb-brand-left">${ICON_SVG.book}<span>生意管家</span></div>
+      <button type="button" class="sb-collapse-icon" aria-label="收起侧边栏">${ICON_SVG.sidebar}</button>
+    </div>
+    <div class="sb-action-row">
+      <button type="button" class="sb-new-btn" data-action="jump" data-val="session">${ICON_SVG.plus}<span>新会话</span></button>
+      <button type="button" class="sb-bolt-btn" aria-label="经营速启" data-action="toast" data-val="经营速启：可发起周巡检或快速核对一单报价">${ICON_SVG.bolt}</button>
+    </div>
+    <nav class="sb-panellist" aria-label="全局面板" data-testid="sidebar-panellist">
+      <button type="button" class="sb-nav-item ${state.view === 'home' ? 'is-active' : ''}" data-action="jump" data-val="home" data-testid="nav-home">
+        ${ICON_SVG.book}
+        <span class="sb-nav-label">眼前生意</span>
+      </button>
+      ${showV10SecondNav ? `
+      <button type="button" class="sb-nav-item ${state.view === 'hub' ? 'is-active' : ''}" data-action="navHub" data-testid="nav-config-hub">
+        ${ICON_SVG.sliders}
+        <span class="sb-nav-label">${esc(state.navName)}</span>
+        ${state.multiSource ? '<span class="sb-nav-dot" title="用友财务为演示预览连接"></span>' : '<span class="sb-nav-new-tag">V10</span>'}
+      </button>` : ''}
+    </nav>
+    <div class="sb-scroll">
+      <div class="sb-ws-head">
+        <span>工作区</span>
+        <span class="sb-ws-tools">⌕ ⇌ ＋</span>
+      </div>
+      <div class="sb-folder">${ICON_SVG.folder}<span>deals-workspace</span></div>
+      <button type="button" class="sb-session-row ${state.view === 'session' ? 'is-active' : ''}" data-action="jump" data-val="session">
+        <span class="sb-glyph is-quote">报</span>
+        <span class="sb-session-title">江北机场报价能否承接评估</span>
+        <span class="sb-session-age">1分钟</span>
+      </button>
+      <button type="button" class="sb-session-row" data-action="jump" data-val="session">
+        <span class="sb-glyph is-ask">问</span>
+        <span class="sb-session-title">江北机场报价可行性评估</span>
+        <span class="sb-session-age">50分钟</span>
+      </button>
+      <button type="button" class="sb-session-row" data-action="jump" data-val="home">
+        <span class="sb-glyph is-quote">报</span>
+        <span class="sb-session-title">岚山港设备数字孪生比价</span>
+        <span class="sb-session-age">2小时</span>
+      </button>
+    </div>
+    <div class="sb-foot">
+      ${state.mode === 'v9' ? `
+      <button type="button" class="v9-ledger-dock" data-action="navHub" data-testid="v9-ledger-dock">
+        ${ICON_SVG.sliders}
+        <span class="v9-dock-body">
+          <span class="v9-dock-title"><span>资料与规程</span><span class="v9-ro-chip">只读</span></span>
+          <span class="v9-dock-sub">${generated_data_ts_1.V10_DATA.fileCounts.tables} 张账表 · ${generated_data_ts_1.V10_DATA.fileCounts.docs} 份纪要</span>
+        </span>
+      </button>` : ''}
+      <button type="button" class="sb-settings-btn" data-action="openSettings" data-testid="sidebar-settings-btn">
+        ${ICON_SVG.gear}
+        <span>设置</span>
+      </button>
+    </div>
+  </aside>`;
+}
+function renderComposerPopover() {
+    if (!state.menuOpen)
+        return '';
+    if (state.mode === 'v9') {
+        return `
+    <div class="popover" role="menu" data-testid="v9-quick-menu">
+      <div class="pop-sec">
+        <div class="pop-sec-title">快捷命令（旧版露出斜杠命令）</div>
+        <button type="button" class="pop-item" data-action="insertDraft" data-val="请做一次全盘经营只读巡检">
+          <span class="pop-item-body"><strong>/deals-weekly</strong><span>预填全盘经营只读巡检草稿</span></span>
+        </button>
+        <button type="button" class="pop-item" data-action="openRightbar">
+          <span class="pop-item-body"><strong>/sandbox</strong><span>展开右栏报价底线试算台</span></span>
+        </button>
+      </div>
+      <div class="pop-sec">
+        <div class="pop-sec-title">账本对象（与 @ 重复）</div>
+        <button type="button" class="pop-item" data-action="insertDraft" data-val="@江北机场（BJ-2026-1201） ">
+          <span class="pop-item-body"><strong>江北机场智慧运维一期</strong><span class="pop-code">BJ-2026-1201</span></span>
+        </button>
+      </div>
+    </div>`;
+    }
+    const sources = getActiveSources();
+    const showSourcesInPlus = state.multiSource && state.multiSourcePlan === 'planA';
+    return `
+  <div class="popover" role="menu" data-testid="v10-plus-menu">
+    ${showSourcesInPlus ? `
+    <div class="pop-sec">
+      <div class="pop-sec-title">本次提问参考资料（默认全选）</div>
+      ${sources.map((src) => {
+        const checked = !state.excludedSources.includes(src.id);
+        return `
+        <button type="button" class="pop-item" data-action="toggleSource" data-val="${src.id}">
+          <span class="pop-check ${checked ? 'is-on' : ''}">${checked ? '✓' : ''}</span>
+          <span class="pop-item-body"><strong>${esc(src.label)}</strong><span>${esc(src.desc)}</span></span>
+        </button>`;
+    }).join('')}
+    </div>` : ''}
+    <div class="pop-sec">
+      <button type="button" class="pop-item" data-action="toast" data-val="已调用原生文件选择（支持合同、报价表与会议纪要）">
+        ${ICON_SVG.folder}
+        <span class="pop-item-body"><strong>添加文件或图片</strong><span>上传本轮参考材料，不改动公司账表</span></span>
+      </button>
+    </div>
+    <div class="pop-sec">
+      <div class="pop-sec-title">常用经营动作</div>
+      <button type="button" class="pop-item" data-action="insertDraft" data-val="帮我做一次全盘经营只读巡检：先看本季目标差口、卡单风险和逾期回款。" data-testid="plus-action-weekly">
+        ${ICON_SVG.doc}
+        <span class="pop-item-body"><strong>做一次全盘经营巡检</strong><span>直接填入巡检提问草稿</span></span>
+      </button>
+      <button type="button" class="pop-item" data-action="openRightbar" data-testid="plus-action-sandbox">
+        ${ICON_SVG.calc}
+        <span class="pop-item-body"><strong>打开报价底线试算</strong><span>在右侧边栏展开报价试算台</span></span>
+      </button>
+    </div>
+    <div class="pop-sec">
+      <div class="pop-sec-title">引用账本与规程</div>
+      <button type="button" class="pop-item" data-action="openPicker" data-val="anchor">
+        ${ICON_SVG.book}
+        <span class="pop-item-body"><strong>引用一单商机 / 报价…</strong><span>等价直接输入 @</span></span>
+      </button>
+      <button type="button" class="pop-item" data-action="openPicker" data-val="archetype">
+        ${ICON_SVG.sliders}
+        <span class="pop-item-body"><strong>选择审单规程…</strong><span>按 7 类生意口径核查</span></span>
+      </button>
+    </div>
+  </div>`;
+}
+function renderSourceGhostPopover() {
+    if (!state.sourcePopOpen || !(state.mode === 'v10' && state.multiSource && state.multiSourcePlan === 'planB'))
+        return '';
+    const sources = getActiveSources();
+    return `
+  <div class="popover" role="menu" data-testid="v10-source-ghost-popover" style="left:46px;width:276px;">
+    <div class="pop-sec">
+      <div class="pop-sec-title">本次提问参考资料</div>
+      ${sources.map((src) => {
+        const checked = !state.excludedSources.includes(src.id);
+        return `
+        <button type="button" class="pop-item" data-action="toggleSource" data-val="${src.id}">
+          <span class="pop-check ${checked ? 'is-on' : ''}">${checked ? '✓' : ''}</span>
+          <span class="pop-item-body"><strong>${esc(src.label)}</strong><span>${esc(src.desc)}</span></span>
+        </button>`;
+    }).join('')}
+    </div>
+  </div>`;
+}
+function renderPickerPopover() {
+    if (!state.pickerKind)
+        return '';
+    if (state.pickerKind === 'anchor') {
+        return `
+    <div class="popover" role="listbox" data-testid="v10-picker-anchor">
+      <div class="pop-sec">
+        <div class="pop-sec-title">选择要引用的商机 / 报价</div>
+        ${generated_data_ts_1.V10_DATA.deals.slice(0, 5).map((d) => `
+        <button type="button" class="pop-item" data-action="insertDraft" data-val="@${esc(d.name)}（${esc(d.quoteId || d.id)}） ">
+          <span class="pop-item-body"><strong>${esc(d.name)}</strong><span>${esc(d.stage)} · ${esc(d.id)}</span></span>
+        </button>`).join('')}
+      </div>
+    </div>`;
+    }
+    return `
+  <div class="popover" role="listbox" data-testid="v10-picker-archetype">
+    <div class="pop-sec">
+      <div class="pop-sec-title">选择审单规程（7 类生意）</div>
+      ${generated_data_ts_1.V10_DATA.archetypes.slice(0, 5).map((a) => `
+      <button type="button" class="pop-item" data-action="insertDraft" data-val="按「${esc(a.code)} ${esc(a.nameZh)}」规程核查：">
+        <span class="pop-item-body"><strong>${esc(a.code)} ${esc(a.nameZh)}</strong><span>${esc(a.summaryZh)}</span></span>
+      </button>`).join('')}
+    </div>
+  </div>`;
+}
+function renderSessionView() {
+    const q = generated_data_ts_1.V10_DATA.primaryQuote;
+    const sim = computePrimaryQuoteSim();
+    const activeCount = getActiveSources().filter((s) => !state.excludedSources.includes(s.id)).length;
+    const excludedObjs = getActiveSources().filter((s) => state.excludedSources.includes(s.id));
+    return `
+  <header class="topbar">
+    <div class="topbar-title">
+      <h1>江北机场报价能否承接评估</h1>
+      <div class="topbar-tabs">
+        <button type="button" class="topbar-tab is-active">对话</button>
+        <button type="button" class="topbar-tab" data-action="openRightbar">决策研判</button>
+      </div>
+    </div>
+    <button type="button" class="topbar-anchor" data-action="openRightbar">${esc(q.quoteId)}</button>
+  </header>
+  <div class="session-scroll">
+    <div class="session-inner">
+      <div class="msg-user">江北机场智慧运维一期（${esc(q.quoteId)}）首版报价 ${(0, quote_core_ts_1.formatWanFromCents)(q.inputs.quoteAmountCents)}，帮我看能不能接、卡在哪些条件。</div>
+      <div class="msg-ai">
+        <div class="msg-ai-head">
+          <span class="badge ${sim.verdictTone}">${esc(sim.verdictText)}</span>
+          <span>已校验报价单与合同原件 · 数据截止 ${esc(generated_data_ts_1.V10_DATA.asOf)}</span>
+        </div>
+        <div class="msg-ai-kpis">
+          <div class="kpi-mini"><span>首版报价</span><strong>${(0, quote_core_ts_1.formatWanFromCents)(q.inputs.quoteAmountCents)}</strong></div>
+          <div class="kpi-mini"><span>真实净毛利</span><strong class="${sim.verdictTone === 'is-bad' ? 'is-bad' : ''}">${esc(sim.trueMarginText)}</strong></div>
+          <div class="kpi-mini"><span>底线价（${(sim.floorMarginBps / 100).toFixed(1)}%）</span><strong>${esc(sim.floorPriceText)}</strong></div>
+          <div class="kpi-mini"><span>首付 / 账期</span><strong>${q.inputs.advanceRatioBps / 100}% / ${q.inputs.fundingDays}天</strong></div>
+        </div>
+        <p style="margin:0;color:var(--ink-2);">按当前全成本（含税费、质保备品与垫资资金成本）计算，这单<strong>低于底线毛利</strong>。建议优先谈：① 把首付比例提到 30% 以上；② 缩短 180 天账期或上调报价至底线价以上。</p>
+        <div class="msg-meta">
+          <span>用量 19.5K tok · 22:39</span>
+          <span>只读校验，未改任何原件</span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="composer-area">
+    <div class="composer-wrap">
+      <div class="composer-box">
+        ${renderComposerPopover()}
+        ${renderSourceGhostPopover()}
+        ${renderPickerPopover()}
+        ${excludedObjs.length > 0 && state.mode === 'v10' ? `
+        <div class="composer-chips" data-testid="v10-excluded-chips">
+          ${excludedObjs.map((src) => `
+          <span class="excluded-chip">本次已排除：${esc(src.label)} <button type="button" aria-label="恢复 ${esc(src.label)}" data-action="toggleSource" data-val="${src.id}">×</button></span>`).join('')}
+        </div>` : ''}
+        <textarea class="composer-input" id="composer-input" placeholder="问钱够不够、某单卡在哪，或直接粘贴客户压价微信 / 会议纪要…" rows="2">${esc(state.draft)}</textarea>
+        <div class="composer-row">
+          <div class="composer-left">
+            <button type="button" class="composer-add" data-action="togglePlus" aria-label="添加文件或调用指令" aria-expanded="${state.menuOpen && state.mode === 'v10'}" data-testid="composer-plus-btn">${ICON_SVG.plus}</button>
+            ${state.mode === 'v9' ? `
+            <span class="v9-redbox" data-testid="v9-redbox">
+              <button type="button" class="v9-dead-pill" data-action="v9DeadPill" data-testid="v9-dead-readonly">${ICON_SVG.lock}<span>只读保护</span></button>
+              <button type="button" class="v9-quick-btn" data-action="toggleV9Quick" data-testid="v9-quick-btn">${ICON_SVG.book}<span>快捷</span></button>
+            </span>` : (state.multiSource && state.multiSourcePlan === 'planB' ? `
+            <button type="button" class="v10-ghost-btn" data-action="toggleSourcePop" data-testid="v10-source-ghost-btn">资料源 (${activeCount}) ⌄</button>` : '')}
+          </div>
+          <div class="composer-right">
+            <button type="button" class="${state.mode === 'v9' ? 'v9-companion-box' : `v10-ghost-btn ${state.rightbarOpen ? 'is-on' : ''}`}" data-action="openRightbar" data-testid="composer-companion-btn">${ICON_SVG.sidebar}<span>伴读台</span></button>
+            <button type="button" class="model-chip" data-action="toast" data-val="原生模型选择器（未改动）">
+              <span class="model-num">1214</span>
+              <span>DeepSeek-V4.1-Flash High ⌄</span>
+            </button>
+            <button type="button" class="send-btn" aria-label="发送消息" data-action="sendDraft">${ICON_SVG.send}</button>
+          </div>
+        </div>
+      </div>
+      <div class="composer-note">
+        ${state.mode === 'v10'
+        ? '<span>提示：默认态彻底移除伪按钮「只读保护」与重复「快捷」，只读承诺上移至页头徽标；所有常用经营动作已并入原生 ( + )。</span>'
+        : '<span>V9 现状复现：红框内「只读保护」长得像下拉按钮却点不动，「快捷」与左侧原生 ( + ) 功能撞车。</span>'}
+      </div>
+    </div>
+  </div>`;
+}
+function renderSourcesContent(includeLineage) {
+    const apps = [
+        { id: 'yonyou', glyph: '用', color: '#dc2626', title: '用友财务', desc: '只读核对科目余额与逾期应收', installed: state.multiSource },
+        { id: 'feishu', glyph: '飞', color: '#2563eb', title: '飞书文档与审批', desc: '只读提取会议纪要与报价审批流', installed: false },
+        { id: 'wecom', glyph: '企', color: '#059669', title: '企业微信', desc: '只读拉取客户沟通记录摘要', installed: false },
+    ];
+    return `
+  <div class="card hero-source-card">
+    <div class="hero-source-left">
+      <div class="source-glyph">${ICON_SVG.folder}</div>
+      <div>
+        <div style="font-weight:650;font-size:14.5px;">本机资料文件夹（当前主来源）</div>
+        <div style="font-size:12.5px;color:var(--ink-2);margin-top:2px;">deals-workspace/生意管家 · 已读取 ${generated_data_ts_1.V10_DATA.fileCounts.tables} 张账表 · ${generated_data_ts_1.V10_DATA.fileCounts.docs} 份纪要 · ${generated_data_ts_1.V10_DATA.fileCounts.snapshots} 份周快照</div>
+      </div>
+    </div>
+    <span class="badge is-ok">${ICON_SVG.lock}只读保护中</span>
+  </div>
+  <div style="display:grid;gap:10px;">
+    <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+      <strong style="font-size:13.5px;">可选办公软件（只读接入）</strong>
+      <span style="font-size:12px;color:var(--ink-3);">未接入也可正常使用；已接入 ${state.multiSource ? '1' : '0'} 项</span>
+    </div>
+    <div class="connector-grid">
+      ${apps.map((a) => `
+      <div class="conn-card ${a.installed ? '' : 'is-quiet'}">
+        <div class="conn-card-top">
+          <span class="conn-icon" style="background:${a.color};">${a.glyph}</span>
+          <span class="badge ${a.installed ? 'is-ok' : ''}">${a.installed ? '已连接（预览）' : '未安装'}</span>
+        </div>
+        <strong>${a.title}</strong>
+        <span style="font-size:12px;color:var(--ink-2);">${a.desc}</span>
+        <button type="button" class="btn" ${a.id === 'yonyou' ? 'data-action="toggleMultiSourceBtn"' : 'disabled'}>${a.id === 'yonyou' ? (a.installed ? '断开预览' : '模拟连接预览') : '未安装'}</button>
+      </div>`).join('')}
+    </div>
+  </div>
+  ${includeLineage ? `
+  <div class="card" style="display:grid;gap:12px;">
+    <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+      <strong style="font-size:14px;">已读资料清单（${generated_data_ts_1.V10_DATA.files.length} 份）</strong>
+      <span style="font-size:12px;color:var(--ink-3);">数据截止 ${esc(generated_data_ts_1.V10_DATA.asOf)} · 仅供只读核查</span>
+    </div>
+    <div class="file-table">
+      ${generated_data_ts_1.V10_DATA.files.slice(0, 8).map((f) => `
+      <div class="file-row">
+        <span>${esc(f.label)}</span>
+        <code>${esc(f.path)}</code>
+      </div>`).join('')}
+    </div>
+  </div>` : ''}`;
+}
+function renderLineageContent() {
+    return `
+  <div class="kpi-grid-4">
+    <div class="card"><div style="font-size:12px;color:var(--ink-3);">经营账表</div><strong style="font-size:24px;">${generated_data_ts_1.V10_DATA.fileCounts.tables}</strong></div>
+    <div class="card"><div style="font-size:12px;color:var(--ink-3);">沟通纪要与原件</div><strong style="font-size:24px;">${generated_data_ts_1.V10_DATA.fileCounts.docs}</strong></div>
+    <div class="card"><div style="font-size:12px;color:var(--ink-3);">周快照与规则</div><strong style="font-size:24px;">${generated_data_ts_1.V10_DATA.fileCounts.snapshots + 1}</strong></div>
+    <div class="card"><div style="font-size:12px;color:var(--ink-3);">数据来源</div><strong style="font-size:24px;">${state.multiSource ? 2 : 1}</strong></div>
+  </div>
+  <div class="card" style="display:grid;gap:8px;">
+    <strong>已校验文件清单</strong>
+    <div class="file-table">
+      ${generated_data_ts_1.V10_DATA.files.map((f) => `
+      <div class="file-row">
+        <span>${esc(f.label)}</span>
+        <code>${esc(f.path)}</code>
+      </div>`).join('')}
+    </div>
+  </div>`;
+}
+function renderRulesContent() {
+    const arch = generated_data_ts_1.V10_DATA.archetypes.find((a) => a.id === state.selectedArchId) ?? generated_data_ts_1.V10_DATA.archetypes[0];
+    const sim = computePrimaryQuoteSim();
+    return `
+  <div class="card">
+    <div class="arch-chips">
+      ${generated_data_ts_1.V10_DATA.archetypes.map((a) => `
+      <button type="button" class="arch-chip ${a.id === state.selectedArchId ? 'is-active' : ''}" data-action="selectArch" data-val="${esc(a.id)}">${esc(a.code)} · ${esc(a.nameZh)}</button>`).join('')}
+    </div>
+    <div class="rules-split">
+      <div style="display:grid;gap:12px;">
+        <div>
+          <strong style="font-size:15px;">${esc(arch.code)} · ${esc(arch.nameZh)}</strong>
+          <p style="margin:4px 0 0;font-size:12.5px;color:var(--ink-2);">${esc(arch.summaryZh)}</p>
+        </div>
+        <div class="field-grid">
+          <div class="field">
+            <label for="f-floor">底线净毛利（%）</label>
+            <input id="f-floor" type="text" value="${esc(state.floorPct)}" data-rule="floorPct">
+          </div>
+          <div class="field">
+            <label for="f-target">目标净毛利（%）</label>
+            <input id="f-target" type="text" value="${esc(state.targetPct)}" data-rule="targetPct">
+          </div>
+          <div class="field">
+            <label for="f-adv">最低首付比例（%）</label>
+            <input id="f-adv" type="text" value="${esc(state.advancePct)}" data-rule="advancePct">
+          </div>
+          <div class="field">
+            <label>唯一规程编码（可口头报给管家）</label>
+            <input type="text" value="${esc(arch.slug)}" readonly>
+          </div>
+        </div>
+      </div>
+      <div class="card" style="background:var(--bg-elevated);display:grid;gap:8px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;">
+          <strong style="font-size:13px;">江北机场试算实时预览</strong>
+          <span class="badge ${sim.verdictTone}">${esc(sim.verdictText)}</span>
+        </div>
+        <div style="font-size:12.5px;color:var(--ink-2);">真净毛利（整数 BigInt 实算）：<strong style="color:var(--ink-1);">${esc(sim.trueMarginText)}</strong></div>
+        <div style="font-size:12.5px;color:var(--ink-2);">新底线报价：<strong style="color:var(--ink-1);">${esc(sim.floorPriceText)}</strong></div>
+        <div style="font-size:11.5px;color:var(--ink-3);">注：原型仅做本地演示预览，不会写入你的工作区。</div>
+      </div>
+    </div>
+  </div>`;
+}
+function renderAdvancedContent() {
+    return `
+  <div class="card" style="display:grid;gap:10px;">
+    <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+      <strong>高级接入与只读防线</strong>
+      <span class="badge is-ok">默认拒绝写入与外发</span>
+    </div>
+    <p style="margin:0;font-size:13px;color:var(--ink-2);">日常老板无需打开此页；如需让 IT 接入自定义财务/合同系统，所有写接口均在进门处被统一拦截，并保持只读边界。</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button type="button" class="btn" data-action="toast" data-val="演练提示：原型不写入真实连接配置">展开用友只读演练示例</button>
+      <button type="button" class="btn btn-ghost" data-action="toast" data-val="6 条安全自检均为只读拦截">查看只读拦截自检（6 项）</button>
+    </div>
+  </div>`;
+}
+function renderHubView() {
+    const tabs = state.tabMode === '3'
+        ? [
+            { id: 'sources', label: '资料来源与清单', count: String(generated_data_ts_1.V10_DATA.files.length) },
+            { id: 'rules', label: '生意规矩' },
+            { id: 'advanced', label: '高级接入' },
+        ]
+        : [
+            { id: 'sources', label: '资料接入', count: String(state.multiSource ? 2 : 1) },
+            { id: 'lineage', label: '已读资料', count: String(generated_data_ts_1.V10_DATA.files.length) },
+            { id: 'rules', label: '生意规矩' },
+            { id: 'advanced', label: '高级接入与预览' },
+        ];
+    const activeTab = state.tabMode === '3' && state.hubTab === 'lineage' ? 'sources' : state.hubTab;
+    return `
+  <div class="hub-scroll" data-testid="deals-config-hub">
+    <div class="hub-inner">
+      ${state.mode === 'v9' ? `
+      <div style="display:flex;align-items:center;gap:10px;padding-bottom:6px;border-bottom:1px solid var(--line-2);">
+        <button type="button" class="btn" data-action="jump" data-val="home">← 返回眼前生意</button>
+        <span style="font-size:12px;color:var(--warn-ink);">V9 现状：明明是常驻主面板，顶栏却保留假弹窗「← 返回」</span>
+      </div>` : ''}
+      ${state.mode === 'v10' && state.deepLinkFrom ? `
+      <div class="context-return-strip" data-testid="context-return-strip">
+        <span>从「${esc(state.deepLinkFrom)}」跳转来调整规程</span>
+        <button type="button" class="btn" data-action="clearDeepLinkBack">← 返回刚才的商机</button>
+      </div>` : ''}
+      <div class="hub-head">
+        <div>
+          <div class="hub-head-title">
+            <h2>${esc(state.navName)}</h2>
+            <span class="badge is-ok">${ICON_SVG.lock}只读保护中 · 不改账表不外发</span>
+          </div>
+          <p>统一查看本机资料文件夹、已读文件清单、7 类生意底线规矩与可选只读连接；与左下角系统「设置」彻底分工。</p>
+        </div>
+        <div class="hub-head-actions">
+          ${state.refreshNote ? `<span style="font-size:12px;color:var(--ok-ink);">${esc(state.refreshNote)}</span>` : ''}
+          <button type="button" class="btn" data-action="refreshLedger">刷新账本</button>
+        </div>
+      </div>
+      <div class="hub-tabs" role="tablist" data-testid="hub-tablist">
+        ${tabs.map((tab) => `
+        <button type="button" role="tab" aria-selected="${activeTab === tab.id}" class="hub-tab ${activeTab === tab.id ? 'is-active' : ''}" data-action="hubTab" data-val="${tab.id}" data-testid="hub-tab-${tab.id}">
+          <span>${tab.label}</span>
+          ${'count' in tab && tab.count ? `<span class="hub-tab-count">${tab.count}</span>` : ''}
+        </button>`).join('')}
+      </div>
+      <div>
+        ${activeTab === 'sources' ? renderSourcesContent(state.tabMode === '3') : ''}
+        ${activeTab === 'lineage' ? renderLineageContent() : ''}
+        ${activeTab === 'rules' ? renderRulesContent() : ''}
+        ${activeTab === 'advanced' ? renderAdvancedContent() : ''}
+      </div>
+    </div>
+  </div>`;
+}
+function renderHomeView() {
+    const f = generated_data_ts_1.V10_DATA.overview;
+    return `
+  <header class="topbar">
+    <div class="topbar-title">
+      <h1>眼前生意盘</h1>
+      <span style="font-size:12px;color:var(--ink-3);">${esc(generated_data_ts_1.V10_DATA.quarter)} · 截止 ${esc(generated_data_ts_1.V10_DATA.asOf)}</span>
+    </div>
+    <span class="badge is-ok">${ICON_SVG.lock}只读保护中</span>
+  </header>
+  <div class="hub-scroll">
+    <div class="hub-inner">
+      <div class="kpi-grid-4">
+        <div class="card"><div style="font-size:12px;color:var(--ink-3);">本季目标</div><strong style="font-size:22px;">${(0, quote_core_ts_1.formatWanFromCents)(f.targetCents)}</strong></div>
+        <div class="card"><div style="font-size:12px;color:var(--ink-3);">已签合同</div><strong style="font-size:22px;">${(0, quote_core_ts_1.formatWanFromCents)(f.signedCents)}</strong></div>
+        <div class="card"><div style="font-size:12px;color:var(--ink-3);">距目标差口</div><strong style="font-size:22px;color:var(--warn-ink);">${(0, quote_core_ts_1.formatWanFromCents)(f.gapCents)}</strong></div>
+        <div class="card"><div style="font-size:12px;color:var(--ink-3);">逾期应收</div><strong style="font-size:22px;color:var(--bad-ink);">${(0, quote_core_ts_1.formatWanFromCents)(f.overdueCents)}</strong></div>
+      </div>
+      <div class="deal-list">
+        ${generated_data_ts_1.V10_DATA.deals.slice(0, 6).map((d) => `
+        <div class="deal-row">
+          <div class="deal-main">
+            <div class="deal-name">
+              <span>${esc(d.name)}</span>
+              <span class="badge ${d.tone === 'danger' ? 'is-bad' : d.tone === 'warn' ? 'is-warn' : 'is-ok'}">${esc(d.stage)}</span>
+            </div>
+            <div class="deal-meta">${esc(d.id)}${d.amountCents ? ` · 商机 ${(0, quote_core_ts_1.formatWanFromCents)(d.amountCents)}` : ''}${d.quoteAmountCents ? ` · 首版报价 ${(0, quote_core_ts_1.formatWanFromCents)(d.quoteAmountCents)}` : ''}</div>
+          </div>
+          <div class="deal-actions">
+            <button type="button" class="btn" data-action="deepLinkRule" data-val="${esc(d.name)}">调整这类生意规矩</button>
+            <button type="button" class="btn btn-primary" data-action="jump" data-val="session">问管家</button>
+          </div>
+        </div>`).join('')}
+      </div>
+    </div>
+  </div>`;
+}
+function renderRightbar() {
+    if (!state.rightbarOpen)
+        return '';
+    const sim = computePrimaryQuoteSim();
+    return `
+  <aside class="rightbar" data-testid="rightbar-companion">
+    <div class="rb-head">
+      <span>报价底线试算 · ${esc(generated_data_ts_1.V10_DATA.primaryQuote.quoteId)}</span>
+      <button type="button" class="sb-collapse-icon" data-action="closeRightbar" aria-label="收起伴读台">${ICON_SVG.close}</button>
+    </div>
+    <div class="rb-body">
+      <div class="card" style="display:grid;gap:6px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;">
+          <span style="font-size:12px;color:var(--ink-3);">当前结论</span>
+          <span class="badge ${sim.verdictTone}">${esc(sim.verdictText)}</span>
+        </div>
+        <strong style="font-size:22px;">${esc(sim.trueMarginText)}</strong>
+        <span style="font-size:12px;color:var(--ink-2);">底线价 ${esc(sim.floorPriceText)}（底线毛利 ${state.floorPct}%）</span>
+      </div>
+      <div class="field">
+        <label for="rb-adv">试算首付比例（%）</label>
+        <input id="rb-adv" type="text" value="${esc(state.advancePct)}" data-rule="advancePct">
+      </div>
+      <div class="field">
+        <label for="rb-floor">试算底线毛利（%）</label>
+        <input id="rb-floor" type="text" value="${esc(state.floorPct)}" data-rule="floorPct">
+      </div>
+      <button type="button" class="btn btn-primary" data-action="insertDraft" data-val="按首付 ${state.advancePct}%、底线毛利 ${state.floorPct}% 试算：底线价 ${sim.floorPriceText}，结论「${sim.verdictText}」。请帮我写一条给客户的谈判回复。">把试算结果填入输入框</button>
+    </div>
+  </aside>`;
+}
+function renderSettingsModal() {
+    if (!state.settingsOpen)
+        return '';
+    const navItems = state.mode === 'v9'
+        ? [
+            { id: 'butler', label: '生意管家' },
+            { id: 'general', label: '通用设置' },
+            { id: 'models', label: '模型' },
+            { id: 'presets', label: 'Agent 预设' },
+            { id: 'remote', label: '远程连接' },
+        ]
+        : [
+            { id: 'general', label: '通用设置' },
+            { id: 'models', label: '模型' },
+            { id: 'presets', label: 'Agent 预设' },
+            { id: 'remote', label: '远程连接' },
+        ];
+    const active = navItems.some((n) => n.id === state.settingsTab) ? state.settingsTab : navItems[0].id;
+    return `
+  <div class="modal-backdrop" data-action="closeSettingsBackdrop">
+    <div class="settings-modal" role="dialog" aria-modal="true" aria-label="设置" data-testid="settings-modal">
+      <div class="settings-nav">
+        <h3>设置</h3>
+        ${navItems.map((item) => `
+        <button type="button" class="settings-nav-item ${active === item.id ? 'is-active' : ''}" data-action="settingsTab" data-val="${item.id}" data-testid="settings-nav-${item.id}">
+          ${ICON_SVG.gear}<span>${item.label}</span>
+        </button>`).join('')}
+      </div>
+      <div class="settings-pane">
+        <div class="settings-pane-head">
+          <strong style="font-size:15px;">${esc(navItems.find((n) => n.id === active)?.label ?? '')}</strong>
+          <button type="button" class="sb-collapse-icon" data-action="closeSettings" aria-label="关闭设置">${ICON_SVG.close}</button>
+        </div>
+        ${active === 'butler' ? `
+        <div class="card" style="display:grid;gap:10px;border-color:var(--warn-line);">
+          <div style="display:flex;align-items:center;justify-content:space-between;">
+            <strong>资料与规程（V9 现状二跳中转页）</strong>
+            <span class="badge is-ok">只读保护中</span>
+          </div>
+          <p style="margin:0;font-size:12.5px;color:var(--ink-2);">占了系统设置首位，但点开还是得关掉弹窗跳回中间页，体验非常割裂。</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary" data-action="jumpFromSettings" data-val="sources">打开「资料与规程」→</button>
+            <button type="button" class="btn" data-action="jumpFromSettings" data-val="lineage">已读资料</button>
+            <button type="button" class="btn" data-action="jumpFromSettings" data-val="rules">生意规矩</button>
+          </div>
+        </div>
+        <div class="kpi-grid-4" style="grid-template-columns:repeat(2,minmax(0,1fr));">
+          <div class="card"><div style="font-size:12px;color:var(--ink-3);">经营账表</div><strong style="font-size:22px;">${generated_data_ts_1.V10_DATA.fileCounts.tables}</strong></div>
+          <div class="card"><div style="font-size:12px;color:var(--ink-3);">沟通纪要</div><strong style="font-size:22px;">${generated_data_ts_1.V10_DATA.fileCounts.docs}</strong></div>
+        </div>` : `
+        <div>
+          <div class="setting-row"><div><strong>界面语言</strong><div style="font-size:12px;color:var(--ink-3);">跟随系统 / 简体中文</div></div><span class="badge">简体中文</span></div>
+          <div class="setting-row"><div><strong>外观主题</strong><div style="font-size:12px;color:var(--ink-3);">系统级外观（非生意规则）</div></div><button type="button" class="btn" data-action="toggleTheme">${state.dark ? '深色' : '浅色'}</button></div>
+          <div class="setting-row"><div><strong>模型与凭据</strong><div style="font-size:12px;color:var(--ink-3);">当前默认：DeepSeek-V4.1-Flash</div></div><span class="badge is-ok">已继承</span></div>
+          ${state.mode === 'v10' ? '<p style="margin:14px 0 0;font-size:12px;color:var(--ok-ink);">V10 效果：系统「设置」弹窗干净回归 4 项宿主设置，生意管家设置已独立放到左栏「眼前生意」正下方。</p>' : ''}
+        </div>`}
+      </div>
+    </div>
+  </div>`;
+}
+function render() {
+    if (!rootEl)
+        return;
+    if (state.dark)
+        document.body.setAttribute('data-ds-dark-theme', '');
+    else
+        document.body.removeAttribute('data-ds-dark-theme');
+    rootEl.innerHTML = `
+  ${renderProtoBar()}
+  <div class="shell ${state.rightbarOpen ? '' : 'no-rightbar'}">
+    ${renderSidebar()}
+    <main class="main">
+      ${state.view === 'session' ? renderSessionView() : ''}
+      ${state.view === 'hub' ? renderHubView() : ''}
+      ${state.view === 'home' ? renderHomeView() : ''}
+    </main>
+    ${renderRightbar()}
+  </div>
+  ${renderSettingsModal()}
+  ${state.toast ? `<div class="toast ${state.toast.warn ? 'is-warn' : ''}" role="status">${esc(state.toast.text)}</div>` : ''}`;
+}
+function bindEvents() {
+    document.addEventListener('click', (event) => {
+        const target = event.target;
+        if (!target)
+            return;
+        const btn = target.closest('[data-action]');
+        if (!btn) {
+            if ((state.menuOpen || state.sourcePopOpen || state.pickerKind) && !target.closest('.popover')) {
+                state.menuOpen = false;
+                state.sourcePopOpen = false;
+                state.pickerKind = null;
+                render();
+            }
+            return;
+        }
+        const action = btn.dataset.action;
+        const val = btn.dataset.val ?? '';
+        if (action === 'closeSettingsBackdrop' && target !== btn)
+            return;
+        switch (action) {
+            case 'mode':
+                state.mode = val === 'v9' ? 'v9' : 'v10';
+                state.menuOpen = false;
+                state.sourcePopOpen = false;
+                state.pickerKind = null;
+                if (state.mode === 'v9')
+                    state.settingsTab = 'butler';
+                else if (state.settingsTab === 'butler')
+                    state.settingsTab = 'general';
+                break;
+            case 'navName':
+                state.navName = val || '管家设置';
+                break;
+            case 'tabMode':
+                state.tabMode = val === '4' ? '4' : '3';
+                if (state.tabMode === '3' && state.hubTab === 'lineage')
+                    state.hubTab = 'sources';
+                break;
+            case 'multiSource':
+                state.multiSource = val === '1';
+                if (!state.multiSource) {
+                    state.excludedSources = [];
+                    state.sourcePopOpen = false;
+                }
+                break;
+            case 'toggleMultiSourceBtn':
+                state.multiSource = !state.multiSource;
+                if (!state.multiSource) {
+                    state.excludedSources = [];
+                    state.sourcePopOpen = false;
+                }
+                break;
+            case 'multiPlan':
+                state.multiSourcePlan = val === 'planB' ? 'planB' : 'planA';
+                state.menuOpen = false;
+                state.sourcePopOpen = false;
+                break;
+            case 'toggleTheme':
+                state.dark = !state.dark;
+                break;
+            case 'jump':
+                state.view = val || 'session';
+                state.deepLinkFrom = null;
+                state.menuOpen = false;
+                state.sourcePopOpen = false;
+                state.pickerKind = null;
+                break;
+            case 'navHub':
+                state.view = 'hub';
+                state.deepLinkFrom = null;
+                state.menuOpen = false;
+                break;
+            case 'hubTab':
+                state.hubTab = val;
+                break;
+            case 'deepLinkRule':
+                state.view = 'hub';
+                state.hubTab = 'rules';
+                state.deepLinkFrom = val;
+                break;
+            case 'clearDeepLinkBack':
+                state.deepLinkFrom = null;
+                state.view = 'home';
+                break;
+            case 'togglePlus':
+                state.menuOpen = !state.menuOpen;
+                state.sourcePopOpen = false;
+                state.pickerKind = null;
+                break;
+            case 'toggleV9Quick':
+                state.menuOpen = !state.menuOpen;
+                break;
+            case 'toggleSourcePop':
+                state.sourcePopOpen = !state.sourcePopOpen;
+                state.menuOpen = false;
+                state.pickerKind = null;
+                break;
+            case 'v9DeadPill':
+                showToast('V9 问题复现：这个「只读保护」看起来像可切换下拉按钮，实际点不动！', true);
+                return;
+            case 'openPicker':
+                state.menuOpen = false;
+                state.pickerKind = val === 'archetype' ? 'archetype' : 'anchor';
+                break;
+            case 'toggleSource': {
+                const exists = state.excludedSources.includes(val);
+                state.excludedSources = exists
+                    ? state.excludedSources.filter((x) => x !== val)
+                    : [...state.excludedSources, val];
+                break;
+            }
+            case 'insertDraft':
+                state.draft = val;
+                state.menuOpen = false;
+                state.pickerKind = null;
+                showToast('已填入输入框草稿');
+                return;
+            case 'sendDraft':
+                if (!state.draft.trim()) {
+                    showToast('请先输入问题或从 ( + ) 选择经营动作');
+                    return;
+                }
+                showToast(`演示原型：已准备发送「${state.draft.slice(0, 20)}…」`);
+                state.draft = '';
+                break;
+            case 'openRightbar':
+                state.rightbarOpen = true;
+                state.menuOpen = false;
+                state.pickerKind = null;
+                break;
+            case 'closeRightbar':
+                state.rightbarOpen = false;
+                break;
+            case 'openSettings':
+                state.settingsOpen = true;
+                state.settingsTab = state.mode === 'v9' ? 'butler' : 'general';
+                break;
+            case 'closeSettings':
+            case 'closeSettingsBackdrop':
+                state.settingsOpen = false;
+                break;
+            case 'settingsTab':
+                state.settingsTab = val;
+                break;
+            case 'jumpFromSettings':
+                state.settingsOpen = false;
+                state.view = 'hub';
+                state.hubTab = val;
+                break;
+            case 'selectArch':
+                state.selectedArchId = val;
+                break;
+            case 'refreshLedger':
+                state.refreshNote = `已刷新（${new Date().toTimeString().slice(0, 5)}）`;
+                break;
+            case 'toast':
+                showToast(val);
+                return;
+        }
+        render();
+    });
+    document.addEventListener('input', (event) => {
+        const target = event.target;
+        if (!target)
+            return;
+        if (target.id === 'composer-input') {
+            state.draft = target.value;
+            return;
+        }
+        const rule = target.dataset.rule;
+        if (rule === 'floorPct' || rule === 'targetPct' || rule === 'advancePct') {
+            state[rule] = target.value;
+            const activeId = target.id;
+            const pos = target.selectionStart;
+            render();
+            const nextEl = document.getElementById(activeId);
+            if (nextEl) {
+                nextEl.focus();
+                if (pos !== null)
+                    nextEl.setSelectionRange(pos, pos);
+            }
+        }
+    });
+    document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') {
+            if (state.menuOpen || state.sourcePopOpen || state.pickerKind) {
+                state.menuOpen = false;
+                state.sourcePopOpen = false;
+                state.pickerKind = null;
+                render();
+            }
+            else if (state.settingsOpen) {
+                state.settingsOpen = false;
+                render();
+            }
+        }
+    });
+}
+function mountV10Prototype(el) {
+    if (!el)
+        return;
+    rootEl = el;
+    bindEvents();
+    render();
+} }
+__mods['./app.ts'].exports.mountV10Prototype(document.getElementById('root'));
+</script>
+</body></html>

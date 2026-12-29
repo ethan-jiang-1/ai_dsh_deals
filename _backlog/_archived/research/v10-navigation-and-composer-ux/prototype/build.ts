@@ -1,0 +1,217 @@
+/**
+ * V10 Single-File Offline HTML Baseline Builder.
+ * - Extracts real sanitized demo data from `deals-workspace/生意管家/` via real `buildHomeSnapshot`.
+ * - Compiles real `packages/dsh-deals-butler/src/engine/quote-core.ts` (zero-dependency BigInt math).
+ * - Outputs strict-CSP, zero-external-request `v10-ux-prototype.html` with zero private host paths.
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { createRequire } from 'node:module'
+import { pathToFileURL } from 'node:url'
+import { V10_CSS } from './styles.ts'
+
+interface TsApi {
+  ScriptTarget: { ES2022: number }
+  ModuleKind: { CommonJS: number }
+  DiagnosticCategory: { Error: number }
+  transpileModule(
+    source: string,
+    options: Record<string, unknown>,
+  ): { outputText: string; diagnostics?: { category: number; messageText: unknown }[] }
+}
+
+function findRepoRoot(start: string): string {
+  let dir = path.resolve(start)
+  while (true) {
+    if (fs.existsSync(path.join(dir, 'packages/dsh-deals-butler/package.json'))) return dir
+    const parent = path.dirname(dir)
+    if (parent === dir) throw new Error(`Cannot locate repository root from ${start}`)
+    dir = parent
+  }
+}
+
+function listDemoFiles(dataDir: string): Array<{ label: string; path: string; kind: 'table' | 'doc' | 'snapshot' | 'rule' }> {
+  const out: Array<{ label: string; path: string; kind: 'table' | 'doc' | 'snapshot' | 'rule' }> = []
+  const walk = (dir: string) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name)
+      if (entry.isDirectory()) {
+        walk(full)
+        continue
+      }
+      if (/^(?:AGENTS|CLAUDE|README)\.md$/i.test(entry.name)) continue
+      const rel = path.relative(dataDir, full).split(path.sep).join('/')
+      const kind = rel.endsWith('.csv') || rel.endsWith('.xlsx')
+        ? 'table'
+        : rel.startsWith('快照/')
+          ? 'snapshot'
+          : entry.name === '规则.json'
+            ? 'rule'
+            : 'doc'
+      out.push({
+        label: entry.name.replace(/\.(?:csv|md|json|xlsx)$/i, ''),
+        path: `生意管家/${rel}`,
+        kind,
+      })
+    }
+  }
+  walk(dataDir)
+  return out.sort((a, b) => a.path.localeCompare(b.path))
+}
+
+const require = createRequire(import.meta.url)
+const ts = require('typescript') as TsApi
+const ROOT = import.meta.dirname
+const REPO_ROOT = findRepoRoot(ROOT)
+const DATA_DIR = path.join(REPO_ROOT, 'deals-workspace/生意管家')
+const ENGINE_DIR = path.join(REPO_ROOT, 'packages/dsh-deals-butler/src/engine')
+const GEN_DATA_FILE = path.join(ROOT, 'generated-data.ts')
+const OUT_HTML = path.join(ROOT, 'v10-ux-prototype.html')
+
+const { buildHomeSnapshot } = await import(pathToFileURL(path.join(ENGINE_DIR, 'home.ts')).href) as {
+  buildHomeSnapshot: (dir: string, opts: { asOf: string }) => Promise<{
+    asOf: string
+    quarter: string
+    overview: { figures: { targetCents: number; signedCents: number; gapCents: number }; collections: { overdueCents: number } }
+    dealBoard: { deals: Array<{ id: string; quoteId: string | null; name: string; stage: string; tone: string; amountCents: number | null; quoteAmountCents: number | null }> }
+    quotes: { quotes: Array<{ quoteId: string; project: string; customer: string; floorMarginBps: number; targetMarginBps: number; inputs: Record<string, unknown> }> }
+    archetypes: { blueprints: Array<{ id: string; code: string; slug: string; nameZh: string; summaryZh: string }> }
+  }>
+}
+
+const snapshot = await buildHomeSnapshot(DATA_DIR, { asOf: '2026-12-29' })
+const files = listDemoFiles(DATA_DIR)
+const primaryQuote = snapshot.quotes.quotes[0]
+if (!primaryQuote) throw new Error('Expected at least one demo quote in deals-workspace/生意管家/')
+
+const payload = {
+  asOf: snapshot.asOf,
+  quarter: snapshot.quarter,
+  overview: {
+    targetCents: snapshot.overview.figures.targetCents,
+    signedCents: snapshot.overview.figures.signedCents,
+    gapCents: snapshot.overview.figures.gapCents,
+    overdueCents: snapshot.overview.collections.overdueCents,
+  },
+  fileCounts: {
+    tables: files.filter((f) => f.kind === 'table').length,
+    docs: files.filter((f) => f.kind === 'doc').length,
+    snapshots: files.filter((f) => f.kind === 'snapshot').length,
+  },
+  files,
+  deals: snapshot.dealBoard.deals.map((d) => ({
+    id: d.id,
+    quoteId: d.quoteId,
+    name: d.name,
+    stage: d.stage,
+    tone: d.tone,
+    amountCents: d.amountCents,
+    quoteAmountCents: d.quoteAmountCents,
+  })),
+  primaryQuote: {
+    quoteId: primaryQuote.quoteId,
+    project: primaryQuote.project,
+    customer: primaryQuote.customer,
+    floorMarginBps: primaryQuote.floorMarginBps,
+    targetMarginBps: primaryQuote.targetMarginBps,
+    inputs: primaryQuote.inputs,
+  },
+  archetypes: snapshot.archetypes.blueprints.map((b) => ({
+    id: b.id,
+    code: b.code,
+    slug: b.slug,
+    nameZh: b.nameZh,
+    summaryZh: b.summaryZh,
+  })),
+}
+
+const genSource = `// GENERATED by build.ts — do not edit by hand.\nexport const V10_DATA = ${JSON.stringify(payload, null, 2)} as const;\n`
+fs.writeFileSync(GEN_DATA_FILE, genSource, 'utf8')
+
+function transpileFile(filePath: string, label: string): string {
+  const source = fs.readFileSync(filePath, 'utf8')
+  const result = ts.transpileModule(source, {
+    reportDiagnostics: true,
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.CommonJS,
+      strict: true,
+      esModuleInterop: true,
+    },
+  })
+  const errors = (result.diagnostics ?? []).filter((d) => d.category === ts.DiagnosticCategory.Error)
+  if (errors.length > 0) {
+    throw new Error(`${label} compile error: ${JSON.stringify(errors)}`)
+  }
+  return result.outputText
+    .replace(/^"use strict";\s*Object\.defineProperty\(exports,\s*"__esModule",\s*\{\s*value:\s*true\s*\}\);\s*/m, '')
+    .trim()
+}
+
+const orderedModules: Array<readonly [string, string]> = [
+  ['./generated-data.ts', GEN_DATA_FILE],
+]
+const visitedEngine = new Set<string>()
+function collectEngineModule(filePath: string): void {
+  const key = `./${path.relative(ENGINE_DIR, filePath).split(path.sep).join('/')}`
+  if (visitedEngine.has(key)) return
+  visitedEngine.add(key)
+  const source = fs.readFileSync(filePath, 'utf8')
+  const js = transpileFile(filePath, key)
+  for (const match of js.matchAll(/require\(["'](\.[^"']+)["']\)/g)) {
+    const dep = path.resolve(path.dirname(filePath), match[1]!)
+    if (dep.endsWith('.ts') && fs.existsSync(dep)) {
+      collectEngineModule(dep)
+    } else if (fs.existsSync(`${dep}.ts`)) {
+      collectEngineModule(`${dep}.ts`)
+    }
+  }
+  if (/require\(["']node:/.test(js)) {
+    throw new Error(`Prototype bundle refuses Node built-in in ${key}`)
+  }
+  orderedModules.push([key, filePath])
+}
+collectEngineModule(path.join(ENGINE_DIR, 'quote-core.ts'))
+orderedModules.push(['./app.ts', path.join(ROOT, 'app.ts')])
+
+const modInit = orderedModules.map(([key]) => `  ${JSON.stringify(key)}: { exports: {} },`).join('\n')
+const modBodies = orderedModules
+  .map(([key, file]) => `{ const exports = __mods[${JSON.stringify(key)}].exports; const require = __require; ${transpileFile(file, key)} }`)
+  .join('\n')
+
+const bundleJs = `'use strict';
+const __mods = {
+${modInit}
+};
+const __require = (id) => {
+  const norm = id.startsWith('./') ? (id.endsWith('.ts') ? id : id + '.ts') : './' + id;
+  if (Object.prototype.hasOwnProperty.call(__mods, norm)) return __mods[norm].exports;
+  throw new Error('Unknown module in V10 bundle: ' + id);
+};
+${modBodies}
+__mods['./app.ts'].exports.mountV10Prototype(document.getElementById('root'));
+`
+
+if (/(?:[A-Za-z]:[\\/]Users[\\/]|\/(?:Users|home)\/)(?!(?:boss|user|example|Shared)(?:[\\/]|$))/.test(bundleJs)) {
+  throw new Error('Refusing to emit HTML: detected private host path!')
+}
+
+const csp = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:"
+const html = [
+  '<!doctype html>',
+  '<html lang="zh-CN">',
+  '<head>',
+  '<meta charset="utf-8">',
+  '<meta name="viewport" content="width=device-width,initial-scale=1">',
+  `<meta http-equiv="Content-Security-Policy" content="${csp}">`,
+  '<title>生意管家 V10 · 导航归位与输入框去噪推敲原型</title>',
+  `<style>${V10_CSS}</style>`,
+  '</head>',
+  '<body data-ds-dark-theme><div id="root"></div>',
+  `<script>${bundleJs.replace(/<\/script/gi, '<\\/script')}</script>`,
+  '</body></html>',
+  '',
+].join('\n')
+
+fs.writeFileSync(OUT_HTML, html, 'utf8')
+console.log(`build-v10: wrote ${path.basename(OUT_HTML)} (${Buffer.byteLength(html)} bytes; ${payload.deals.length} deals, ${payload.files.length} files, ${payload.archetypes.length} archetypes)`)

@@ -1,18 +1,22 @@
 /**
- * Native DSH `commandUi.decorate({ name: 'deal', ... })` integration.
- *
- * Uses `decorate()` (never `register()`) because Host `deals-tools` owns the
- * `/deal` command descriptor. Strictly hidden in `shared` profiles and
- * non-`deals` sessions. Zero external dependencies, zero explicit `any`.
+ * Native DSH `commandUi` integration:
+ * - Uses `decorate({ name: 'deal', ... })` because Host `deals-tools` owns `/deal`.
+ * - Uses `register()` for pure-client V10 boss-friendly `+` menu commands
+ *   (`deals-weekly`, `deals-sandbox`, `deals-anchor`, conditional `deals-sources`).
+ * Strictly hidden in `shared` profiles and non-`deals` sessions.
+ * Zero external dependencies, zero explicit `any`.
  */
+import { buildAnchorOptions } from '../engine/session-matter-core.ts'
 import type { ClientHostContextLike, ClientSnapshotLike } from './client-types.ts'
 import type { SessionStore } from './session-store/index.ts'
-import { isEnglishTranslator } from './handoff-prompts.ts'
-import { formatRemoteCommandError } from './dsh-bridge.ts'
+import { buildWeeklyCheckinPrompt, formatAnchorMention, isEnglishTranslator } from './handoff-prompts.ts'
+import { formatRemoteCommandError, openRightbarTab } from './dsh-bridge.ts'
+import { insertDraftWithFeedback } from './interaction-primitives.ts'
 
 type DealBlueprintSummary = NonNullable<NonNullable<ClientSnapshotLike['archetypes']>['blueprints']>[number]
 type DealSnapshotStore = {
-  getSnapshot(): Partial<Pick<ReturnType<SessionStore['getSnapshot']>, 'shellMode' | 'snapshot'>>
+  getSnapshot(): Partial<Pick<ReturnType<SessionStore['getSnapshot']>, 'shellMode' | 'snapshot' | 'seamExtensions'>>
+  setPendingSeedPrompt?: SessionStore['setPendingSeedPrompt']
 }
 
 interface SessionRef {
@@ -27,7 +31,26 @@ interface SelectOption {
   readonly group?: { readonly name: string; readonly label: string }
 }
 
+interface CommandContribution {
+  readonly name: string
+  readonly label?: () => string
+  readonly description?: () => string
+  readonly available: (session: SessionRef) => boolean
+  readonly ui:
+    | {
+      readonly kind: 'action'
+      readonly run: (session: SessionRef) => void
+    }
+    | {
+      readonly kind: 'popupSelect'
+      readonly searchLabels: () => { readonly placeholder: string; readonly empty: string; readonly noResults: string }
+      readonly options: (session: SessionRef, signal: AbortSignal) => Promise<readonly SelectOption[]>
+      readonly onSelect: (option: SelectOption, session: SessionRef) => Promise<void>
+    }
+}
+
 interface CommandUiService {
+  register?(contribution: CommandContribution): () => void
   decorate(decoration: {
     readonly name: string
     readonly available: (session: SessionRef) => boolean
@@ -47,7 +70,7 @@ interface RemoteCommandsService {
   }
 }
 
-type CommandUiHostContext = Pick<ClientHostContextLike, 'sessions' | 'get' | 'effect'> & {
+type CommandUiHostContext = Pick<ClientHostContextLike, 'sessions' | 'conversation' | 'sidebarRight' | 'get' | 'effect'> & {
   readonly commandUi?: CommandUiService
   readonly remote?: RemoteCommandsService
   readonly inject?: (services: string[], callback: (scoped: CommandUiHostContext) => void) => unknown
@@ -55,6 +78,7 @@ type CommandUiHostContext = Pick<ClientHostContextLike, 'sessions' | 'get' | 'ef
 
 export interface RegisterDealCommandUiDeps {
   readonly onLocalSelect?: (option: SelectOption, session: SessionRef) => void
+  readonly connectorStore?: { readonly resetTurnSources?: () => void }
 }
 
 const FALLBACK_ARCHETYPES: readonly DealBlueprintSummary[] = [
@@ -90,7 +114,8 @@ export function registerDealCommandUi(
   deps: RegisterDealCommandUiDeps = {},
 ): boolean {
   const attach = (commandUi: CommandUiService, scopeCtx: CommandUiHostContext) => {
-    const dispose = commandUi.decorate({
+    const disposers: Array<() => void> = []
+    disposers.push(commandUi.decorate({
       name: 'deal',
       available: (session) => isDealsSession(ctx, store, session),
       ui: {
@@ -181,9 +206,152 @@ export function registerDealCommandUi(
           // when this binding stays active until onSelect resolves.
         },
       },
-    })
-    if (typeof scopeCtx.effect === 'function' && typeof dispose === 'function') {
-      scopeCtx.effect(() => dispose, 'deals-butler: /deal command popupSelect')
+    }))
+
+    if (typeof commandUi.register === 'function') {
+      const register = commandUi.register.bind(commandUi)
+      const pendingTimers = new Set<ReturnType<typeof setTimeout>>()
+      disposers.push(() => {
+        for (const handle of pendingTimers) clearTimeout(handle)
+        pendingTimers.clear()
+      })
+      // Build lazily inside event handlers so Cordis service getters are never read eagerly during attach().
+      const makeHostCtx = (): ClientHostContextLike => ({
+        sessions: typeof ctx.get === 'function' ? undefined : ctx.sessions,
+        conversation: typeof ctx.get === 'function' ? undefined : ctx.conversation,
+        sidebarRight: typeof ctx.get === 'function' ? undefined : ctx.sidebarRight,
+        ...(typeof ctx.get === 'function' ? { get: (key: string) => ctx.get!(key) } : {}),
+        ...(typeof ctx.effect === 'function' ? { effect: (fn: () => (() => void) | void, name?: string) => ctx.effect!(fn, name) } : {}),
+      })
+      const insertIntoSession = (sessionId: string | undefined, text: string, mode: 'replace' | 'append' = 'append') => {
+        if (!sessionId) return
+        insertDraftWithFeedback(makeHostCtx(), store, {
+          sessionId,
+          text,
+          mode,
+        })
+      }
+
+      disposers.push(register({
+        name: 'deals-weekly',
+        label: () => t('cmdWeeklyLabel'),
+        description: () => t('menuCmdWeeklyDesc'),
+        available: (session) => isDealsSession(ctx, store, session),
+        ui: {
+          kind: 'action',
+          run: (session) => {
+            // Match pre-V10 setDraft behavior so clicking always yields a leading `/deals-weekly ...` command.
+            insertIntoSession(session?.sessionId, buildWeeklyCheckinPrompt(t), 'replace')
+          },
+        },
+      }))
+
+      disposers.push(register({
+        name: 'deals-sandbox',
+        label: () => t('cmdSandboxLabel'),
+        description: () => t('menuCmdSandboxDesc'),
+        available: (session) => isDealsSession(ctx, store, session),
+        ui: {
+          kind: 'action',
+          run: () => {
+            openRightbarTab(makeHostCtx(), 'deals-sandbox')
+          },
+        },
+      }))
+
+      disposers.push(register({
+        name: 'deals-anchor',
+        label: () => t('cmdAnchorLabel'),
+        description: () => t('cmdAnchorDesc'),
+        available: (session) => isDealsSession(ctx, store, session),
+        ui: {
+          kind: 'popupSelect',
+          searchLabels: () => ({
+            placeholder: t('cmdAnchorPlaceholder'),
+            empty: t('cmdAnchorEmpty'),
+            noResults: t('cmdAnchorNoResults'),
+          }),
+          options: async (_session, signal) => {
+            if (signal?.aborted) return []
+            const snap = store.getSnapshot().snapshot
+            if (!snap?.ok) return []
+            return buildAnchorOptions(snap).slice(0, 20).map((opt) => ({
+              id: opt.id,
+              label: opt.shortLabel,
+              detail: opt.meta,
+            }))
+          },
+          onSelect: async (option, session) => {
+            // Defer draft append past PopupSelectController.settle()'s consume(segment)
+            // so the trigger token consumption cannot collide with the appended mention draftRev.
+            const mention = formatAnchorMention(t, option.label, option.id)
+            const sid = session?.sessionId
+            if (typeof setTimeout === 'function') {
+              const handle = setTimeout(() => {
+                pendingTimers.delete(handle)
+                insertIntoSession(sid, mention)
+              }, 0)
+              pendingTimers.add(handle)
+            } else {
+              insertIntoSession(sid, mention)
+            }
+          },
+        },
+      }))
+
+      disposers.push(register({
+        name: 'deals-sources',
+        label: () => t('cmdSourcesLabel'),
+        description: () => t('cmdSourcesDesc'),
+        available: (session) => {
+          if (!isDealsSession(ctx, store, session)) return false
+          const items = store.getSnapshot().seamExtensions?.inputMenuSourcesSection?.items
+          return Array.isArray(items) && items.length > 0
+        },
+        ui: {
+          kind: 'popupSelect',
+          searchLabels: () => ({
+            placeholder: t('cmdSourcesPlaceholder'),
+            empty: t('cmdSourcesEmpty'),
+            noResults: t('cmdSourcesNoResults'),
+          }),
+          options: async (_session, signal) => {
+            if (signal?.aborted) return []
+            const items = store.getSnapshot().seamExtensions?.inputMenuSourcesSection?.items ?? []
+            const out: SelectOption[] = items.map((item) => ({
+              id: item.id,
+              label: item.label,
+              badge: item.checked ? t('cmdSourceBadgeOn') : t('cmdSourceBadgeOff'),
+              ...(item.description ? { detail: item.description } : {}),
+            }))
+            if (items.some((item) => item.checked === false && !item.disabled) && typeof deps.connectorStore?.resetTurnSources === 'function') {
+              out.push({
+                id: '__reset__',
+                label: t('cmdSourcesReset'),
+              })
+            }
+            return out
+          },
+          onSelect: async (option) => {
+            if (option.id === '__reset__') {
+              deps.connectorStore?.resetTurnSources?.()
+              return
+            }
+            const items = store.getSnapshot().seamExtensions?.inputMenuSourcesSection?.items ?? []
+            const hit = items.find((item) => item.id === option.id)
+            if (hit && !hit.disabled) hit.onSelect()
+          },
+        },
+      }))
+    }
+
+    const disposeAll = () => {
+      for (const d of disposers.splice(0)) {
+        if (typeof d === 'function') d()
+      }
+    }
+    if (typeof scopeCtx.effect === 'function') {
+      scopeCtx.effect(() => disposeAll, 'deals-butler: commandUi entries')
     }
   }
 

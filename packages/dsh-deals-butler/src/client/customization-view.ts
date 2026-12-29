@@ -154,7 +154,6 @@ export function createCustomizationStudio(React: ReactLike, ui: Pick<UiPrimitive
             : h('div', { className: 'dbt-lineage-list' }, (grouped.tables as readonly LineageItem[]).map((item, idx: number) => h('div', { key: `${item.file}-${idx}`, className: 'dbt-lineage-item' },
               h('div', { className: 'dbt-lineage-file-wrap' },
                 h('span', { className: 'dbt-lineage-title' }, friendlyFileTitle(item.file, item.kind, isEn, item.sourceCode)),
-                h('span', { className: 'dbt-lineage-file' }, item.file),
               ),
               h('span', { className: 'dbt-tv-meta dbt-tabular' }, [
                 item.format === 'xlsx' && item.sheet ? item.sheet : '',
@@ -173,7 +172,6 @@ export function createCustomizationStudio(React: ReactLike, ui: Pick<UiPrimitive
             : h('div', { className: 'dbt-lineage-list' }, (grouped.docs as readonly LineageItem[]).map((item, idx: number) => h('div', { key: `${item.file}-${idx}`, className: 'dbt-lineage-item' },
               h('div', { className: 'dbt-lineage-file-wrap' },
                 h('span', { className: 'dbt-lineage-title' }, friendlyFileTitle(item.file, item.kind, isEn, item.sourceCode)),
-                h('span', { className: 'dbt-lineage-file' }, item.file),
               ),
               h('span', { className: 'dbt-tv-meta' }, [
                 item.origin === 'l1' ? 'L1' : '',
@@ -191,14 +189,12 @@ export function createCustomizationStudio(React: ReactLike, ui: Pick<UiPrimitive
             rules ? h('div', { className: 'dbt-lineage-item' },
               h('div', { className: 'dbt-lineage-file-wrap' },
                 h('span', { className: 'dbt-lineage-title' }, friendlyFileTitle(rules.file, 'rules', isEn, 'rules')),
-                h('span', { className: 'dbt-lineage-file' }, rules.file),
               ),
               h(Badge, { tone: warnings.length > 0 ? 'warn' : 'success' }, localizeRulesStatus(rules.status)),
             ) : null,
             (grouped.snapshots as readonly LineageItem[]).map((item, idx: number) => h('div', { key: `${item.file}-${idx}`, className: 'dbt-lineage-item' },
               h('div', { className: 'dbt-lineage-file-wrap' },
                 h('span', { className: 'dbt-lineage-title' }, friendlyFileTitle(item.file, item.kind, isEn, item.sourceCode)),
-                h('span', { className: 'dbt-lineage-file' }, item.file),
               ),
               h('span', { className: 'dbt-tv-meta' }, t('originalSnapshot')),
             )),
@@ -215,7 +211,7 @@ export function createCustomizationStudio(React: ReactLike, ui: Pick<UiPrimitive
           grouped.skipped.length === 0
             ? h('p', { className: 'dbt-detail-note' }, t('lineageEmptyGroup'))
             : h('div', { className: 'dbt-lineage-list' }, (grouped.skipped as readonly LineageItem[]).map((item, idx: number) => h('div', { key: `${item.file}-${idx}`, className: 'dbt-lineage-item' },
-              h('span', { className: 'dbt-lineage-file' }, item.file),
+              h('span', { className: 'dbt-lineage-title' }, friendlyFileTitle(item.file, item.kind, isEn, item.sourceCode)),
               h('span', { className: 'dbt-tv-meta' }, item.reason ?? '—'),
             ))),
         ),
@@ -227,7 +223,7 @@ export function createCustomizationStudio(React: ReactLike, ui: Pick<UiPrimitive
           unknownGroups.map((group) => h('div', { key: group.label, style: { marginBottom: 8 } },
             h('div', { className: 'dbt-detail-title' }, group.label),
             h('ul', { className: 'dbt-plain-list' }, (group.items as readonly UnknownGroupItem[]).map((item, idx: number) => h('li', { key: idx },
-              `${item.item}：${item.reason}${item.needed ? ` · ${t('needed')}：${item.needed}` : ''}`,
+              `${item.item}${isEn ? ': ' : '：'}${item.reason}${item.needed ? ` · ${t('needed')}${isEn ? ': ' : '：'}${item.needed}` : ''}`,
             ))),
           )),
         ) : null,
@@ -240,12 +236,19 @@ export function createCustomizationStudio(React: ReactLike, ui: Pick<UiPrimitive
         ) : null,
       ) : null,
 
-      h('details', { className: 'dbt-subdetails dbt-lineage-card' },
+      h('details', { className: 'dbt-subdetails dbt-lineage-card', 'data-testid': 'lineage-raw-paths' },
         h('summary', null,
-          h('span', null, t('lineageFolderPath')),
+          h('span', null, t('lineageRawPathsSummary')),
           h('span', { className: 'dbt-tv-meta', style: { marginLeft: 'auto' } }, `${t('readAt')} ${formatDateTime(data?.generatedAt)}`),
         ),
         h('p', { className: 'dbt-detail-note dbt-tabular', style: { marginTop: 8, overflowWrap: 'anywhere' } }, data?.dataDir ?? '—'),
+        h('ul', { className: 'dbt-plain-list dbt-lineage-raw-list' }, [
+          ...(grouped.tables as readonly LineageItem[]).map((item) => item.file),
+          ...(grouped.docs as readonly LineageItem[]).map((item) => item.file),
+          ...(rules ? [rules.file] : []),
+          ...(grouped.snapshots as readonly LineageItem[]).map((item) => item.file),
+          ...(grouped.skipped as readonly LineageItem[]).map((item) => item.file),
+        ].map((file, idx) => h('li', { key: `${file}-${idx}`, className: 'dbt-lineage-file' }, file))),
       ),
     )
   }

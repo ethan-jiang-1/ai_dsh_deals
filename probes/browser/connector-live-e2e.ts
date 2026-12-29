@@ -247,8 +247,8 @@ async function main() {
       throw new Error(`remote doc 32 KiB truncation failed: ${JSON.stringify(apiAudit)}`)
     }
 
-    // 2. Open full-width Config Hub via bottom-left dock -> Tab 4 IT Console
-    await activeBrowser.evaluate(`document.querySelector('[data-testid="deals-ledger-dock"] .dbt-ledger-dock-trigger')?.click()`)
+    // 2. Open full-width Config Hub via left-sidebar 管家设置 / Butler Settings -> Tab 3 Advanced IT Console
+    await activeBrowser.evaluate(`document.querySelector('button[aria-label="管家设置"], button[aria-label="Butler Settings"]')?.click()`)
     await waitUntil(() => activeBrowser.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="deals-config-hub"]'))`), 'deals-config-hub')
     await activeBrowser.evaluate(`document.querySelector('[data-testid="config-hub-tab-advanced"]')?.click()`)
     await waitUntil(() => activeBrowser.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="bay-perspective-it"]'))`), 'bay-perspective-it')
@@ -280,7 +280,7 @@ async function main() {
           const txt = await activeBrowser.evaluate<string>('document.body?.innerText ?? ""').catch(() => '')
           return (txt.includes('在谈待拍板') || txt.includes('Negotiating') || txt.includes('已排期应收') || txt.includes('Scheduled to collect')) ? true : null
         }, 'reloaded page hydrated', 25000)
-        await activeBrowser.evaluate(`document.querySelector('[data-testid="deals-ledger-dock"] .dbt-ledger-dock-trigger')?.click()`)
+        await activeBrowser.evaluate(`document.querySelector('button[aria-label="管家设置"], button[aria-label="Butler Settings"]')?.click()`)
         await waitUntil(() => activeBrowser.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="deals-config-hub"]'))`), 'deals-config-hub after reload')
         await activeBrowser.evaluate(`document.querySelector('[data-testid="config-hub-tab-advanced"]')?.click()`)
         await waitUntil(() => activeBrowser.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="bay-perspective-it"]'))`), 'bay-perspective-it after reload')

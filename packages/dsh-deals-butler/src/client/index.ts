@@ -265,6 +265,9 @@ window.__ModuleLoader__.load({
     const { SmartRouterModal, HomeActivityBar, HomeQuickAskBar, MatterReverseBadges } = fusion
     const ConnectorIntakeView = createConnectorIntakeView(React, ui, connectorStore)
     const ConfigBayView = createConfigBayView(React, ui, connectorStore)
+    const NS = 'dealsButler'
+    const PANEL_ID = 'deals'
+    const SNAPSHOT_URL = '/deals-butler/snapshot'
     const ConfigHubView = createConfigHubView(React, ui, {
       fusionStore,
       connectorStore,
@@ -272,11 +275,9 @@ window.__ModuleLoader__.load({
       ConfigBayView,
       LineageCardView,
       RulesStudioView,
+      snapshotUrl: SNAPSHOT_URL,
     })
 
-    const NS = 'dealsButler'
-    const PANEL_ID = 'deals'
-    const SNAPSHOT_URL = '/deals-butler/snapshot'
     const cockpitDock = createCockpitDock(React, ui, fusionStore, {
       QuoteSandboxPanel,
       DealCanvasPanel,
@@ -1095,7 +1096,7 @@ window.__ModuleLoader__.load({
       readonly dealsSessions?: readonly HomeSession[]
       readonly archivedIds?: readonly string[]
       readonly onOpenSession?: (sessionId: string) => void
-      readonly onOpenConfigHub?: (tab: 'sources' | 'lineage' | 'rules' | 'advanced', archetypeId?: string) => void
+      readonly onOpenConfigHub?: (tab: 'sources' | 'lineage' | 'rules' | 'advanced', archetypeId?: string, originLabel?: string) => void
     }) {
       const fusionState = fusion.useFusionState()
       const [drawer, setDrawer] = useState<HomeDrawerState | null>(null)
@@ -1228,9 +1229,9 @@ window.__ModuleLoader__.load({
         setDrawer({ type: 'evidence', docked: true, ...value })
       }
 
-      const handleOpenStudio = (archetypeId?: string) => {
+      const handleOpenStudio = (archetypeId?: string, originLabel?: string) => {
         if (fusionState.shellMode === 'standalone' && typeof onOpenConfigHub === 'function') {
-          onOpenConfigHub('rules', archetypeId)
+          onOpenConfigHub('rules', archetypeId, originLabel)
           return
         }
         setStudioInitialTab('rules')
@@ -1731,7 +1732,8 @@ window.__ModuleLoader__.load({
           dealsSessions,
           archivedIds,
           onOpenSession: handleOpenSession,
-          onOpenConfigHub: (tab: 'sources' | 'lineage' | 'rules' | 'advanced', archetypeId?: string) => connectorStore.openConfigHub(tab, undefined, archetypeId),
+          onOpenConfigHub: (tab: 'sources' | 'lineage' | 'rules' | 'advanced', archetypeId?: string, originLabel?: string) =>
+            connectorStore.openConfigHub(tab, undefined, archetypeId, originLabel ? { originLabel } : undefined),
           t,
         })
       }
@@ -1914,7 +1916,6 @@ window.__ModuleLoader__.load({
         fusion.registerSessionRowLeading(ctx, NS)
         fusion.registerSessionRowTrailing(ctx, NS)
         fusion.registerSessionRowHover(ctx, NS)
-        cockpitDock.registerFooterLedgerDock(ctx, NS)
         ctx.effect?.(() => cockpitDock.registerDynamicPermissionLock(ctx, NS), 'deals-butler: standalone permission lock')
         ctx.effect?.(() => cockpitDock.registerDynamicSessionDeskView(ctx, NS, t), 'deals-butler: standalone session desk view')
         ctx.effect?.(() => cockpitDock.registerDynamicConfigHubPanel(ctx, NS, t), 'deals-butler: standalone config hub panel')
@@ -1922,7 +1923,7 @@ window.__ModuleLoader__.load({
         cockpitDock.registerHeroFrame(ctx)
         cockpitDock.registerComposerControls(ctx, NS)
         cockpitDock.registerCompanionTabs(ctx, NS, t)
-        cockpitDock.registerSettingsSection(ctx, NS, t)
+        ctx.effect?.(() => cockpitDock.registerSettingsSection(ctx, NS, t), 'deals-butler: shared settings section')
         cockpitDock.registerOptionalServices(ctx, t)
         registerDealsActionCard(ctx, NS, React, ui)
         const useOverlayFusion = createStoreHook(React, fusionStore)

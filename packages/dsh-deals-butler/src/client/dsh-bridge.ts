@@ -211,25 +211,20 @@ export function formatRemoteCommandError(err: unknown): string {
   return errorMessageOf(err)
 }
 
-/**
- * Dynamic standalone-only registration guard. Ensures brand overrides, hero
- * marks, guide replacements, document title/favicon, permission lock, decision
- * desk, and config hub mount ONLY when `shellMode === 'standalone'` and clean
- * up completely in `shared` mode or on plugin dispose.
- */
-export function createStandaloneSlotController(
+function createShellModeSlotController(
   store: StandaloneShellStoreLike,
+  shouldMount: (shellMode: string | undefined) => boolean,
   registerFn: () => (() => void) | void,
 ): () => void {
   let activeDispose: (() => void) | null = null
   let mounted = true
   const sync = () => {
     if (!mounted) return
-    const isStandalone = store.getSnapshot().shellMode === 'standalone'
-    if (isStandalone && activeDispose === null) {
+    const active = shouldMount(store.getSnapshot().shellMode)
+    if (active && activeDispose === null) {
       const disposed = registerFn()
       activeDispose = typeof disposed === 'function' ? disposed : () => {}
-    } else if (!isStandalone && activeDispose !== null) {
+    } else if (!active && activeDispose !== null) {
       const d = activeDispose
       activeDispose = null
       d()
@@ -246,6 +241,31 @@ export function createStandaloneSlotController(
       d()
     }
   }
+}
+
+/**
+ * Dynamic standalone-only registration guard. Ensures brand overrides, hero
+ * marks, guide replacements, document title/favicon, permission lock, decision
+ * desk, and config hub mount ONLY when `shellMode === 'standalone'` and clean
+ * up completely in `shared` mode or on plugin dispose.
+ */
+export function createStandaloneSlotController(
+  store: StandaloneShellStoreLike,
+  registerFn: () => (() => void) | void,
+): () => void {
+  return createShellModeSlotController(store, (mode) => mode === 'standalone', registerFn)
+}
+
+/**
+ * Symmetric shared-only registration guard. Mounts strictly when
+ * `shellMode !== 'standalone'` and disposes immediately when entering
+ * standalone mode (e.g. keeping `settings.section` summary only in shared DSH).
+ */
+export function createSharedOnlySlotController(
+  store: StandaloneShellStoreLike,
+  registerFn: () => (() => void) | void,
+): () => void {
+  return createShellModeSlotController(store, (mode) => mode !== 'standalone', registerFn)
 }
 
 function readStorage(key: string): string | null {

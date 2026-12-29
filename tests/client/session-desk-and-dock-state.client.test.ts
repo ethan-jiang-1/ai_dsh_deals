@@ -814,7 +814,7 @@ test('BUG-443 (Round 2 P1-1): Hero Overdue card emits exact composite key matchi
   assert.doesNotMatch(openedHtml, /HT-2026-041 · 2026-12-10/, 'must NOT misopen the 2026-12-10 installment')
 })
 
-test('BUG-456 (Round 2 P1-2): Hero cards, composer + menu, and slash triggers emit zero CJK/fullwidth chars in EN mode', async () => {
+test('BUG-456 (Round 2 P1-2): Hero cards and V10 commandUi + menu commands emit zero CJK/fullwidth chars in EN mode', async () => {
   const snap = makeMultiInstallmentSnapshot()
 
   // 1. All 3 buildHeroDecisionCards prompts in EN mode
@@ -827,9 +827,9 @@ test('BUG-456 (Round 2 P1-2): Hero cards, composer + menu, and slash triggers em
   const overdueCard = enCards.find((c) => c.kind === 'collection')!
   assert.match(overdueCard.prompt, /¥20k/, 'EN Hero Overdue prompt must format outstandingLabel in EN locale')
 
-  // 2. Composer `+` menu (`cmd-weekly` and `@anchor`) in EN mode
+  // 2. V10 native + menu commandUi contributions (`deals-weekly`, `deals-sandbox`, `deals-anchor`, `deals-sources`) in EN mode
   const drafts: string[] = []
-  const registeredSlots: Array<{ opts: any; comp: any }> = []
+  const contributions: Array<{ name: string; label?: () => string; description?: () => string; ui: { kind: string; run?: (s: { sessionId?: string }) => void } }> = []
   const triggerSources: any[] = []
   const ui = createUiPrimitives(hookReact)
   const store = createSessionFusionStore()
@@ -843,6 +843,12 @@ test('BUG-456 (Round 2 P1-2): Hero cards, composer + menu, and slash triggers em
               byId: { s1: { projectionValues: { agentPreset: 'deals' } } },
             }),
           },
+          scope: () => ({ __sid: 's1' }),
+        }
+      }
+      if (key === 'conversation') {
+        return {
+          input: { for: () => ({ setDraft: (text: string) => drafts.push(text) }) },
         }
       }
       if (key === 'sidebarRight') {
@@ -862,13 +868,20 @@ test('BUG-456 (Round 2 P1-2): Hero cards, composer + menu, and slash triggers em
           },
         })
       }
+      if (names.includes('commandUi')) {
+        cb({
+          effect: (fn: any) => fn(),
+          commandUi: {
+            decorate: () => () => {},
+            register: (c: any) => { contributions.push(c); return () => {} },
+            dismiss() {},
+          },
+        })
+      }
     },
     slots: {
       inject: (_name: string, fn: any) => fn(),
-      register: (opts: any, comp: any) => {
-        registeredSlots.push({ opts, comp })
-        return () => {}
-      },
+      register: () => () => {},
     },
     effect: (fn: any) => fn(),
     layout: { selectPanel() {} },
@@ -884,47 +897,19 @@ test('BUG-456 (Round 2 P1-2): Hero cards, composer + menu, and slash triggers em
   dock.registerComposerControls(ctx, 'deals')
   dock.registerOptionalServices(ctx, tEn)
 
-  const quickMenuReg = registeredSlots.find((r) => r.opts.id === 'deals-quick-menu')
-  assert.ok(quickMenuReg, 'deals-quick-menu must be registered')
-  const menuView = mount(quickMenuReg.comp, {
-    sessionId: 's1',
-    t: tEn,
-    input: { draft: '' },
-    inputActions: { setDraft: (text: string) => drafts.push(text) },
-    useSessions: (sel: any) => sel({ byId: { s1: { projectionValues: { agentPreset: 'deals' } } } }),
-  })
-  const triggerBtn = find(menuView.element, (n) => n.props?.['data-testid'] === 'deals-input-plus-btn')
-  assert.ok(triggerBtn)
-  menuView.act(() => triggerBtn.props.onClick())
-  const menuItems = findAll(menuView.element, (n) => n.type === 'button' && n.props?.role === 'menuitem')
-  const weeklyItem = menuItems.find((b) => String(b.key) === 'cmd-weekly')
-  const anchorItem = menuItems.find((b) => String(b.key).startsWith('anc-'))
-  assert.ok(weeklyItem, 'cmd-weekly menu item must exist')
-  assert.ok(anchorItem, 'anchor menu item must exist')
-
-  menuView.act(() => weeklyItem.props.onClick())
+  assert.equal(triggerSources.some((s) => s.trigger === '/'), false, 'V10 drops duplicate / inputTrigger')
+  assert.ok(triggerSources.some((s) => s.trigger === '@'), 'V10 keeps @ anchor trigger')
+  assert.deepEqual(contributions.map((c) => c.name).sort(), ['deals-anchor', 'deals-sandbox', 'deals-sources', 'deals-weekly'])
+  for (const c of contributions) {
+    assert.doesNotMatch(c.label?.() ?? '', CJK_OR_FULLWIDTH_RE, `EN command ${c.name} label leaked CJK`)
+    assert.doesNotMatch(c.description?.() ?? '', CJK_OR_FULLWIDTH_RE, `EN command ${c.name} desc leaked CJK`)
+  }
+  const weeklyCmd = contributions.find((c) => c.name === 'deals-weekly')!
+  weeklyCmd.ui.run?.({ sessionId: 's1' })
   assert.equal(drafts.length, 1)
-  assert.doesNotMatch(drafts[0], CJK_OR_FULLWIDTH_RE, `EN + menu cmd-weekly leaked CJK/fullwidth: ${drafts[0]}`)
+  assert.doesNotMatch(drafts[0], CJK_OR_FULLWIDTH_RE, `EN deals-weekly leaked CJK/fullwidth: ${drafts[0]}`)
 
-  menuView.act(() => triggerBtn.props.onClick())
-  const menuItems2 = findAll(menuView.element, (n) => n.type === 'button' && n.props?.role === 'menuitem')
-  const anchorItem2 = menuItems2.find((b) => String(b.key).startsWith('anc-'))
-  assert.ok(anchorItem2)
-  menuView.act(() => anchorItem2.props.onClick())
-  assert.equal(drafts.length, 2)
-  assert.doesNotMatch(drafts[1], CJK_OR_FULLWIDTH_RE, `EN + menu @anchor leaked CJK/fullwidth: ${drafts[1]}`)
-
-  // 3. Slash trigger source `/weekly` and `/quote` in EN mode
-  const slashSrc = triggerSources.find((s) => s.trigger === '/')
-  assert.ok(slashSrc, 'slash trigger source must be registered')
-  const weeklyPick = slashSrc.onPick({ candidate: { value: 'weekly' } })
-  const quotePick = slashSrc.onPick({ candidate: { value: 'quote' } })
-  assert.ok(weeklyPick?.text)
-  assert.ok(quotePick?.text)
-  assert.doesNotMatch(weeklyPick.text, CJK_OR_FULLWIDTH_RE, `EN slash /weekly leaked CJK/fullwidth: ${weeklyPick.text}`)
-  assert.doesNotMatch(quotePick.text, CJK_OR_FULLWIDTH_RE, `EN slash /quote leaked CJK/fullwidth: ${quotePick.text}`)
-
-  // Complementary ZH check for slash triggers & Hero card
+  // Complementary ZH check for Hero card
   const zhCards = buildHeroDecisionCards(snap, {}, tZh)
   assert.match(zhCards.find((c) => c.kind === 'collection')!.prompt, /逾期回款/)
   assert.match(zhCards.find((c) => c.kind === 'quote')!.prompt, /真实毛利/)

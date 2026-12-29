@@ -586,15 +586,17 @@ async function main() {
     if (frontDeskCheck.overflow1440) throw new Error('前台首屏 1440px 出现横向溢出')
 
     const openedDock = await evaluate<boolean>(`(() => {
-      const btn = document.querySelector('[data-testid="deals-ledger-dock"] button');
+      const btn = document.querySelector('button[aria-label="管家设置"], button[aria-label="Butler Settings"]');
       if (!btn) return false;
       btn.click();
       return true;
     })()`)
-    if (!openedDock) throw new Error('没有找到左下角规程工作室入口')
+    if (!openedDock) throw new Error('没有找到左侧栏「管家设置」入口')
     await waitForDom(evaluate, `Boolean(document.querySelector('[data-testid="studio-mode-topbar"]'))`, { timeoutMs: 4500, intervalMs: 100, label: 'studio-mode-topbar' })
     const studioEntered = await evaluate<boolean>(`Boolean(document.querySelector('[data-testid="deals-config-hub"]') && document.querySelector('[data-testid="studio-mode-topbar"]'))`)
     if (!studioEntered) throw new Error('进入后台工作室后未显示隔离深色顶栏')
+    const directReturnBtn = await evaluate<boolean>(`Boolean(document.querySelector('[data-testid="config-hub-return-btn"]'))`)
+    if (directReturnBtn) throw new Error('左栏直达管家设置不应显示常驻返回按钮')
 
     await evaluate(`document.querySelector('[data-testid="config-hub-tab-rules"]')?.click()`)
     await waitForDom(evaluate, `Boolean(document.querySelector('[data-testid="archetype-hub-view"]'))`, { timeoutMs: 4500, intervalMs: 100, label: 'archetype-hub-view' })
@@ -677,9 +679,9 @@ async function main() {
       return jb?.quoteSummary?.floorMarginBps ?? null;
     })()`)
     if (livePropagated !== 1500) throw new Error(`01-fixed-delivery 保存未实时同步到 L0 dealBoard OPP-1101（期望 1500，实际 ${livePropagated}）`)
-    // Also verify the live UI refreshed via fusionStore.forceRefresh (return via single-anchor left sidebar)
+    // Also verify the live UI refreshed via fusionStore.forceRefresh (return via left-sidebar 眼前生意 / Deals)
     await evaluate(`(() => {
-      const btn = document.querySelector('[data-testid="config-hub-return-btn"]')
+      const btn = document.querySelector('button[aria-label="眼前生意"], button[aria-label="Deals"]')
         ?? [...document.querySelectorAll('button, [role="button"]')].find((b) => /^(眼前生意|Deals)$/.test((b.textContent || '').trim()));
       btn?.click();
     })()`)
@@ -706,8 +708,8 @@ async function main() {
     })()`)
     if (!closedDeal2) throw new Error('OPP-1101 复核后缺少 v8-deal-drawer-close 按钮')
     await waitForDom(evaluate, `!document.querySelector('[data-testid="v8-deal-drawer"]')`, { timeoutMs: 3000, intervalMs: 50, label: 'deal drawer closed 2' })
-    // Re-enter Studio and reset 01-fixed-delivery back to factory default cleanly
-    await evaluate(`document.querySelector('[data-testid="deals-ledger-dock"] button')?.click()`)
+    // Re-enter Studio via left-sidebar 管家设置 / Butler Settings and reset 01-fixed-delivery back to factory default cleanly
+    await evaluate(`document.querySelector('button[aria-label="管家设置"], button[aria-label="Butler Settings"]')?.click()`)
     await waitForDom(evaluate, `Boolean(document.querySelector('[data-testid="config-hub-tab-rules"]'))`, { timeoutMs: 4500, intervalMs: 100, label: 'config-hub-tab-rules' })
     await evaluate(`document.querySelector('[data-testid="config-hub-tab-rules"]')?.click()`)
     await waitForDom(evaluate, `Boolean(document.querySelector('[data-testid="archetype-card-fixed-delivery"]'))`, { timeoutMs: 4500, intervalMs: 100, label: 'fixed-delivery card' })
@@ -723,9 +725,9 @@ async function main() {
     if (studioOverflow) throw new Error('后台工作室 1440px 出现横向溢出')
     await screenshot('04-backstage-studio.png')
 
-    // Exit Studio cleanly back to Front-Desk via single-anchor left sidebar
+    // Exit Studio cleanly back to Front-Desk via left-sidebar 眼前生意 / Deals
     await evaluate(`(() => {
-      const btn = document.querySelector('[data-testid="config-hub-return-btn"]')
+      const btn = document.querySelector('button[aria-label="眼前生意"], button[aria-label="Deals"]')
         ?? [...document.querySelectorAll('button, [role="button"]')].find((b) => /^(眼前生意|Deals)$/.test((b.textContent || '').trim()));
       btn?.click();
     })()`)

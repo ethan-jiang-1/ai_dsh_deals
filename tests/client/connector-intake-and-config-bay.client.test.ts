@@ -7,7 +7,25 @@ import vm from 'node:vm'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createRequire } from 'node:module'
 import { buildHomeSnapshot } from '../../packages/dsh-deals-butler/src/engine/home.ts'
+import { friendlyFileTitle } from '../../packages/dsh-deals-butler/src/client/helpers.ts'
+import { collectSnapshotSources } from '../../packages/dsh-deals-butler/src/client/snapshot-summary.ts'
 import { en, zh } from '../../packages/dsh-deals-butler/src/client/locales.ts'
+
+function stripCollapsedRawPathsBody(html: string): string {
+  return html.replace(
+    /(<details[^>]*data-testid="lineage-raw-paths"[^>]*>[\s\S]*?<\/summary>)[\s\S]*?(<\/details>)/g,
+    '$1$2',
+  )
+}
+
+function maskFixtureDocTitles(text: string, snapshot: Parameters<typeof collectSnapshotSources>[0]): string {
+  let out = text
+  for (const doc of collectSnapshotSources(snapshot).docs) {
+    const title = friendlyFileTitle(doc.file, doc.kind, true)
+    if (title) out = out.replaceAll(title, '')
+  }
+  return out
+}
 
 const require = createRequire(import.meta.url)
 const React = require('react')
@@ -103,7 +121,7 @@ function assertNoBannedJargon(text: string, label: string, banned: readonly stri
   }
 }
 
-test('Issue 02 Layer A: plugin exposes connectorStore, connectorApi, 31 slots, and strictly isolates shared profiles', () => {
+test('Issue 02 Layer A: plugin exposes connectorStore, connectorApi, 27 shared static slots, and strictly isolates shared profiles', () => {
   const env = loadClientPlugin()
   assert.ok(env.plugin.connectorStore, 'plugin must expose connectorStore')
   assert.ok(env.plugin.connectorApi, 'plugin must expose connectorApi')
@@ -113,14 +131,14 @@ test('Issue 02 Layer A: plugin exposes connectorStore, connectorApi, 31 slots, a
     assert.ok(banned.includes(term), `missing banned term ${term}`)
   }
 
-  // Never add a primary left-sidebar nav item for connectors
+  // Shared mode keeps only 1 left-sidebar primary nav item (管家设置 mounts dynamically only in standalone)
   const panellistItems = env.activeRegs().filter((r) => r.opts.name === 'sidebar.panellist')
-  assert.equal(panellistItems.length, 1, 'must NOT add any new left-sidebar primary nav item')
+  assert.equal(panellistItems.length, 1, 'shared mode must keep only deals panellist item')
   assert.equal(panellistItems[0].opts.id, 'deals')
 
-  // Single root shell.overlay slot registered (29 static shared-safe slots; brand/guide/permission/desk/hub mount dynamically in standalone)
+  // Single root shell.overlay slot registered (27 static shared-safe slots)
   assert.equal(env.activeRegs().filter((r) => r.opts.name === 'shell.overlay' && r.opts.id === 'deals-connector-overlay').length, 1)
-  assert.equal(env.activeRegs().length, 29)
+  assert.equal(env.activeRegs().length, 27)
 
   // Shared mode: overlay stays null and Seam #1/#2 extensions remain empty
   env.plugin.fusionStore.setSnapshotData({ ...STANDALONE_SNAPSHOT, shellMode: 'shared' })
@@ -138,12 +156,7 @@ test('Issue 02 Layer A: Layer 1 seams and Layer 2 common intake pass 21-term zer
   env.plugin.connectorStore.seedDemoConnectedState()
   const banned = env.plugin.connectorApi.BOSS_BANNED_JARGON
 
-  // Layer 1: Footer dock (Seam #1) & Hero inline prompt (Seam #2)
-  const footerReg = env.activeRegs().find((r) => r.opts.name === 'sidebar.footer.action' && r.opts.id === 'deals-ledger-dock')!
-  const footerHtml = renderToStaticMarkup(React.createElement(footerReg.comp, { wide: true, t: env.t }))
-  assertNoBannedJargon(stripTags(footerHtml), 'Layer 1 footer dock', banned)
-  assert.match(footerHtml, /已连/)
-
+  // Layer 1: Hero inline prompt (Seam #2) & standalone panellist trailing dot
   const dockReg = env.activeRegs().find((r) => r.opts.name === 'conversation.input.dock' && r.opts.id === 'deals-intent-dock')!
   const heroHtml = renderToStaticMarkup(React.createElement(dockReg.comp, {
     sessionId: 's-blank',
@@ -155,12 +168,13 @@ test('Issue 02 Layer A: Layer 1 seams and Layer 2 common intake pass 21-term zer
   assertNoBannedJargon(stripTags(heroHtml), 'Layer 1 hero dock', banned)
   assert.match(heroHtml, /万元/)
 
-  // Layer 2: Common Intake 3x2 grid inside full-width deals-config-hub (5 Chinese office apps + 6th bridge, NO Notion/Linear)
+  // Layer 2: Common Intake 3x2 grid + collapsed-path LineageCardView inside full-width deals-config-hub
   env.plugin.connectorStore.openCommonIntake()
   const hubReg = env.activeRegs().find((r) => r.opts.name === 'main' && r.opts.key === 'deals-config-hub')!
   assert.ok(hubReg, 'standalone mode must register full-width deals-config-hub main panel')
   const layer2Html = renderToStaticMarkup(React.createElement(hubReg.comp, { t: env.t }))
-  assertNoBannedJargon(stripTags(layer2Html), 'Layer 2 common intake', banned)
+  const layer2WithoutRaw = stripCollapsedRawPathsBody(layer2Html)
+  assertNoBannedJargon(stripTags(layer2WithoutRaw), 'Layer 2 common intake', banned)
   for (const app of ['腾讯文档', '企业微信', '飞书', '钉钉', '腾讯会议']) {
     assert.ok(layer2Html.includes(app), `Layer 2 must include ${app}`)
   }
@@ -169,13 +183,14 @@ test('Issue 02 Layer A: Layer 1 seams and Layer 2 common intake pass 21-term zer
   assert.match(layer2Html, /查看接入向导/)
   assert.match(layer2Html, /高级配置舱/)
 
-  // English mode Layer 2 has zero CJK UI chrome leaks (aside from literal filenames)
+  // English mode Layer 2 has zero CJK UI chrome leaks (aside from user-authored doc titles & collapsed raw paths)
   const enEnv = loadClientPlugin({ lang: 'en' })
   enEnv.plugin.fusionStore.setSnapshotData(STANDALONE_SNAPSHOT)
   enEnv.plugin.connectorStore.seedDemoConnectedState()
   enEnv.plugin.connectorStore.openCommonIntake()
   const enHubReg = enEnv.activeRegs().find((r) => r.opts.name === 'main' && r.opts.key === 'deals-config-hub')!
-  const enL2Text = stripTags(renderToStaticMarkup(React.createElement(enHubReg.comp, { t: enEnv.t })))
+  const enL2Html = stripCollapsedRawPathsBody(renderToStaticMarkup(React.createElement(enHubReg.comp, { t: enEnv.t })))
+  const enL2Text = maskFixtureDocTitles(stripTags(enL2Html), STANDALONE_SNAPSHOT)
   assert.equal(/[\u4e00-\u9fff]/.test(enL2Text.replace(/生意管家/g, '')), false, `EN Layer 2 leaked CJK: ${enL2Text.slice(0, 300)}`)
 })
 
@@ -216,7 +231,7 @@ test('Issue 02 Layer A: Layer 3 AI Concierge secret block, proposal dry-run + un
   cs.openConfigBay('ai')
   const hubReg = env.activeRegs().find((r) => r.opts.name === 'main' && r.opts.key === 'deals-config-hub')!
   const aiHtml = renderToStaticMarkup(React.createElement(hubReg.comp, { t: env.t }))
-  assert.match(aiHtml, /data-testid="config-hub-return-btn"/)
+  assert.doesNotMatch(aiHtml, /data-testid="config-hub-return-btn"/, 'direct left-nav visit to Hub has no modal return button')
   assert.match(aiHtml, /配置向导预览（演示样例）/)
   assert.match(aiHtml, /本地静态预览/)
 

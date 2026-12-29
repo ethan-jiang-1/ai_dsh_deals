@@ -199,15 +199,14 @@ test('QuoteSandboxPanel warranty quick-chips use realistic values [1, 2, 3, 5] w
   assert.equal(html.includes('>5</button>'), true, 'warranty quick-chip must include 5')
 })
 
-test('Layer 1 dock strings avoid L0/L1/BOSS_BANNED_JARGON and EN/ZH locale keys stay 100% identical with no Chinese leakage in EN', () => {
+test('V10 hub & command strings avoid L0/L1/BOSS_BANNED_JARGON and EN/ZH locale keys stay 100% identical with no Chinese leakage in EN', () => {
   assert.deepEqual(Object.keys(flatEn).sort(), Object.keys(flatZh).sort())
   const env = loadClientPlugin()
   const store = env.plugin.fusionStore
   store.setSnapshotData(SAMPLE_SNAPSHOT)
-  const dockReg = env.activeRegs().find((r) => r.opts.name === 'sidebar.footer.action' && r.opts.id === 'deals-ledger-dock')!
-  const dockTextZh = render(React.createElement(dockReg.comp, { wide: true, t: tZh }))
-  assert.doesNotMatch(dockTextZh, /\bL0\b|\bL1\b/)
-  for (const k of ['dockCovTables', 'dockCovL1', 'dockPopoverTitle', 'dockTablesUnit', 'dockDocsUnit', 'companionToggleLabel', 'menuOpenAria']) {
+  const trailingReg = env.activeRegs().find((r) => r.opts.name === 'sidebar.panellist.trailing' && r.opts.id === 'deals-config-hub')!
+  assert.ok(trailingReg, 'V10 panellist trailing slot must register in standalone mode')
+  for (const k of ['hubNavTitle', 'hubTabSources', 'hubTabRules', 'hubTabAdvanced', 'cmdWeeklyLabel', 'cmdSandboxLabel', 'cmdAnchorLabel', 'dockCovTables', 'dockCovL1', 'dockPopoverTitle', 'dockTablesUnit', 'dockDocsUnit', 'companionToggleLabel', 'menuOpenAria']) {
     assert.doesNotMatch(tZh(k), /\bL0\b|\bL1\b/, `ZH key ${k} must not leak L0/L1`)
     assert.doesNotMatch(tEn(k), /\bL0\b|\bL1\b/, `EN key ${k} must not leak L0/L1`)
     for (const term of BOSS_BANNED_JARGON) {

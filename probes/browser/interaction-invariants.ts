@@ -371,40 +371,39 @@ async function runStandaloneMatrix(runBase: string, templateProfile: ReusablePro
     await session.navigate(session.url)
     await waitForMainDealsLoaded(session)
 
-    // Verify sidebar.panellist button has non-empty SVG icon.
+    // Verify both V10 sidebar.panellist buttons render non-empty SVG icons.
     const navIconRes = await session.evaluate<SvgIconSample[]>(`(() => {
-      const btn = [...document.querySelectorAll('button')].find((b) => {
-        const label = (b.getAttribute('aria-label') || '') + (b.textContent || '');
-        return label.includes('眼前生意') || label.includes('Deals');
-      });
-      if (!btn) return [{ label: 'sidebar.panellist', width: 0, height: 0, primitiveCount: 0 }];
-      const svg = btn.querySelector('svg');
-      if (!svg) return [{ label: 'sidebar.panellist', width: 0, height: 0, primitiveCount: 0 }];
-      const r = svg.getBoundingClientRect();
-      return [{ label: 'sidebar.panellist', width: r.width, height: r.height, primitiveCount: svg.querySelectorAll('path,rect,circle,line,polyline,polygon,ellipse,use').length }];
+      const checkBtn = (label, sel) => {
+        const btn = document.querySelector(sel);
+        if (!btn) return { label, width: 0, height: 0, primitiveCount: 0 };
+        const svg = btn.querySelector('svg');
+        if (!svg) return { label, width: 0, height: 0, primitiveCount: 0 };
+        const r = svg.getBoundingClientRect();
+        return { label, width: r.width, height: r.height, primitiveCount: svg.querySelectorAll('path,rect,circle,line,polyline,polygon,ellipse,use').length };
+      };
+      return [
+        checkBtn('sidebar.panellist:deals', 'button[aria-label="眼前生意"], button[aria-label="Deals"]'),
+        checkBtn('sidebar.panellist:deals-config-hub', 'button[aria-label="管家设置"], button[aria-label="Butler Settings"]'),
+      ];
     })()`)
     const navIconCheck = evaluateEmptySvgOracle(navIconRes)
     if (!navIconCheck.ok) throw new Error(`[sidebar.panellist] ${navIconCheck.summary}`)
 
     // 1. Home @ 1346x779 (laptop viewport), 1440x900, 1024x700, 390x844 (light + true dark).
-    const gearStillExists = await session.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="deals-ledger-config-gear"]'))`)
-    if (gearStillExists) throw new Error('FIX-01: redundant deals-ledger-config-gear must be removed')
+    const retiredHomeChecks = await session.evaluate<{ gear: boolean; ledgerDock: boolean; roPerm: boolean }>(`({
+      gear: Boolean(document.querySelector('[data-testid="deals-ledger-config-gear"]')),
+      ledgerDock: Boolean(document.querySelector('[data-testid="deals-ledger-dock"]')),
+      roPerm: Boolean(document.querySelector('[data-testid="deals-readonly-permission-badge"]')),
+    })`)
+    if (retiredHomeChecks.gear || retiredHomeChecks.ledgerDock || retiredHomeChecks.roPerm) {
+      throw new Error(`V10 retired Home controls leaked: ${JSON.stringify(retiredHomeChecks)}`)
+    }
     await auditSurfaceInvariants(session, 'home@1346x779', {
-      keySelectors: ['[data-testid="v8-search-input"]', '.dbt-ledger-dock-trigger'],
+      keySelectors: ['[data-testid="v8-search-input"]', 'button[aria-label="管家设置"], button[aria-label="Butler Settings"]'],
       contrastSelectors: ['.dbt-v8-title', '.dbt-v8-w-label', '.dbt-v8-pill', '.dbt-v8-urgent-meta'],
       fullDomContrast: true,
       requireLightAndDark: true,
     })
-
-    // Verify quick-refresh transient .is-done state renders a real SVG checkmark (emptySvg === 0).
-    await session.realClick('[data-testid="deals-ledger-quick-refresh"]')
-    await waitFor(
-      async () => await session!.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="deals-ledger-quick-refresh"].is-done'))`),
-      { timeoutMs: 6000, intervalMs: 50, label: 'quick-refresh .is-done transient' },
-    )
-    const doneSvgs = await sampleEmptySvgs(session)
-    const doneSvgRes = evaluateEmptySvgOracle(doneSvgs)
-    if (!doneSvgRes.ok) throw new Error(`FIX-02(quick-refresh.is-done): ${doneSvgRes.summary}`)
 
     for (const vp of [
       { w: 1440, h: 900, mobile: false, keys: ['[data-testid="v8-search-input"]'], scroll: [] as readonly string[] },
@@ -446,17 +445,150 @@ async function runStandaloneMatrix(runBase: string, templateProfile: ReusablePro
       { timeoutMs: 4000, intervalMs: 100, label: 'drawer closed' },
     )
 
-    // 3. ConfigHub (4 tabs) @ 1346x779 light + true dark.
-    await session.realClick('.dbt-ledger-dock-trigger')
+    // 3. ConfigHub (V10: 3 tabs via left-sidebar 管家设置 / Butler Settings) @ 1346x779 light + true dark.
+    await session.realClick('button[aria-label="管家设置"], button[aria-label="Butler Settings"]')
     await session.waitForSelector('[data-testid="deals-config-hub"]', 8000)
-    for (const tabId of ['sources', 'lineage', 'rules', 'advanced'] as const) {
-      await session.realClick(`[data-testid="config-hub-tab-${tabId}"]`)
+    const directReturnBtn = await session.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="config-hub-return-btn"]'))`)
+    if (directReturnBtn) throw new Error('V10: direct left-nav entry to 管家设置 must not render config-hub-return-btn')
+    // Verify quick-refresh transient .is-done state inside ConfigHub header renders a real SVG checkmark (emptySvg === 0).
+    await session.realClick('[data-testid="deals-ledger-quick-refresh"]')
+    await waitFor(
+      async () => await session!.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="deals-ledger-quick-refresh"].is-done'))`),
+      { timeoutMs: 6000, intervalMs: 50, label: 'quick-refresh .is-done transient' },
+    )
+    const doneSvgs = await sampleEmptySvgs(session)
+    const doneSvgRes = evaluateEmptySvgOracle(doneSvgs)
+    if (!doneSvgRes.ok) throw new Error(`FIX-02(quick-refresh.is-done): ${doneSvgRes.summary}`)
+    interface HubGeometry {
+      readonly topbar: { readonly top: number; readonly bottom: number; readonly height: number }
+      readonly title: { readonly right: number; readonly top: number; readonly bottom: number }
+      readonly refresh: { readonly left: number; readonly top: number; readonly bottom: number; readonly height: number }
+      readonly tabs: { readonly top: number; readonly bottom: number; readonly height: number }
+      readonly body: { readonly top: number }
+      readonly scrollTop: number
+      readonly scrollHeight: number
+      readonly clientHeight: number
+      readonly bayHead: { readonly top: number; readonly bottom: number } | null
+      readonly bayPane: { readonly top: number } | null
+    }
+    const sampleHubGeometry = async (): Promise<HubGeometry> => session!.evaluate<HubGeometry>(`(() => {
+      const rect = (sel) => {
+        const el = document.querySelector(sel);
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height };
+      };
+      const root = document.querySelector('[data-testid="deals-config-hub"]');
+      const topbar = rect('[data-testid="studio-mode-topbar"]');
+      const title = rect('.dbt-hub-title');
+      const refresh = rect('[data-testid="deals-ledger-quick-refresh"]');
+      const tabs = rect('.dbt-hub-tabs');
+      const body = rect('.dbt-hub-body');
+      const bayHead = rect('.dbt-overlay-head');
+      const bayPane = rect('[data-testid="bay-ai-pane"], [data-testid="bay-it-pane"]');
+      if (!root || !topbar || !title || !refresh || !tabs || !body) {
+        throw new Error('ConfigHub geometry probe missing required element: ' + JSON.stringify({
+          root: Boolean(root), topbar: Boolean(topbar), title: Boolean(title),
+          refresh: Boolean(refresh), tabs: Boolean(tabs), body: Boolean(body),
+        }));
+      }
+      return {
+        topbar: { top: topbar.top, bottom: topbar.bottom, height: topbar.height },
+        title: { right: title.right, top: title.top, bottom: title.bottom },
+        refresh: { left: refresh.left, top: refresh.top, bottom: refresh.bottom, height: refresh.height },
+        tabs: { top: tabs.top, bottom: tabs.bottom, height: tabs.height },
+        body: { top: body.top },
+        scrollTop: root.scrollTop,
+        scrollHeight: root.scrollHeight,
+        clientHeight: root.clientHeight,
+        bayHead: bayHead ? { top: bayHead.top, bottom: bayHead.bottom } : null,
+        bayPane: bayPane ? { top: bayPane.top } : null,
+      };
+    })()`)
+    const hubFailures: string[] = []
+    let baseTabsTop: number | null = null
+    let baseBodyTop: number | null = null
+    for (const tabId of ['sources', 'rules', 'advanced'] as const) {
+      if (tabId === 'rules') {
+        const scrollCheck = await session.evaluate<{ readonly scrollHeight: number; readonly clientHeight: number; readonly scrollTop: number }>(`(() => {
+          const el = document.querySelector('[data-testid="deals-config-hub"]');
+          if (!el) throw new Error('ConfigHub root missing before scroll-reset check');
+          el.scrollTop = 240;
+          return { scrollHeight: el.scrollHeight, clientHeight: el.clientHeight, scrollTop: el.scrollTop };
+        })()`)
+        if (!(scrollCheck.scrollHeight > scrollCheck.clientHeight && scrollCheck.scrollTop > 0)) {
+          throw new Error(`ConfigHub(sources): expected vertical overflow for scroll-reset check, got ${JSON.stringify(scrollCheck)}`)
+        }
+        // Trigger the tab switch while scrolled down (the tab strip scrolls under the sticky topbar at scrollTop=240).
+        await session.evaluate<void>(`(() => {
+          const btn = document.querySelector('[data-testid="config-hub-tab-rules"]');
+          if (!btn) throw new Error('config-hub-tab-rules missing');
+          btn.click();
+        })()`)
+      } else {
+        await session.realClick(`[data-testid="config-hub-tab-${tabId}"]`)
+      }
       await waitForFrames(session.evaluate, 2)
+      const geom = await sampleHubGeometry()
+      if (tabId === 'sources') {
+        const refreshCenterY = geom.refresh.top + geom.refresh.height / 2
+        const topbarCenterY = geom.topbar.top + geom.topbar.height / 2
+        if (geom.refresh.left < geom.title.right) {
+          hubFailures.push(`topbar-wrap(sources): refresh.left=${geom.refresh.left.toFixed(1)} < title.right=${geom.title.right.toFixed(1)}`)
+        }
+        if (Math.abs(refreshCenterY - topbarCenterY) > 12) {
+          hubFailures.push(`topbar-valign(sources): |refreshCenterY=${refreshCenterY.toFixed(1)} - topbarCenterY=${topbarCenterY.toFixed(1)}| > 12`)
+        }
+        const tabGap = geom.tabs.top - geom.topbar.bottom
+        if (tabGap < 0 || tabGap > 36) {
+          hubFailures.push(`tabs-gap(sources): tabs.top - topbar.bottom = ${tabGap.toFixed(1)} (expected 0..36)`)
+        }
+        baseTabsTop = geom.tabs.top
+        baseBodyTop = geom.body.top
+      } else {
+        if (tabId === 'rules' && geom.scrollTop !== 0) {
+          hubFailures.push(`scroll-reset(rules): expected scrollTop=0 after switching from scrolled sources, got ${geom.scrollTop}`)
+        }
+        if (baseTabsTop !== null && Math.abs(geom.tabs.top - baseTabsTop) > 2) {
+          hubFailures.push(`tabs-y-jump(${tabId}): tabs.top=${geom.tabs.top.toFixed(1)} vs base=${baseTabsTop.toFixed(1)}`)
+        }
+        if (baseBodyTop !== null && Math.abs(geom.body.top - baseBodyTop) > 2) {
+          hubFailures.push(`body-y-jump(${tabId}): body.top=${geom.body.top.toFixed(1)} vs base=${baseBodyTop.toFixed(1)}`)
+        }
+      }
+      if (tabId === 'advanced') {
+        const checkBayGap = (label: string, g: HubGeometry) => {
+          if (!g.bayHead || !g.bayPane) {
+            hubFailures.push(`bay-missing(${label}): bayHead=${Boolean(g.bayHead)} bayPane=${Boolean(g.bayPane)}`)
+            return
+          }
+          const bayGap = g.bayPane.top - g.bayHead.bottom
+          if (bayGap > 32) {
+            hubFailures.push(`bay-void(${label}): bayPane.top - bayHead.bottom = ${bayGap.toFixed(1)} > 32`)
+          }
+        }
+        checkBayGap('advanced-ai', geom)
+        await session.realClick('[data-testid="bay-perspective-it"]')
+        await waitForFrames(session.evaluate, 2)
+        const itGeom = await sampleHubGeometry()
+        if (baseTabsTop !== null && Math.abs(itGeom.tabs.top - baseTabsTop) > 2) {
+          hubFailures.push(`tabs-y-jump(advanced-it): tabs.top=${itGeom.tabs.top.toFixed(1)} vs base=${baseTabsTop.toFixed(1)}`)
+        }
+        if (baseBodyTop !== null && Math.abs(itGeom.body.top - baseBodyTop) > 2) {
+          hubFailures.push(`body-y-jump(advanced-it): body.top=${itGeom.body.top.toFixed(1)} vs base=${baseBodyTop.toFixed(1)}`)
+        }
+        checkBayGap('advanced-it', itGeom)
+        await session.realClick('[data-testid="bay-perspective-ai"]')
+        await waitForFrames(session.evaluate, 2)
+      }
       await auditSurfaceInvariants(session, `config-hub-${tabId}@1346x779`, {
         keySelectors: [`[data-testid="config-hub-tab-${tabId}"]`],
         contrastSelectors: ['.dbt-hub-title', '.dbt-hub-tab'],
         requireLightAndDark: tabId === 'sources' || tabId === 'rules',
       })
+    }
+    if (hubFailures.length > 0) {
+      throw new Error(`ConfigHub Y-axis/topbar invariants failed: ${hubFailures.join('; ')}`)
     }
 
     // 4. Blank Hero (new session) — diff session IDs before vs after creation (no length-1 assumption).
@@ -465,7 +597,8 @@ async function runStandaloneMatrix(runBase: string, templateProfile: ReusablePro
       return await r.json();
     })()`)
     const beforeIds = new Set(beforeSessions.map((s) => s.id))
-    await session.realClick('button[aria-label="新建会话"], button[aria-label="New session"]')
+    // Use the guarded sidebar.session.action button (the brand logo button shares aria-label="新建会话" without the guard).
+    await session.realClick('[data-deals-new-session-guard="standalone"] button')
     await session.waitForSelector('[data-testid="deals-intent-launcher"], [data-testid="deals-composer-dock"]', scaledTimeout(20_000))
     await auditSurfaceInvariants(session, 'blank-hero@1346x779', {
       keySelectors: ['textarea, [contenteditable="true"]'],
@@ -473,20 +606,39 @@ async function runStandaloneMatrix(runBase: string, templateProfile: ReusablePro
       requireLightAndDark: true,
     })
 
-    // FIX-04: verify composer `+` menu popover is never crushed to a thin slit and stays in viewport (fail loud if trigger missing).
-    await session.waitForSelector('[data-testid="deals-input-plus-btn"]', 5000)
-    await session.realClick('[data-testid="deals-input-plus-btn"]')
-    await session.waitForSelector('[data-testid="deals-input-menu-popover"]', 5000)
-    await waitForFrames(session.evaluate, 2)
-    const popMetrics = await session.evaluate<{ readonly height: number; readonly scrollHeight: number; readonly top: number; readonly bottom: number; readonly vh: number }>(`(() => {
-      const el = document.querySelector('[data-testid="deals-input-menu-popover"]');
-      const r = el.getBoundingClientRect();
-      return { height: r.height, scrollHeight: el.scrollHeight, top: r.top, bottom: r.bottom, vh: window.innerHeight };
+    // V10: composer must omit dead read-only pill & duplicate Quick button, keep borderless companion button,
+    // and open DSH native `+` trigger menu cleanly inside viewport bounds.
+    const composerCheck = await session.evaluate<{
+      readonly hasRoPerm: boolean
+      readonly hasInputPlus: boolean
+      readonly companionBorderTransparent: boolean
+      readonly hasNativePlus: boolean
+    }>(`(() => {
+      const comp = document.querySelector('[data-testid="deals-companion-toggle-btn"]');
+      const bc = comp ? getComputedStyle(comp).borderTopColor : '';
+      const transparent = bc === 'transparent' || bc === 'rgba(0, 0, 0, 0)';
+      return {
+        hasRoPerm: Boolean(document.querySelector('[data-testid="deals-readonly-permission-badge"]')),
+        hasInputPlus: Boolean(document.querySelector('[data-testid="deals-input-plus-btn"]')),
+        companionBorderTransparent: Boolean(comp && transparent),
+        hasNativePlus: Boolean(document.querySelector('button[aria-label="添加文件或调用指令"], button[aria-label="Add files or run commands"]')),
+      };
     })()`)
-    if ((popMetrics.height < 160 && popMetrics.height < popMetrics.scrollHeight - 2) || popMetrics.top < 0 || popMetrics.bottom > popMetrics.vh + 1) {
-      throw new Error(`FIX-04(input-popover): invalid geometry ${JSON.stringify(popMetrics)}`)
+    if (composerCheck.hasRoPerm || composerCheck.hasInputPlus || !composerCheck.companionBorderTransparent || !composerCheck.hasNativePlus) {
+      throw new Error(`V10 composer invariant failed: ${JSON.stringify(composerCheck)}`)
     }
-    await session.realClick('[data-testid="deals-input-plus-btn"]')
+    await session.realClick('button[aria-label="添加文件或调用指令"], button[aria-label="Add files or run commands"]')
+    await session.waitForSelector('[data-trigger-menu]', 5000)
+    await waitForFrames(session.evaluate, 2)
+    const popMetrics = await session.evaluate<{ readonly height: number; readonly top: number; readonly bottom: number; readonly vh: number }>(`(() => {
+      const el = document.querySelector('[data-trigger-menu]');
+      const r = el.getBoundingClientRect();
+      return { height: r.height, top: r.top, bottom: r.bottom, vh: window.innerHeight };
+    })()`)
+    if (popMetrics.height <= 40 || popMetrics.top < 0 || popMetrics.bottom > popMetrics.vh + 1) {
+      throw new Error(`V10(native + menu): invalid geometry ${JSON.stringify(popMetrics)}`)
+    }
+    await session.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`)
     await waitForFrames(session.evaluate, 2)
 
     // 5. Seed 12-turn long active conversation (quote + audit + turn-12 action card + drift banner).
@@ -834,6 +986,7 @@ async function runSharedIsolationCheck(runBase: string): Promise<void> {
       readonly hasCommonIntake: boolean
       readonly hasConfigBay: boolean
       readonly hasConfigGear: boolean
+      readonly hasHubNav: boolean
     }>(`({
       hasLauncher: Boolean(document.querySelector('[data-testid="deals-intent-launcher"]')),
       hasComposerDock: Boolean(document.querySelector('[data-testid="deals-composer-dock"]')),
@@ -842,8 +995,9 @@ async function runSharedIsolationCheck(runBase: string): Promise<void> {
       hasCommonIntake: Boolean(document.querySelector('[data-testid="deals-common-intake"]')),
       hasConfigBay: Boolean(document.querySelector('[data-testid="deals-config-bay"]')),
       hasConfigGear: Boolean(document.querySelector('[data-testid="deals-ledger-config-gear"]')),
+      hasHubNav: Boolean(document.querySelector('button[aria-label="管家设置"], button[aria-label="Butler Settings"]')),
     })`)
-    if (afterNew.hasLauncher || afterNew.hasComposerDock || afterNew.hasLedgerDock || afterNew.hasRoPerm || afterNew.hasCommonIntake || afterNew.hasConfigBay || afterNew.hasConfigGear) {
+    if (afterNew.hasLauncher || afterNew.hasComposerDock || afterNew.hasLedgerDock || afterNew.hasRoPerm || afterNew.hasCommonIntake || afterNew.hasConfigBay || afterNew.hasConfigGear || afterNew.hasHubNav) {
       throw new Error(`Inv7(shared): leaked deals slots into standard session: ${JSON.stringify(afterNew)}`)
     }
     session.runtimeGuard.assertClean('interaction-invariants-shared')

@@ -47,10 +47,10 @@ interface DecorationLike {
   }
 }
 
-test('Client /deal decoration uses commandUi.decorate (never register), hides in shared/standard, and picks up Layer 2 workflows', async () => {
+test('Client /deal uses commandUi.decorate while V10 + menu commands use commandUi.register, hide in shared/standard, and pick up Layer 2 workflows', async () => {
   const t = makeT('zh')
   const decorations: DecorationLike[] = []
-  let registerCalled = false
+  const contributions: Array<{ name: string; available: (s: { sessionId?: string }) => boolean; ui: unknown }> = []
   const executed: Array<{ sessionId: string; line: string }> = []
   const dismissed: string[] = []
   let shellMode: 'standalone' | 'shared' = 'shared'
@@ -105,7 +105,10 @@ test('Client /deal decoration uses commandUi.decorate (never register), hides in
       if (services.length === 1 && services[0] === 'commandUi') {
         cb({
           commandUi: {
-            register() { registerCalled = true; return () => {} },
+            register(contrib: { name: string; available: (s: { sessionId?: string }) => boolean; ui: unknown }) {
+              contributions.push(contrib)
+              return () => {}
+            },
             decorate(dec: DecorationLike) { decorations.push(dec); return () => {} },
             dismiss(name: string) { dismissed.push(name) },
           },
@@ -116,7 +119,8 @@ test('Client /deal decoration uses commandUi.decorate (never register), hides in
   }
 
   registerDealCommandUi(fakeCtx, store, t)
-  assert.equal(registerCalled, false, 'must use decorate(), never register()')
+  assert.equal(contributions.some((c) => c.name === 'deal'), false, '/deal must stay a decorate(), never register()')
+  assert.deepEqual(contributions.map((c) => c.name).sort(), ['deals-anchor', 'deals-sandbox', 'deals-sources', 'deals-weekly'])
   assert.equal(decorations.length, 1)
   const dec = decorations[0]
   assert.equal(dec.name, 'deal')
@@ -140,6 +144,121 @@ test('Client /deal decoration uses commandUi.decorate (never register), hides in
   await dec.ui.onSelect({ id: 'arch:trade-epc', label: '设备集成贸易' }, { sessionId: 's-deals' })
   assert.deepEqual(executed, [{ sessionId: 's-deals', line: '/deal trade-epc' }])
   assert.deepEqual(dismissed, [], 'onSelect must not call commandUi.dismiss so PopupSelectController consumes the token')
+})
+
+test('V10 deals-weekly replaces any existing draft with a leading /deals-weekly command', () => {
+  const t = makeT('zh')
+  const contributions: Array<{ name: string; ui: { kind: string; run?: (s: { sessionId?: string }) => void } }> = []
+  let draft = 'old leftover note'
+  const fakeCtx = {
+    get(key: string) {
+      if (key === 'sessions') {
+        return {
+          scope: () => ({}),
+          list: { getSnapshot: () => ({ byId: { 's-deals': { projectionValues: { agentPreset: 'deals' } } } }) },
+        }
+      }
+      if (key === 'conversation') {
+        return {
+          input: {
+            for: () => ({
+              getDraft: () => draft,
+              setDraft: (next: string) => { draft = next },
+            }),
+          },
+        }
+      }
+      return undefined
+    },
+    commandUi: {
+      register(contrib: { name: string; ui: { kind: string; run?: (s: { sessionId?: string }) => void } }) {
+        contributions.push(contrib)
+        return () => {}
+      },
+      decorate() { return () => {} },
+      dismiss() {},
+    },
+  }
+  const store = { getSnapshot: () => ({ shellMode: 'standalone' as const }) }
+  registerDealCommandUi(fakeCtx, store, t)
+  const weekly = contributions.find((c) => c.name === 'deals-weekly')
+  assert.equal(weekly?.ui.kind, 'action')
+  weekly?.ui.run?.({ sessionId: 's-deals' })
+  assert.match(draft, /^\/deals-weekly\b/, 'deals-weekly must replace pre-existing draft with leading /deals-weekly')
+  assert.equal(draft.includes('old leftover note'), false)
+})
+
+test('V10 deals-anchor cancels deferred timer on dispose, appends after tick, and deals-sources hides reset for disabled-only items', async () => {
+  const t = makeT('zh')
+  type TestCmdUi = {
+    kind: string
+    options?: (s: { sessionId?: string }, signal: AbortSignal) => Promise<readonly { id: string }[]>
+    onSelect?: (opt: { id: string; label: string }, s: { sessionId?: string }) => Promise<void>
+  }
+  const contributions: Array<{ name: string; ui: TestCmdUi }> = []
+  const cleanups: Array<() => void> = []
+  let draft = ''
+  const fakeCtx = {
+    effect(fn: () => () => void) { cleanups.push(fn()) },
+    get(key: string) {
+      if (key === 'sessions') {
+        return {
+          scope: () => ({}),
+          list: { getSnapshot: () => ({ byId: { 's-deals': { projectionValues: { agentPreset: 'deals' } } } }) },
+        }
+      }
+      if (key === 'conversation') {
+        return {
+          input: {
+            for: () => ({
+              getDraft: () => draft,
+              setDraft: (next: string) => { draft = next },
+            }),
+          },
+        }
+      }
+      return undefined
+    },
+    commandUi: {
+      register(contrib: { name: string; ui: TestCmdUi }) { contributions.push(contrib); return () => {} },
+      decorate() { return () => {} },
+      dismiss() {},
+    },
+  }
+  const store = {
+    getSnapshot: () => ({
+      shellMode: 'standalone' as const,
+      seamExtensions: {
+        inputMenuSourcesSection: {
+          id: 'sources' as const,
+          title: '本次提问资料',
+          items: [
+            { id: 'src-toggle-feishu', label: '飞书（过期）', checked: false, disabled: true, onSelect: () => {} },
+          ],
+        },
+      },
+    }),
+  }
+  registerDealCommandUi(fakeCtx, store, t, { connectorStore: { resetTurnSources: () => {} } })
+
+  const sourcesCmd = contributions.find((c) => c.name === 'deals-sources')
+  const srcOpts = await sourcesCmd!.ui.options!({ sessionId: 's-deals' }, new AbortController().signal)
+  assert.equal(srcOpts.some((o: { id: string }) => o.id === '__reset__'), false, 'disabled-only unchecked sources must not offer __reset__')
+
+  const anchorCmd = contributions.find((c) => c.name === 'deals-anchor')
+  await anchorCmd!.ui.onSelect!({ id: 'OPP-1101', label: '江北机场' }, { sessionId: 's-deals' })
+  assert.equal(draft, '', 'deals-anchor must defer insert past PopupSelectController.settle()')
+  for (const d of cleanups.splice(0)) d()
+  await new Promise((r) => setTimeout(r, 20))
+  assert.equal(draft, '', 'disposing plugin before tick 0 must cancel pending deals-anchor timer')
+
+  // Fresh registration without dispose appends mention after tick 0
+  contributions.length = 0
+  registerDealCommandUi(fakeCtx, store, t)
+  const anchorCmd2 = contributions.find((c) => c.name === 'deals-anchor')
+  await anchorCmd2!.ui.onSelect!({ id: 'OPP-1101', label: '江北机场' }, { sessionId: 's-deals' })
+  await new Promise((r) => setTimeout(r, 20))
+  assert.match(draft, /@江北机场（OPP-1101）/, 'deals-anchor must append formatted mention after tick 0')
 })
 
 test('BUG-455: EN /deal command popupSelect localizes built-in workflows with zero CJK', async () => {

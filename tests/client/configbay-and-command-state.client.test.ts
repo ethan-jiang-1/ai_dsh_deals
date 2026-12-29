@@ -383,7 +383,7 @@ test('BUG-455 Round 2 guard: EN interactive AI flows (secret error, prompt reply
 
 test('BUG-455 Round 2 guard: probes/e2e/runner.ts hard-gate CJK oracles fail closed on empty/missing elements', () => {
   const runnerSrc = readFileSync(new URL('../../probes/e2e/runner.ts', import.meta.url), 'utf8')
-  assert.match(runnerSrc, /srcText\.length > 50 && studioText\.length > 50 && bayText\.length > 50 && srcCjkAll\.length === 0 && studioCjkAll\.length === 0 && bayCjkAll\.length === 0/)
+  assert.match(runnerSrc, /hubChromeText\.length > 10 && intakeText\.length > 20 && lineageText\.length > 20 && studioText\.length > 50 && bayText\.length > 50 && hubChromeCjkAll\.length === 0 && intakeCjkAll\.length === 0 && lineageResidualCjk\.length === 0 && studioCjkAll\.length === 0 && bayCjkAll\.length === 0/)
   assert.match(runnerSrc, /day0Text\.trim\(\)\.length > 20 && msgText\.trim\(\)\.length > 0 && !hasCjk && chromeCjk\.length === 0/)
 })
 

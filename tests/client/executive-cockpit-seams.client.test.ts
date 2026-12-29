@@ -87,6 +87,8 @@ function loadClientPlugin(options: {
   const disposers: Array<() => void> = []
   let activePanelId: string | null = null
 
+  const commandContributions: Array<{ name: string; ui: { run: (s: { sessionId?: string }) => void } }> = []
+  const commandDecorations: Array<Record<string, unknown>> = []
   const services: Record<string, any> = options.withOptionalServices === false
     ? {}
     : {
@@ -107,6 +109,23 @@ function loadClientPlugin(options: {
             if (idx >= 0) resourceProviders.splice(idx, 1)
           }
         },
+      },
+      commandUi: {
+        register(contrib: { name: string; ui: { run: (s: { sessionId?: string }) => void } }) {
+          commandContributions.push(contrib)
+          return () => {
+            const idx = commandContributions.indexOf(contrib)
+            if (idx >= 0) commandContributions.splice(idx, 1)
+          }
+        },
+        decorate(dec: Record<string, unknown>) {
+          commandDecorations.push(dec)
+          return () => {
+            const idx = commandDecorations.indexOf(dec)
+            if (idx >= 0) commandDecorations.splice(idx, 1)
+          }
+        },
+        dismiss() {},
       },
       inputTriggers: {
         registerSource(src: any) {
@@ -192,7 +211,7 @@ function loadClientPlugin(options: {
   plugin.apply(ctx)
   const disposeAll = () => { for (const d of disposers.splice(0)) d() }
   const activeRegs = () => regs.filter((r) => !r.disposed)
-  return { plugin, ctx, regs, activeRegs, tabDefs, resourceProviders, triggerSources, shortcuts, contextMenus, disposeAll, services }
+  return { plugin, ctx, regs, activeRegs, tabDefs, resourceProviders, triggerSources, commandContributions, commandDecorations, shortcuts, contextMenus, disposeAll, services }
 }
 
 /** Collect every element matching a predicate in a rendered React element tree (no DOM needed). */
@@ -249,12 +268,14 @@ function renderTreeWithHooks(Comp: any, props: any, stateOverrides: Map<number, 
   }
 }
 
-test('Issue 01 standalone harness disables terminal and sets defaultPreset: read-only while bundle stays clean', () => {
+test('Issue 01 + V10 standalone harness disables terminal and ui-permission and sets defaultPreset: read-only while bundle stays clean', () => {
   const uiTerminal = harnessPatch.find((entry) => entry?.id === 'ui-sidebar-terminal')
   const terminalCtrl = harnessPatch.find((entry) => entry?.id === 'terminal-controller')
+  const uiPerm = harnessPatch.find((entry) => entry?.id === 'ui-permission')
   const perm = harnessPatch.find((entry) => entry?.id === 'permission')
   assert.equal(uiTerminal?.disabled, true, 'standalone shell must disable ui-sidebar-terminal')
   assert.equal(terminalCtrl?.disabled, true, 'standalone shell must disable terminal-controller')
+  assert.equal(uiPerm?.disabled, true, 'V10 standalone shell must disable ui-permission selector & /permission command')
   assert.equal(perm?.config?.defaultPreset, 'read-only', 'standalone shell must lock defaultPreset to read-only')
   assert.ok(perm?.config?.presets?.['read-only'], 'Cordis patch replaces full config so presets table must be restated')
   assert.ok(perm?.config?.presets?.['workspace-write'])
@@ -277,10 +298,8 @@ test('Issue 01 Seam #1/#3/#5 and dynamic permission lock respect shared vs stand
   assert.equal(typeof store.setSeamExtensions, 'function')
 
   assert.equal(env.activeRegs().some((r) => r.opts.name === 'conversation.input.permission'), false)
-
-  const footerReg = env.activeRegs().find((r) => r.opts.name === 'sidebar.footer.action' && r.opts.id === 'deals-ledger-dock')
-  assert.ok(footerReg, 'Seam #1 must register sidebar.footer.action deals-ledger-dock')
-  assert.equal(renderToStaticMarkup(React.createElement(footerReg.comp, { wide: true, t: (k: string) => k })), '')
+  assert.equal(env.activeRegs().some((r) => r.opts.name === 'sidebar.footer.action' && r.opts.id === 'deals-ledger-dock'), false, 'V10 retires bottom-left deals-ledger-dock')
+  assert.equal(env.activeRegs().some((r) => r.opts.name === 'conversation.input.left' && r.opts.id === 'deals-quick-menu'), false, 'V10 retires duplicate quick menu')
 
   const sessionActionReg = env.activeRegs().find((r) => r.opts.name === 'sidebar.session.action')
   assert.ok(sessionActionReg, 'sidebar.session.action must be registered')
@@ -291,22 +310,21 @@ test('Issue 01 Seam #1/#3/#5 and dynamic permission lock respect shared vs stand
 
   assert.equal(env.activeRegs().some((r) => r.opts.name === 'sidebar.right.tab.guide'), false, 'guide chain must NOT mount in shared mode')
 
+  // Shared mode keeps read-only settings.section
   const settingsReg = env.activeRegs().find((r) => r.opts.name === 'settings.section' && r.opts.id === 'deals-butler')
-  assert.ok(settingsReg, 'Seam #5 must register settings.section deals-butler')
+  assert.ok(settingsReg, 'shared mode must keep settings.section deals-butler')
   assert.equal(settingsReg.opts.order, -5)
 
   store.setSnapshotData(SAMPLE_SNAPSHOT)
+  // V10: standalone suppresses native permission dropdown by returning null (NO dead readonly pill)
   const permReg = env.activeRegs().find((r) => r.opts.name === 'conversation.input.permission')
-  assert.ok(permReg, 'standalone mode must dynamically register conversation.input.permission')
+  assert.ok(permReg, 'standalone mode must dynamically register conversation.input.permission suppressor')
   assert.equal(permReg.opts.priority, -1)
-  assert.match(renderToStaticMarkup(React.createElement(permReg.comp, { t: (k: string) => k })), /data-testid="deals-readonly-permission-badge"/)
+  assert.equal(renderToStaticMarkup(React.createElement(permReg.comp, { t: (k: string) => k })), '', 'standalone permission suppressor must render empty (zero dead pill)')
+  // Standalone unmounts global Settings billboard
+  assert.equal(env.activeRegs().some((r) => r.opts.name === 'settings.section' && r.opts.id === 'deals-butler'), false, 'standalone must unmount settings.section')
   const guideReg = env.activeRegs().find((r) => r.opts.name === 'sidebar.right.tab.guide')
   assert.ok(guideReg, 'standalone companion guide chain must be registered dynamically in standalone mode')
-
-  const wideFooterHtml = renderToStaticMarkup(React.createElement(footerReg.comp, { wide: true, t: (k: string) => k }))
-  assert.match(wideFooterHtml, /data-testid="deals-ledger-dock"/)
-  assert.match(wideFooterHtml, /data-ledger-tone="demo"/)
-  assert.match(renderToStaticMarkup(React.createElement(footerReg.comp, { wide: false, t: (k: string) => k })), /data-rail="true"/)
 
   const actionNoDraft = renderToStaticMarkup(React.createElement(sessionActionReg.comp, { wide: true, children: sentinel }))
   assert.match(actionNoDraft, /data-deals-new-session-guard="standalone"/)
@@ -317,18 +335,26 @@ test('Issue 01 Seam #1/#3/#5 and dynamic permission lock respect shared vs stand
 
   store.setSnapshotData(cloneSnapshot({ shellMode: 'shared' }))
   assert.equal(env.activeRegs().some((r) => r.opts.name === 'conversation.input.permission'), false)
+  assert.ok(env.activeRegs().some((r) => r.opts.name === 'settings.section' && r.opts.id === 'deals-butler'))
 
   assert.ok(env.tabDefs.some((t) => t.kind === 'deals-dossier'))
   const sandboxTab = env.tabDefs.find((t) => t.kind === 'deals-sandbox')
   assert.ok(sandboxTab && sandboxTab.keepMounted === true, 'deals-sandbox must set keepMounted: true')
   assert.ok(env.resourceProviders.some((p) => p.protocol === 'deals-ledger'))
-  assert.equal(env.triggerSources.length, 2)
+  assert.equal(env.triggerSources.length, 1, 'V10 keeps only @ anchor inputTrigger (slash commands moved to commandUi.register)')
+  assert.equal(env.triggerSources[0].trigger, '@')
+  assert.deepEqual(
+    env.commandContributions.map((c) => c.name).sort(),
+    ['deals-anchor', 'deals-sandbox', 'deals-sources', 'deals-weekly'],
+    'V10 registers 4 boss-friendly client commands into native + menu',
+  )
   assert.equal(env.shortcuts.length, 3)
   assert.equal(env.contextMenus.length, 2)
   env.disposeAll()
   assert.equal(env.tabDefs.length, 0)
   assert.equal(env.resourceProviders.length, 0)
   assert.equal(env.triggerSources.length, 0)
+  assert.equal(env.commandContributions.length, 0)
   assert.equal(env.shortcuts.length, 0)
   assert.equal(env.contextMenus.length, 0)
 })
@@ -507,26 +533,15 @@ test('Issue 01 P1 #3/#4/#5/#7/#8/#9: Cordis scope, PickOutcome, draft preserve, 
     'benign double-dot inside filename must remain allowed',
   )
 
-  // P1 #4: inputTriggers onPick returns valid DSH PickOutcome shapes
-  const slashTrigger = env.triggerSources.find((s) => s.trigger === '/')
+  // P1 #4: @ inputTrigger returns valid DSH PickOutcome shape (no duplicate / inputTrigger)
   const atTrigger = env.triggerSources.find((s) => s.trigger === '@')
-  assert.ok(slashTrigger && atTrigger)
-  const sandboxPick = slashTrigger.onPick({ candidate: { value: 'sandbox' } })
-  assert.equal(sandboxPick?.text, '')
-  assert.equal('kind' in sandboxPick, false)
-  assert.equal(typeof slashTrigger.matchEnter, 'function', 'slash trigger must expose matchEnter for /sandbox')
-  const weeklyPick = slashTrigger.onPick({ candidate: { value: 'weekly' } })
-  assert.equal(typeof weeklyPick?.text, 'string')
-  assert.equal('kind' in weeklyPick, false, 'PickOutcome must NOT contain kind field')
-  const quotePick = slashTrigger.onPick({ candidate: { value: 'quote' } })
-  assert.equal(typeof quotePick?.text, 'string')
-  assert.equal('kind' in quotePick, false)
-  assert.equal(slashTrigger.onPick({ candidate: { value: 'unknown' } }), undefined)
+  assert.ok(atTrigger)
+  assert.equal(env.triggerSources.some((s) => s.trigger === '/'), false)
   const atPick = atTrigger.onPick({ candidate: { label: '江北机场' } })
   assert.equal(atPick?.text, '@江北机场 ')
   assert.equal('kind' in atPick, false)
 
-  // P1 #7: unmounted rightbar must never throw across shortcut, /sandbox trigger, or footer coverage cell
+  // P1 #7: unmounted rightbar must never throw across shortcut or deals-sandbox commandUi action
   const unmountedEnv = loadClientPlugin({
     serviceOverrides: {
       sidebarRight: {
@@ -537,33 +552,69 @@ test('Issue 01 P1 #3/#4/#5/#7/#8/#9: Cordis scope, PickOutcome, draft preserve, 
     },
   })
   unmountedEnv.plugin.fusionStore.setSnapshotData(SAMPLE_SNAPSHOT)
-  const unmountedSlash = unmountedEnv.triggerSources.find((s) => s.trigger === '/')
-  assert.doesNotThrow(() => unmountedSlash.onPick({ candidate: { value: 'sandbox' } }))
+  const sandboxCmd = unmountedEnv.commandContributions.find((c) => c.name === 'deals-sandbox')
+  assert.ok(sandboxCmd)
+  assert.doesNotThrow(() => sandboxCmd.ui.run({ sessionId: 's1' }))
   const sandboxShortcut = unmountedEnv.shortcuts.find((s) => s.id === 'deals.sandbox')
   assert.doesNotThrow(() => sandboxShortcut.resolve().run())
-  const unmountedFooter = unmountedEnv.activeRegs().find((r) => r.opts.name === 'sidebar.footer.action' && r.opts.id === 'deals-ledger-dock')!
-  const footerTree = renderTreeWithHooks(unmountedFooter.comp, { wide: true, t: (k: string) => k })
-  const triggerBtns = findElements(footerTree, (el) => el.type === 'button' && String(el.props?.className ?? '').includes('dbt-ledger-dock-trigger'))
-  assert.ok(triggerBtns.length >= 1, 'bottom-left config hub jump button must render in footer dock')
-  assert.doesNotThrow(() => triggerBtns[0].props.onClick())
 
-  // P1 #5: DealsInputQuickMenu reads draft via props.useInput and preserves it when picking an anchor
-  const quickMenuReg = env.activeRegs().find((r) => r.opts.name === 'conversation.input.left' && r.opts.id === 'deals-quick-menu')
-  assert.ok(quickMenuReg)
+  // V10 Plan A: composer.dock stays empty when standalone & all sources included; renders excluded chip when checked === false && !disabled
+  const dockReg = env.activeRegs().find((r) => r.opts.name === 'conversation.composer.dock' && r.opts.id === 'deals-composer-dock')!
   env.plugin.fusionStore.setSnapshotData(SAMPLE_SNAPSHOT)
-  let menuDraft = ''
-  const menuStates = new Map<number, any>([[1, true]]) // hook 0 = useFusionState, hook 1 = open
-  const menuTree = renderTreeWithHooks(quickMenuReg.comp, {
+  env.plugin.fusionStore.setSeamExtensions({
+    inputMenuSourcesSection: {
+      id: 'sources',
+      title: '本次提问资料',
+      items: [
+        { id: 'src-toggle-src-local', label: '本机资料文件夹', checked: true, onSelect: () => {} },
+        { id: 'src-toggle-src-yonyou', label: '用友财务（只读）', checked: true, onSelect: () => {} },
+      ],
+    },
+  })
+  assert.equal(renderToStaticMarkup(React.createElement(dockReg.comp, {
+    sessionId: 's1',
+    t: (k: string) => k,
+    useSessions: (sel: (s: { byId: Record<string, { projectionValues: { agentPreset: string } }> }) => unknown) => sel({ byId: { s1: { projectionValues: { agentPreset: 'deals' } } } }),
+  })), '', 'Plan A must hide composer dock when all sources are included')
+
+  // Disabled (expired / offline) sources must NOT render as user-excluded chips with a dead restore button
+  env.plugin.fusionStore.setSeamExtensions({
+    inputMenuSourcesSection: {
+      id: 'sources',
+      title: '本次提问资料',
+      items: [
+        { id: 'src-toggle-src-local', label: '本机资料文件夹', checked: true, onSelect: () => {} },
+        { id: 'src-toggle-feishu', label: '飞书（授权已过期）', checked: false, disabled: true, onSelect: () => { throw new Error('must not expose restore on disabled source') } },
+        { id: 'src-toggle-yonyou', label: '用友财务（离线暂停）', checked: false, disabled: true, onSelect: () => { throw new Error('must not expose restore on disabled source') } },
+      ],
+    },
+  })
+  assert.equal(renderToStaticMarkup(React.createElement(dockReg.comp, {
+    sessionId: 's1',
+    t: (k: string) => k,
+    useSessions: (sel: (s: { byId: Record<string, { projectionValues: { agentPreset: string } }> }) => unknown) => sel({ byId: { s1: { projectionValues: { agentPreset: 'deals' } } } }),
+  })), '', 'Plan A must NOT show excluded-source chip for disabled expired/offline sources')
+
+  let restored = 0
+  env.plugin.fusionStore.setSeamExtensions({
+    inputMenuSourcesSection: {
+      id: 'sources',
+      title: '本次提问资料',
+      items: [
+        { id: 'src-toggle-src-local', label: '本机资料文件夹', checked: true, onSelect: () => {} },
+        { id: 'src-toggle-src-yonyou', label: '用友财务（只读）', checked: false, onSelect: () => { restored += 1 } },
+      ],
+    },
+  })
+  const excludedTree = renderTreeWithHooks(dockReg.comp, {
     sessionId: 's1',
     t: (k: string) => k,
     useSessions: (sel: any) => sel({ byId: { s1: { projectionValues: { agentPreset: 'deals' } } } }),
-    useInput: (sel: any) => sel({ draft: '原有提问' }),
-    inputActions: { setDraft: (v: string) => { menuDraft = v } },
-  }, menuStates)
-  const anchorBtns = findElements(menuTree, (el) => el.type === 'button' && String(el.key ?? '').startsWith('anc-'))
-  assert.ok(anchorBtns.length >= 1, 'quick menu must render anchor items')
-  anchorBtns[0].props.onClick()
-  assert.match(menuDraft, /^原有提问 @/, `must append anchor to existing draft, got: ${menuDraft}`)
+  })
+  const restoreBtn = findElements(excludedTree, (el) => el.type === 'button' && el.props?.['data-testid'] === 'deals-excluded-source-restore-src-yonyou')[0]
+  assert.ok(restoreBtn, 'excluded source must render restore button chip')
+  restoreBtn.props.onClick()
+  assert.equal(restored, 1)
 
   // P1 #3: DealsSandboxTab passes scoped Cordis actx (not string sessionId) to conversation.input.for
   const drafted: string[] = []
@@ -678,19 +729,11 @@ test('Issue 01 P1 #3/#4/#5/#7/#8/#9: Cordis scope, PickOutcome, draft preserve, 
   chipBtns[0].props.onClick()
   assert.equal(tvOpened[0]?.params?.workspaceDir, demoDataDir, 'toolview chip must pass dataDir, not undefined')
 
-  // Seam #1/#5 reconnectAction & slim Settings jump
+  // V10: shared Settings keeps read-only summary; standalone removes footer dock & Settings billboard
   const extEnv = loadClientPlugin()
   extEnv.plugin.fusionStore.setSnapshotData(SAMPLE_SNAPSHOT)
-  extEnv.plugin.fusionStore.setSeamExtensions({
-    extraSources: [{ id: 'src-docs', kind: 'office', label: '腾讯文档', status: 'expired', detail: '已过期', readOnly: true, reconnectAction: () => {} }],
-  })
-  const extFooter = extEnv.activeRegs().find((r) => r.opts.name === 'sidebar.footer.action' && r.opts.id === 'deals-ledger-dock')!
-  const extFooterTree = renderTreeWithHooks(extFooter.comp, { wide: true, t: (k: string) => k })
-  const reconnectBtns = findElements(extFooterTree, (el) => el.type === 'button' && el.props?.['data-testid'] === 'dock-reconnect-src-docs')
-  assert.equal(reconnectBtns.length, 1, 'Seam #1 must render reconnectAction button when provided')
-  const extSettings = extEnv.activeRegs().find((r) => r.opts.name === 'settings.section' && r.opts.id === 'deals-butler')!
-  const settingsHtml = renderToStaticMarkup(React.createElement(extSettings.comp, { t: (k: string) => k }))
-  assert.match(settingsHtml, /settings-open-config-hub-btn/, 'Seam #5 must provide full-width Config Hub jump button')
+  assert.equal(extEnv.activeRegs().some((r) => r.opts.name === 'sidebar.footer.action' && r.opts.id === 'deals-ledger-dock'), false)
+  assert.equal(extEnv.activeRegs().some((r) => r.opts.name === 'settings.section' && r.opts.id === 'deals-butler'), false)
 
   // Seam #4: EvidenceSidebarTab hides tab switcher for single tab, shows provenance & dual tabs when provided
   const evReg = env.activeRegs().find((r) => r.opts.name === 'sidebar.right.pane.tab' && r.opts.key === '@local/dsh-deals-butler/evidence')!
@@ -722,9 +765,8 @@ test('Issue 01 class guard: all Icon names used across cockpit render non-empty 
   store.setSnapshotData(SAMPLE_SNAPSHOT)
   const guideReg = env.activeRegs().find((r) => r.opts.name === 'sidebar.right.tab.guide')!
   assert.doesNotMatch(renderToStaticMarkup(React.createElement(guideReg.comp, { t: (k: string) => k })), /<svg[^>]*><\/svg>/)
-  const footerReg = env.activeRegs().find((r) => r.opts.name === 'sidebar.footer.action' && r.opts.id === 'deals-ledger-dock')!
-  assert.doesNotMatch(renderToStaticMarkup(React.createElement(footerReg.comp, { wide: false, t: (k: string) => k })), /<svg[^>]*><\/svg>/)
-  assert.doesNotMatch(renderToStaticMarkup(React.createElement(footerReg.comp, { wide: true, t: (k: string) => k })), /<svg[^>]*><\/svg>/)
+  const trailingReg = env.activeRegs().find((r) => r.opts.name === 'sidebar.panellist.trailing' && r.opts.id === 'deals-config-hub')!
+  assert.doesNotMatch(renderToStaticMarkup(React.createElement(trailingReg.comp, { t: (k: string) => k })), /<svg[^>]*><\/svg>/)
   const compBtnReg = env.activeRegs().find((r) => r.opts.name === 'conversation.input.right' && r.opts.id === 'deals-companion-btn')!
   assert.doesNotMatch(renderToStaticMarkup(React.createElement(compBtnReg.comp, {
     sessionId: 's1',

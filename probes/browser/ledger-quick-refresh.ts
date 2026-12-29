@@ -71,11 +71,8 @@ async function main(): Promise<void> {
       initial.includes('眼前生意盘') || initial.includes('Deals at a glance'),
       `page did not reach the V8.2 home deal board:\n${tailRedacted(initial)}`,
     )
-    const dock = await page.evaluate<{ present: boolean; label?: string | null; disabled?: boolean }>(`(() => {
-      const button = document.querySelector('[data-testid="deals-ledger-quick-refresh"]');
-      return button ? { present: true, label: button.getAttribute('aria-label'), disabled: button.disabled } : { present: false };
-    })()`)
-    must(dock.present === true, `ledger quick refresh button is not on the page: ${JSON.stringify(dock)}`)
+    const dockAbsent = await page.evaluate<boolean>(`!document.querySelector('[data-testid="deals-ledger-dock"]')`)
+    must(dockAbsent, 'V10 must retire bottom-left deals-ledger-dock')
     const topbar = await page.evaluate<{ present: boolean; label?: string }>(`(() => {
       const button = document.querySelector('button.dbt-refresh');
       return button ? { present: true, label: (button.textContent || '').trim() } : { present: false };
@@ -89,7 +86,40 @@ async function main(): Promise<void> {
     writeFileSync(oppFile, before.replace('江北机场智慧运维一期', marker), 'utf8')
     must(!initial.includes(marker), 'marker unexpectedly already on the page')
 
+    // V10: quick-refresh lives in the Butler Settings (管家设置) ConfigHub header.
+    const openedHub = await page.evaluate<boolean>(`(() => {
+      const btn = document.querySelector('button[aria-label="管家设置"], button[aria-label="Butler Settings"]');
+      if (!btn) return false;
+      btn.click();
+      return true;
+    })()`)
+    must(openedHub, 'V10 left-sidebar 管家设置 / Butler Settings entry is missing')
+    await waitForDom(
+      page.evaluate,
+      `Boolean(document.querySelector('[data-testid="deals-config-hub"] [data-testid="deals-ledger-quick-refresh"]'))`,
+      { timeoutMs: 8_000, intervalMs: 150, label: 'ConfigHub quick refresh button' },
+    )
+    const dock = await page.evaluate<{ present: boolean; label?: string | null; disabled?: boolean }>(`(() => {
+      const button = document.querySelector('[data-testid="deals-ledger-quick-refresh"]');
+      return button ? { present: true, label: button.getAttribute('aria-label'), disabled: button.disabled } : { present: false };
+    })()`)
+    must(dock.present === true, `ledger quick refresh button is not in ConfigHub header: ${JSON.stringify(dock)}`)
+
     await page.evaluate(`document.querySelector('[data-testid="deals-ledger-quick-refresh"]').click(); true`)
+    await waitForDom(
+      page.evaluate,
+      `Boolean(document.querySelector('[data-testid="deals-ledger-quick-refresh"].is-done'))`,
+      { timeoutMs: 15_000, intervalMs: 150, label: 'quick refresh .is-done confirmation' },
+    )
+
+    // Return to 眼前生意 / Deals and verify HomeView received the refreshed snapshot marker.
+    const returnedHome = await page.evaluate<boolean>(`(() => {
+      const btn = document.querySelector('button[aria-label="眼前生意"], button[aria-label="Deals"]');
+      if (!btn) return false;
+      btn.click();
+      return true;
+    })()`)
+    must(returnedHome, 'could not return to 眼前生意 / Deals panel after ConfigHub refresh')
     await waitFor(
       async () => (await homeText()).includes(marker),
       { timeoutMs: 15_000, intervalMs: 250, label: `quick refresh marker ${marker}` },
@@ -97,11 +127,11 @@ async function main(): Promise<void> {
     const afterQuick = await homeText()
     const afterQuickBody = await bodyText()
     const quickChanged = afterQuick.includes(marker)
-    console.log(`ledger quick refresh: marker visible in .dbt-page after click = ${quickChanged} (whole body: ${afterQuickBody.includes(marker)})`)
+    console.log(`ledger quick refresh: marker visible in .dbt-page after ConfigHub refresh + return = ${quickChanged} (whole body: ${afterQuickBody.includes(marker)})`)
     if (!quickChanged) {
       console.log('after quick refresh still shows old name:', afterQuick.includes('江北机场智慧运维一期'))
       console.log('runtime issues:', JSON.stringify(page.runtimeGuard.list()))
-      console.log(`FAIL: the ledger dock quick-refresh button (aria-label=${JSON.stringify(dock.label)}) left the three-question answers on the stale snapshot`)
+      console.log(`FAIL: the ConfigHub quick-refresh button (aria-label=${JSON.stringify(dock.label)}) left the three-question answers on the stale snapshot`)
       console.log(`repro: node probes/browser/ledger-quick-refresh.ts → exit 1: AssertionError: quick refresh did not update HomeView (marker "${marker}" absent)`)
       process.exitCode = 1
       return

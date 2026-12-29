@@ -360,6 +360,8 @@ async function runDemoAssertions(chromeBinary: string, reusable: ReusableProfile
         hasLedgerDock: boolean
         hasQuickLaunch: boolean
         hasRoPerm: boolean
+        hasInputPlusBtn: boolean
+        hasSettingsNav: boolean
         hasAnchor: boolean
         hasPreflight: boolean
         eyebrowCount: number
@@ -370,12 +372,14 @@ async function runDemoAssertions(chromeBinary: string, reusable: ReusableProfile
       } | null = null
       await waitFor(
         async () => {
-          const next = await browser.evaluate<{ hasLauncher: boolean; hasComposerDock: boolean; hasLedgerDock: boolean; hasQuickLaunch: boolean; hasRoPerm: boolean; hasAnchor: boolean; hasPreflight: boolean; eyebrowCount: number; arrowCount: number; heroCardCount: number; starterSubs: string[]; bodyText: string }>(`(() => ({
+          const next = await browser.evaluate<{ hasLauncher: boolean; hasComposerDock: boolean; hasLedgerDock: boolean; hasQuickLaunch: boolean; hasRoPerm: boolean; hasInputPlusBtn: boolean; hasSettingsNav: boolean; hasAnchor: boolean; hasPreflight: boolean; eyebrowCount: number; arrowCount: number; heroCardCount: number; starterSubs: string[]; bodyText: string }>(`(() => ({
             hasLauncher: Boolean(document.querySelector('[data-testid="deals-intent-launcher"]')),
             hasComposerDock: Boolean(document.querySelector('[data-testid="deals-composer-dock"]')),
             hasLedgerDock: Boolean(document.querySelector('[data-testid="deals-ledger-dock"]')),
             hasQuickLaunch: Boolean(document.querySelector('[data-testid="deals-quick-launch-trigger"]')),
             hasRoPerm: Boolean(document.querySelector('[data-testid="deals-readonly-permission-badge"]')),
+            hasInputPlusBtn: Boolean(document.querySelector('[data-testid="deals-input-plus-btn"]')),
+            hasSettingsNav: Boolean(document.querySelector('button[aria-label="管家设置"], button[aria-label="Butler Settings"]')),
             hasAnchor: Boolean(document.querySelector('[data-testid="deals-detected-anchor"]')),
             hasPreflight: Boolean(document.querySelector('[data-testid="deals-preflight-preview"]')),
             eyebrowCount: document.querySelectorAll('.dbt-starter-eyebrow').length,
@@ -385,19 +389,19 @@ async function runDemoAssertions(chromeBinary: string, reusable: ReusableProfile
             bodyText: document.body?.innerText ?? '',
           }))()`)
           launcherState = next
-          return next.hasLauncher && next.hasLedgerDock && next.hasAnchor
+          return next.hasLauncher && next.hasSettingsNav && next.hasAnchor
         },
         { timeoutMs: 4000, intervalMs: 150, label: 'launcher and detected anchor' },
       )
-      const finalLauncher = launcherState as { hasLauncher: boolean; hasComposerDock: boolean; hasLedgerDock: boolean; hasQuickLaunch: boolean; hasRoPerm: boolean; hasAnchor: boolean; hasPreflight: boolean; eyebrowCount: number; arrowCount: number; heroCardCount: number; starterSubs: string[]; bodyText: string } | null
-      if (!finalLauncher?.hasLauncher || !finalLauncher.hasLedgerDock || !finalLauncher.hasQuickLaunch) {
-        throw new Error(`intent launcher, ledger dock, or ⚡ quick-launch missing on standalone blank deals session: ${JSON.stringify(launcherState)}`)
+      const finalLauncher = launcherState as { hasLauncher: boolean; hasComposerDock: boolean; hasLedgerDock: boolean; hasQuickLaunch: boolean; hasRoPerm: boolean; hasInputPlusBtn: boolean; hasSettingsNav: boolean; hasAnchor: boolean; hasPreflight: boolean; eyebrowCount: number; arrowCount: number; heroCardCount: number; starterSubs: string[]; bodyText: string } | null
+      if (!finalLauncher?.hasLauncher || !finalLauncher.hasSettingsNav || !finalLauncher.hasQuickLaunch) {
+        throw new Error(`intent launcher, 管家设置 nav, or ⚡ quick-launch missing on standalone blank deals session: ${JSON.stringify(launcherState)}`)
       }
       if (finalLauncher.hasComposerDock) {
         throw new Error('standalone blank deals session must NOT duplicate inline composer dock footnote')
       }
-      if (!finalLauncher.hasRoPerm) {
-        throw new Error(`standalone session missing static 🔒 只读保护 badge: ${JSON.stringify(finalLauncher.bodyText.slice(0, 200))}`)
+      if (finalLauncher.hasLedgerDock || finalLauncher.hasRoPerm || finalLauncher.hasInputPlusBtn) {
+        throw new Error(`V10 standalone blank session leaked retired dock/badge/plus-btn: ${JSON.stringify({ hasLedgerDock: finalLauncher.hasLedgerDock, hasRoPerm: finalLauncher.hasRoPerm, hasInputPlusBtn: finalLauncher.hasInputPlusBtn })}`)
       }
       if (finalLauncher.bodyText.includes('工作区内修改') || finalLauncher.bodyText.includes('新建终端')) {
         throw new Error('standalone shell leaked 工作区内修改 or 新建终端')
@@ -408,57 +412,62 @@ async function runDemoAssertions(chromeBinary: string, reusable: ReusableProfile
       if (finalLauncher.eyebrowCount < 1 || finalLauncher.arrowCount < 1 || finalLauncher.heroCardCount < 2) {
         throw new Error(`hero starter cards/eyebrows/arrows missing: ${JSON.stringify(launcherState)}`)
       }
-      // Exercise ⚡ quick-launch popover & Escape focus return, plus bottom-left 1-click jump to full-width Config Hub & return
+      // Exercise ⚡ quick-launch popover & Escape focus return, plus left-sidebar 管家设置 -> full-width Config Hub & return
       await browser.evaluate(`document.querySelector('[data-testid="deals-quick-launch-trigger"]')?.click()`)
       await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-quick-launch-popover"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'quick-launch popover' })
       const hasQuickPop = await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-quick-launch-popover"]'))`)
       if (!hasQuickPop) throw new Error('quick-launch ⚡ popover did not open')
       await browser.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`)
       await waitForFrames(browser.evaluate, 2)
-      await browser.evaluate(`document.querySelector('[data-testid="deals-ledger-dock"] .dbt-ledger-dock-trigger')?.click()`)
+      await browser.evaluate(`document.querySelector('button[aria-label="管家设置"], button[aria-label="Butler Settings"]')?.click()`)
       await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-config-hub"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'deals-config-hub' })
       const hasConfigHub = await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-config-hub"]'))`)
-      if (!hasConfigHub) throw new Error('bottom-left footer dock did not jump directly to full-width deals-config-hub')
-      await browser.evaluate(`document.querySelector('[data-testid="config-hub-return-btn"]')?.click()`)
+      if (!hasConfigHub) throw new Error('left-sidebar 管家设置 did not jump directly to full-width deals-config-hub')
+      const directReturnBtn = await browser.evaluate(`Boolean(document.querySelector('[data-testid="config-hub-return-btn"]'))`)
+      if (directReturnBtn) throw new Error('direct left-nav entry to 管家设置 must not render config-hub-return-btn')
+      await browser.evaluate(`document.querySelector('button[aria-label="眼前生意"], button[aria-label="Deals"]')?.click()`)
       await waitForDom(browser.evaluate, `!document.querySelector('[data-testid="deals-config-hub"]')`, { timeoutMs: 3000, intervalMs: 50, label: 'config hub closed' })
+      await browser.evaluate(`document.querySelector('[data-deals-new-session-guard="standalone"] button')?.click()`)
+      await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-intent-launcher"]'))`, { timeoutMs: 4000, intervalMs: 100, label: 're-entered blank launcher' })
       const hubReturned = await browser.evaluate(`!document.querySelector('[data-testid="deals-config-hub"]')`)
-      if (!hubReturned) throw new Error('config-hub-return-btn did not return from deals-config-hub')
+      if (!hubReturned) throw new Error('left-sidebar 眼前生意 did not return from deals-config-hub')
       for (const sub of finalLauncher.starterSubs ?? []) {
         if (/[。，]{2}|。。/.test(sub)) throw new Error(`starter card sub has double punctuation: ${sub}`)
         if (/¥335(?!,165)/.test(sub)) throw new Error(`starter card sub sliced currency mid-number: ${sub}`)
       }
-      if (!finalLauncher.hasPreflight) {
-        await browser.evaluate(`(() => {
-          const el = document.querySelector('[data-composer-input], textarea');
-          if (!el) return;
-          el.focus();
-          if (el.tagName === 'TEXTAREA') {
-            const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
-            setter.call(el, '江北机场 850万 垫资180天');
-            el.dispatchEvent(new Event('input', { bubbles: true }));
-          } else {
-            document.execCommand('insertText', false, ' 850万 垫资180天');
-          }
-        })()`)
-        await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-preflight-preview"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'preflight preview' })
-        const hasPreflightAfter = await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-preflight-preview"]'))`)
-        if (!hasPreflightAfter) {
-          throw new Error('Paste-to-Anchor BigInt pre-flight preview did not render after typing quote parameters')
+      await browser.evaluate(`(() => {
+        const el = document.querySelector('[data-composer-input], textarea');
+        if (!el) return;
+        el.focus();
+        if (el.tagName === 'TEXTAREA') {
+          const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+          setter.call(el, '江北机场 850万 垫资180天');
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+        } else {
+          document.execCommand('selectAll', false, null);
+          document.execCommand('insertText', false, '江北机场 850万 垫资180天');
         }
+      })()`)
+      await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-preflight-preview"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'preflight preview' })
+      const hasPreflightAfter = await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-preflight-preview"]'))`)
+      if (!hasPreflightAfter) {
+        throw new Error('Paste-to-Anchor BigInt pre-flight preview did not render after typing quote parameters')
       }
       await browser.screenshot('02-blank-launcher-paste.png')
-      // Issue 01: in standalone mode, /deals-weekly quick launch lives in the composer `+` menu (and ⚡ split menu).
-      await browser.evaluate(`document.querySelector('[data-testid="deals-input-plus-btn"]')?.click()`)
-      await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-input-menu-popover"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'input menu popover' })
-      const clickedPlusWeekly = await browser.evaluate(`(() => {
-        const items = [...document.querySelectorAll('[data-testid="deals-input-menu-popover"] [role="menuitem"]')];
-        const weekly = items.find((el) => (el.textContent || '').includes('/deals-weekly'));
-        if (!weekly) return false;
+      // V10: weekly check-in quick action lives inside DSH native composer `+` menu via commandUi.register.
+      await browser.evaluate(`document.querySelector('button[aria-label="添加文件或调用指令"], button[aria-label="Add files or run commands"]')?.click()`)
+      await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-trigger-menu] [role="option"]'))`, { timeoutMs: 5000, intervalMs: 50, label: 'native + menu options' })
+      const clickedPlusWeekly = await browser.evaluate<{ ok: boolean; seen: string[] }>(`(() => {
+        const items = [...document.querySelectorAll('[data-trigger-menu] [role="option"]')];
+        const weekly = items.find((el) => /做一次全盘经营巡检|Run full business check-in|deals-weekly/i.test(el.textContent || ''));
+        if (!weekly) return { ok: false, seen: items.map((el) => (el.textContent || '').trim()) };
+        // DSH dsh-client-ui-input-trigger selects menu options on mousedown (to keep composer focus).
+        weekly.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
         weekly.click();
-        return true;
+        return { ok: true, seen: [] };
       })()`)
-      if (!clickedPlusWeekly) {
-        throw new Error('composer + menu did not offer /deals-weekly command item')
+      if (!clickedPlusWeekly.ok) {
+        throw new Error(`native + menu did not offer V10 deals-weekly command item; seen=${JSON.stringify(clickedPlusWeekly.seen)}`)
       }
       await waitForDom(browser.evaluate, `(() => { const els = [...document.querySelectorAll('[data-composer-input], textarea')]; return els.some((el) => ((el.value ?? el.innerText ?? el.textContent ?? '').trim()).startsWith('/deals-weekly')); })()`, { timeoutMs: 3000, intervalMs: 50, label: '/deals-weekly draft' })
       const weeklyDraft = await browser.evaluate<string>(`(() => {
@@ -533,15 +542,15 @@ async function runDemoAssertions(chromeBinary: string, reusable: ReusableProfile
     }
     const mobileConfigClicked = await browser.evaluate(`(() => {
       const btn = [...document.querySelectorAll('[data-testid="deals-mobile-bottom-nav"] button')]
-        .find((b) => (b.textContent || '').trim() === '资料与规程');
+        .find((b) => /^(管家设置|Butler Settings)$/.test((b.textContent || '').trim()));
       if (!btn) return false;
       btn.click();
       return true;
     })()`)
-    if (!mobileConfigClicked) throw new Error('390px mobile bottom nav had no 资料与规程 button')
+    if (!mobileConfigClicked) throw new Error('390px mobile bottom nav had no 管家设置 button')
     await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-config-hub"]'))`, { timeoutMs: 5000, intervalMs: 100, label: 'mobile bottom nav -> ConfigHub' })
     if (!(await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-config-hub"]'))`))) {
-      throw new Error('390px mobile bottom nav 资料与规程 button did not open ConfigHub')
+      throw new Error('390px mobile bottom nav 管家设置 button did not open ConfigHub')
     }
     const mobileHomeClicked = await browser.evaluate(`(() => {
       const btn = [...document.querySelectorAll('[data-testid="deals-mobile-bottom-nav"] button')]
@@ -1054,15 +1063,16 @@ export function apply(ctx) {
       document.execCommand('insertText', false, '江北机场 850万 质保3年 垫资180天');
     })()`)
     await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-paste-to-sandbox-btn"]') || document.querySelector('[data-testid="deals-preflight-preview"]'))`, { timeoutMs: 4000, intervalMs: 100, label: 'dark paste preflight' })
-    const darkLauncherCheck = await browser.evaluate<{ eyebrows: number; hasQuickLaunch: boolean; hasRoPerm: boolean; hasLedgerDock: boolean; hasPasteToSandbox: boolean }>(`({
+    const darkLauncherCheck = await browser.evaluate<{ eyebrows: number; hasQuickLaunch: boolean; hasRoPerm: boolean; hasLedgerDock: boolean; hasHubNav: boolean; hasPasteToSandbox: boolean }>(`({
       eyebrows: document.querySelectorAll('.dbt-starter-eyebrow').length,
       hasQuickLaunch: Boolean(document.querySelector('[data-testid="deals-quick-launch-trigger"]')),
       hasRoPerm: Boolean(document.querySelector('[data-testid="deals-readonly-permission-badge"]')),
       hasLedgerDock: Boolean(document.querySelector('[data-testid="deals-ledger-dock"]')),
+      hasHubNav: Boolean(document.querySelector('button[aria-label="管家设置"], button[aria-label="Butler Settings"]')),
       hasPasteToSandbox: Boolean(document.querySelector('[data-testid="deals-paste-to-sandbox-btn"]')),
     })`)
-    if (darkLauncherCheck.eyebrows < 1 || !darkLauncherCheck.hasQuickLaunch || !darkLauncherCheck.hasRoPerm || !darkLauncherCheck.hasLedgerDock) {
-      throw new Error(`dark mode launcher missing cockpit controls: ${JSON.stringify(darkLauncherCheck)}`)
+    if (darkLauncherCheck.eyebrows < 1 || !darkLauncherCheck.hasQuickLaunch || !darkLauncherCheck.hasHubNav || darkLauncherCheck.hasRoPerm || darkLauncherCheck.hasLedgerDock) {
+      throw new Error(`dark mode launcher V10 cockpit controls invalid: ${JSON.stringify(darkLauncherCheck)}`)
     }
     if (darkLauncherCheck.hasPasteToSandbox) {
       await browser.evaluate(`document.querySelector('[data-testid="deals-paste-to-sandbox-btn"]')?.click()`)
@@ -1070,7 +1080,7 @@ export function apply(ctx) {
       const sandboxOpen = await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-sandbox-tab"]'))`)
       if (!sandboxOpen) throw new Error('Paste-to-Sandbox did not open right-sidebar deals-sandbox tab')
     }
-    // 10.1b Live V6.1 Slim Settings check: open Settings modal via native sidebar trigger -> verify slim deals-butler section -> jump to full-width Config Hub & close Settings cleanly via props.close()
+    // 10.1b Live V10 Clean Settings check: standalone Settings modal must NOT contain deals-settings-section or 生意管家 nav item
     const openedSettingsViaNav = await browser.evaluate(`(() => {
       const btn = document.querySelector('[data-slot="sidebar.settings"] button[aria-haspopup="menu"]')
         || document.querySelector('button[aria-haspopup="menu"][aria-label="账号菜单"], button[aria-haspopup="menu"][aria-label="Account menu"]')
@@ -1080,54 +1090,30 @@ export function apply(ctx) {
       btn.click();
       return true;
     })()`)
-    if (!openedSettingsViaNav) throw new Error('slim Settings check: sidebar Settings/More trigger button not found')
+    if (!openedSettingsViaNav) throw new Error('clean Settings check: sidebar Settings/More trigger button not found')
     await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-shortcut-modal="settings"]') || [...document.querySelectorAll('[role="menuitem"]')].some((el) => /设置|Settings/i.test(el.textContent || '')))`, { timeoutMs: 3000, intervalMs: 100, label: 'settings menu or modal' })
     await browser.evaluate(`(() => {
       const menuItem = [...document.querySelectorAll('[role="menuitem"]')].find((el) => /设置|Settings/i.test(el.textContent || ''))
         || [...document.querySelectorAll('button')].find((el) => /^(设置|Settings)\b/i.test((el.textContent || '').trim()));
       if (menuItem && !document.querySelector('[data-shortcut-modal="settings"]')) menuItem.click();
     })()`)
-    let settingsReady = false
-    await waitFor(
-      async () => {
-        await browser.evaluate(`(() => {
-          const dlg = document.querySelector('[data-shortcut-modal="settings"]');
-          if (!dlg || dlg.querySelector('[data-testid="deals-settings-section"]')) return;
-          const navBtn = [...dlg.querySelectorAll('nav button, [role="tab"], button')].find((b) => /生意管家|Business butler/i.test((b.textContent || '').trim()));
-          if (navBtn) navBtn.click();
-        })()`)
-        settingsReady = await browser.evaluate(`Boolean(document.querySelector('[data-shortcut-modal="settings"] [data-testid="deals-settings-section"]'))`)
-        return settingsReady
-      },
-      { timeoutMs: 4000, intervalMs: 120, label: 'deals-settings-section' },
-    )
-    if (!settingsReady) {
-      const diag = await browser.evaluate(`({
-        hasModal: Boolean(document.querySelector('[data-shortcut-modal="settings"]')),
-        menuItems: [...document.querySelectorAll('[role="menuitem"]')].map((e) => (e.textContent || '').trim()),
-      })`)
-      throw new Error(`slim Settings check: deals-settings-section did not appear inside Settings modal: ${JSON.stringify(diag)}`)
-    }
-    const slimAudit = await browser.evaluate<{ hasJump: boolean; hasCrampedLineage: boolean; hasCrampedRules: boolean }>(`({
-      hasJump: Boolean(document.querySelector('[data-testid="settings-open-config-hub-btn"]')),
-      hasCrampedLineage: Boolean(document.querySelector('[data-shortcut-modal="settings"] [data-testid="lineage-card-view"]')),
-      hasCrampedRules: Boolean(document.querySelector('[data-shortcut-modal="settings"] [data-testid="rules-json-preview"]')),
-    })`)
-    if (!slimAudit.hasJump || slimAudit.hasCrampedLineage || slimAudit.hasCrampedRules) {
-      throw new Error(`slim Settings section check failed: ${JSON.stringify(slimAudit)}`)
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-shortcut-modal="settings"]'))`, { timeoutMs: 4000, intervalMs: 100, label: 'settings modal open' })
+    await waitForFrames(browser.evaluate, 2)
+    const settingsAudit = await browser.evaluate<{ hasSection: boolean; hasDealsNav: boolean; navLabels: string[] }>(`(() => {
+      const dlg = document.querySelector('[data-shortcut-modal="settings"]');
+      const navBtns = dlg ? [...dlg.querySelectorAll('nav button, [role="tab"]')] : [];
+      return {
+        hasSection: Boolean(dlg?.querySelector('[data-testid="deals-settings-section"]')),
+        hasDealsNav: navBtns.some((b) => /生意管家|Business butler|管家设置|Butler Settings/i.test((b.textContent || '').trim())),
+        navLabels: navBtns.map((b) => (b.textContent || '').trim()).filter(Boolean),
+      };
+    })()`)
+    if (settingsAudit.hasSection || settingsAudit.hasDealsNav) {
+      throw new Error(`V10 standalone Settings modal must omit deals-butler section: ${JSON.stringify(settingsAudit)}`)
     }
     await browser.screenshot('18-slim-settings-modal.png')
-    await browser.evaluate(`document.querySelector('[data-testid="settings-open-config-hub-btn"]')?.click()`)
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-config-hub"]') && !document.querySelector('[data-shortcut-modal="settings"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'config hub from settings' })
-    const jumpAudit = await browser.evaluate<{ modalClosed: boolean; hubOpened: boolean }>(`({
-      modalClosed: !document.querySelector('[data-shortcut-modal="settings"]'),
-      hubOpened: Boolean(document.querySelector('[data-testid="deals-config-hub"]')),
-    })`)
-    if (!jumpAudit.modalClosed || !jumpAudit.hubOpened) {
-      throw new Error(`slim Settings jump did not close modal and open Config Hub: ${JSON.stringify(jumpAudit)}`)
-    }
-    await browser.evaluate(`document.querySelector('[data-testid="config-hub-return-btn"]')?.click()`)
-    await waitForDom(browser.evaluate, `!document.querySelector('[data-testid="deals-config-hub"]')`, { timeoutMs: 3000, intervalMs: 50, label: 'return from settings hub' })
+    await browser.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`)
+    await waitForDom(browser.evaluate, `!document.querySelector('[data-shortcut-modal="settings"]')`, { timeoutMs: 3000, intervalMs: 80, label: 'settings modal closed' })
     await browser.screenshot('11-dark-launcher-paste.png')
 
     // 10.2 Dark mode drifted active session: expand BOTH "已完成" and "已调用工具" to verify visible ToolView + DeltaStrip + Drift contrast
@@ -1173,9 +1159,9 @@ export function apply(ctx) {
       const btn = [...document.querySelectorAll('button')].find((b) => /收起侧边栏|collapse sidebar|toggle sidebar/i.test(b.getAttribute('aria-label') || b.getAttribute('title') || ''));
       btn?.click();
     })()`)
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-ledger-dock"][data-rail="true"]'))`, { timeoutMs: 4000, intervalMs: 100, label: 'collapsed rail dock' })
-    const railDockCheck = await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-ledger-dock"][data-rail="true"]'))`)
-    if (!railDockCheck) throw new Error('narrow-rail collapsed sidebar missing deals-ledger-dock[data-rail="true"]')
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('button[aria-label="眼前生意"], button[aria-label="Deals"]') && document.querySelector('button[aria-label="管家设置"], button[aria-label="Butler Settings"]'))`, { timeoutMs: 4000, intervalMs: 100, label: 'collapsed rail panellist entries' })
+    const railDockCheck = await browser.evaluate(`Boolean(document.querySelector('button[aria-label="眼前生意"], button[aria-label="Deals"]') && document.querySelector('button[aria-label="管家设置"], button[aria-label="Butler Settings"]'))`)
+    if (!railDockCheck) throw new Error('narrow-rail collapsed sidebar missing 眼前生意 or 管家设置 panellist button')
     await browser.screenshot('13-dark-collapsed-rail.png')
     const clickedRailSearch = await browser.evaluate(`(() => {
       const btn = [...document.querySelectorAll('button')].find((b) => /搜索会话|search sessions/i.test(b.getAttribute('aria-label') || b.getAttribute('title') || ''));
@@ -1218,35 +1204,52 @@ export function apply(ctx) {
     const l1LauncherText = await browser.evaluate<string>(`document.querySelector('[data-testid="deals-intent-launcher"]')?.innerText ?? ''`)
     assertNoBossJargon(l1LauncherText, 'Layer 1 blank cockpit launcher')
 
-    // Check + menu zero jargon
-    await browser.evaluate(`document.querySelector('[data-testid="deals-input-plus-btn"]')?.click()`)
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-input-menu-popover"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'Layer 1 + menu' })
-    const l1PlusText = await browser.evaluate<string>(`document.querySelector('[data-testid="deals-input-menu-popover"]')?.innerText ?? ''`)
-    if (!l1PlusText) throw new Error('Layer 1 composer + menu did not open')
-    assertNoBossJargon(l1PlusText, 'Layer 1 composer + menu')
+    // Check native `+` menu V10 boss-friendly command items & zero jargon
+    await browser.evaluate(`document.querySelector('button[aria-label="添加文件或调用指令"], button[aria-label="Add files or run commands"]')?.click()`)
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-trigger-menu] [role="option"]'))`, { timeoutMs: 5000, intervalMs: 50, label: 'Layer 1 native + menu options' })
+    const l1PlusAudit = await browser.evaluate<{ present: boolean; dealsItems: string[] }>(`(() => {
+      const menu = document.querySelector('[data-trigger-menu]');
+      const opts = menu ? [...menu.querySelectorAll('[role="option"]')].map((o) => (o.textContent || '').trim()) : [];
+      const dealsItems = opts.filter((t) => /做一次全盘经营巡检|打开报价底线试算|引用一单商机|Run full business check-in|Open quote margin sandbox|Mention a deal or quote/i.test(t));
+      return { present: Boolean(menu), dealsItems };
+    })()`)
+    if (!l1PlusAudit.present || l1PlusAudit.dealsItems.length < 3) {
+      throw new Error(`Layer 1 native + menu missing V10 boss-friendly commands: ${JSON.stringify(l1PlusAudit)}`)
+    }
+    assertNoBossJargon(l1PlusAudit.dealsItems.join('\n'), 'Layer 1 native + menu deals items')
     await browser.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`)
     await waitForFrames(browser.evaluate, 2)
 
-    // Click bottom-left icon dock -> verify 1-click full-width deals-config-hub Tab 1 (zero jargon, 3x2 grid, zero overflow)
-    const l1DockBtnText = await browser.evaluate<string>(`document.querySelector('[data-testid="deals-ledger-dock"]')?.innerText ?? ''`)
-    assertNoBossJargon(l1DockBtnText, 'Layer 1 bottom-left config dock')
-    await browser.evaluate(`document.querySelector('[data-testid="deals-ledger-dock"] .dbt-ledger-dock-trigger')?.click()`)
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-common-intake"]'))`, { timeoutMs: 4000, intervalMs: 100, label: 'Config Hub Tab 1' })
-    const l2Audit = await browser.evaluate<{ hubPresent: boolean; present: boolean; cards: number; overflow: number; text: string }>(`(() => {
+    // Click left-sidebar 管家设置 -> verify full-width deals-config-hub Tab 1 (merged sources + lineage, zero jargon, 3x2 grid, raw paths collapsed, zero overflow)
+    const l1DockBtnText = await browser.evaluate<string>(`document.querySelector('button[aria-label="管家设置"], button[aria-label="Butler Settings"]')?.getAttribute('aria-label') ?? ''`)
+    assertNoBossJargon(l1DockBtnText, 'Layer 1 left-sidebar 管家设置 nav')
+    await browser.evaluate(`document.querySelector('button[aria-label="管家设置"], button[aria-label="Butler Settings"]')?.click()`)
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-common-intake"]') && document.querySelector('[data-testid="lineage-card-view"]'))`, { timeoutMs: 4000, intervalMs: 100, label: 'Config Hub Tab 1 merged' })
+    const l2Audit = await browser.evaluate<{ hubPresent: boolean; present: boolean; lineagePresent: boolean; hasOldLineageTab: boolean; rawPathsCollapsed: boolean; cards: number; overflow: number; text: string }>(`(() => {
       const hub = document.querySelector('[data-testid="deals-config-hub"]');
       const el = document.querySelector('[data-testid="deals-common-intake"]');
+      const rawPaths = document.querySelector('[data-testid="lineage-raw-paths"]');
       const cards = el ? el.querySelectorAll('[data-testid="intake-3x2-grid"] > div').length : 0;
       const overflow = hub ? (hub.scrollWidth - hub.clientWidth) : 999;
-      return { hubPresent: Boolean(hub), present: Boolean(el), cards, overflow, text: hub?.innerText ?? '' };
+      return {
+        hubPresent: Boolean(hub),
+        present: Boolean(el),
+        lineagePresent: Boolean(document.querySelector('[data-testid="lineage-card-view"]')),
+        hasOldLineageTab: Boolean(document.querySelector('[data-testid="config-hub-tab-lineage"]')),
+        rawPathsCollapsed: Boolean(rawPaths && rawPaths.open === false),
+        cards,
+        overflow,
+        text: hub?.innerText ?? '',
+      };
     })()`)
-    if (!l2Audit.hubPresent || !l2Audit.present || l2Audit.cards !== 6 || l2Audit.overflow > 2) {
-      throw new Error(`Full-width Config Hub Tab 1 missing, overflowed, or not 3x2 grid (6 cards): ${JSON.stringify(l2Audit)}`)
+    if (!l2Audit.hubPresent || !l2Audit.present || !l2Audit.lineagePresent || l2Audit.hasOldLineageTab || !l2Audit.rawPathsCollapsed || l2Audit.cards !== 6 || l2Audit.overflow > 2) {
+      throw new Error(`Full-width Config Hub Tab 1 merged check failed: ${JSON.stringify(l2Audit)}`)
     }
-    assertNoBossJargon(l2Audit.text, 'Full-width Config Hub Tab 1 common intake')
+    assertNoBossJargon(l2Audit.text, 'Full-width Config Hub Tab 1 common intake + lineage')
     if (l2Audit.text.includes('Notion') || l2Audit.text.includes('Linear')) {
       throw new Error(`Tab 1 common intake must omit Notion/Linear: ${l2Audit.text.slice(0, 300)}`)
     }
-    // Dark-mode WCAG >= 4.5 contrast guard on Config Hub secondary buttons & bottom-left dock title
+    // Dark-mode WCAG >= 4.5 contrast guard on Config Hub header refresh, IT button, and active tab
     const darkHubContrast = await browser.evaluate<Record<string, ContrastSample | null>>(`(() => {
       const readStyle = (sel) => {
         const el = document.querySelector(sel);
@@ -1281,9 +1284,9 @@ export function apply(ctx) {
         return { fg: getComputedStyle(el).color, bg, text: (el.textContent || '').trim() };
       };
       return {
-        returnBtn: readStyle('[data-testid="config-hub-return-btn"]'),
+        refreshBtn: readStyle('[data-testid="deals-ledger-quick-refresh"]'),
         openItBtn: readStyle('[data-testid="intake-open-it-btn"]'),
-        dockTitle: readStyle('[data-testid="deals-ledger-dock"] .dbt-ledger-dock-title'),
+        activeTab: readStyle('[data-testid="config-hub-tab-sources"]'),
       };
     })()`)
     for (const [k, s] of Object.entries(darkHubContrast)) {
@@ -1295,19 +1298,7 @@ export function apply(ctx) {
     }
     await browser.screenshot('15-layer2-common-intake.png')
 
-    // Verify Tab 2 (Read Ledger) & Tab 3 (Business Rules) render full-width with 0 horizontal overflow
-    await browser.evaluate(`document.querySelector('[data-testid="config-hub-tab-lineage"]')?.click()`)
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="lineage-card-view"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'lineage-card-view' })
-    const lineageAudit = await browser.evaluate<{ present: boolean; overflow: number }>(`(() => {
-      const hub = document.querySelector('[data-testid="deals-config-hub"]');
-      return {
-        present: Boolean(document.querySelector('[data-testid="lineage-card-view"]')),
-        overflow: hub ? (hub.scrollWidth - hub.clientWidth) : 999,
-      };
-    })()`)
-    if (!lineageAudit.present || lineageAudit.overflow > 2) {
-      throw new Error(`Config Hub Tab 2 lineage failed or overflowed: ${JSON.stringify(lineageAudit)}`)
-    }
+    // Verify Tab 2 (Business Rules) renders full-width with 0 horizontal overflow (Lineage already verified in Tab 1)
     await browser.evaluate(`document.querySelector('[data-testid="config-hub-tab-rules"]')?.click()`)
     await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="archetype-hub-view"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'archetype-hub-view' })
     const rulesAudit = await browser.evaluate<{ present: boolean; archPresent: boolean; cardCount: number; drawerPresent: boolean; drawerCollapsed: boolean; leaked: string[]; overflow: number }>(`(() => {
@@ -1436,10 +1427,10 @@ export function apply(ctx) {
     }
     await browser.screenshot('17-layer3-it-firewall.png')
 
-    // Mobile 390px zero-horizontal-overflow check across all 4 Config Hub tabs (including Tab 4 IT mapping & firewall)
+    // Mobile 390px zero-horizontal-overflow check across all 3 V10 Config Hub tabs
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
     await waitForFrames(browser.evaluate, 3)
-    for (const tabKey of ['sources', 'lineage', 'rules', 'advanced'] as const) {
+    for (const tabKey of ['sources', 'rules', 'advanced'] as const) {
       await browser.evaluate(`document.querySelector('[data-testid="config-hub-tab-${tabKey}"]')?.click()`)
       await waitForFrames(browser.evaluate, 3)
       if (tabKey === 'advanced') {
@@ -1470,10 +1461,10 @@ export function apply(ctx) {
       return { disabled: Boolean(btn && btn.disabled), label: btn?.textContent ?? '' };
     })()`)
     if (!missingBundleAudit.disabled) throw new Error(`missing connector bundle connect button must be disabled (BUG-108): ${JSON.stringify(missingBundleAudit)}`)
-    await browser.evaluate(`document.querySelector('[data-testid="config-hub-return-btn"]')?.click()`)
+    await browser.evaluate(`document.querySelector('button[aria-label="眼前生意"], button[aria-label="Deals"]')?.click()`)
     await waitForDom(browser.evaluate, `!document.querySelector('[data-testid="deals-config-hub"]')`, { timeoutMs: 3000, intervalMs: 50, label: 'returned from hub' })
     const hubAfterReturn = await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-config-hub"]'))`)
-    if (hubAfterReturn) throw new Error('config-hub-return-btn did not return to session from deals-config-hub')
+    if (hubAfterReturn) throw new Error('left-sidebar 眼前生意 did not return from deals-config-hub')
     await browser.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`)
     await waitForFrames(browser.evaluate, 2)
 

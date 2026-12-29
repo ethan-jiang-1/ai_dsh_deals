@@ -212,12 +212,12 @@ test('dsh-bridge.ts exists and exposes real-DSH-aligned helpers without phantom 
   assert.equal(bridge.formatRemoteCommandError(new Error('boom')).includes('[object Object]'), false)
 })
 
-test('shared mode isolation: 29 static slots only, zero brand/title/favicon/whale/landing hijacks; standalone activates 36 and cleans up', () => {
+test('shared mode isolation: 27 static slots only, zero brand/title/favicon/whale/landing hijacks; standalone activates 35 and cleans up', () => {
   const env = loadClientBundle({ initialPanelId: null, title: 'DeepSeek Harness', iconHref: '/dsh.svg' })
   try {
     env.plugin.fusionStore.setSnapshotData({ ok: true, shellMode: 'shared' })
     const sharedSlots = env.activeRegs().map((r) => r.opts.name)
-    assert.equal(sharedSlots.length, 29, `shared mode must register only 29 static slots, got ${sharedSlots.length}: ${sharedSlots.join(',')}`)
+    assert.equal(sharedSlots.length, 27, `shared mode must register only 27 static slots, got ${sharedSlots.length}: ${sharedSlots.join(',')}`)
     for (const forbidden of [
       'sidebar.brand.mark',
       'sidebar.brand.name',
@@ -229,19 +229,22 @@ test('shared mode isolation: 29 static slots only, zero brand/title/favicon/whal
       assert.equal(sharedSlots.includes(forbidden), false, `shared mode must not register ${forbidden}`)
     }
     assert.equal(env.activeRegs().some((r) => r.opts.name === 'main' && r.opts.key === 'deals-config-hub'), false)
+    assert.equal(env.activeRegs().some((r) => r.opts.name === 'settings.section' && r.opts.id === 'deals-butler'), true, 'shared mode keeps settings.section summary')
     assert.equal(env.fakeDoc.title, 'DeepSeek Harness', 'shared mode must not mutate document.title')
     assert.equal(env.linkEl.getAttribute('href'), '/dsh.svg', 'shared mode must not replace favicon')
     assert.deepEqual(env.selectPanelCalls, [], 'shared mode must never auto-select deals home panel')
 
-    // Switching to standalone registers the 7 standalone slots (29 + 7 = 36) and applies brand
+    // Switching to standalone unmounts settings.section (-1) and registers 9 standalone slots (27 - 1 + 9 = 35)
     env.plugin.fusionStore.setSnapshotData({ ok: true, shellMode: 'standalone' })
-    assert.equal(env.activeRegs().length, 36, `standalone mode must register 36 active slots, got ${env.activeRegs().length}`)
+    assert.equal(env.activeRegs().length, 35, `standalone mode must register 35 active slots, got ${env.activeRegs().length}`)
+    assert.equal(env.activeRegs().some((r) => r.opts.name === 'settings.section' && r.opts.id === 'deals-butler'), false)
     assert.equal(env.fakeDoc.title, '生意管家')
     assert.notEqual(env.linkEl.getAttribute('href'), '/dsh.svg')
 
-    // Returning to shared disposes all 7 standalone slots and restores document title & favicon
+    // Returning to shared disposes all standalone slots, restores settings.section, document title & favicon
     env.plugin.fusionStore.setSnapshotData({ ok: true, shellMode: 'shared' })
-    assert.equal(env.activeRegs().length, 29)
+    assert.equal(env.activeRegs().length, 27)
+    assert.equal(env.activeRegs().some((r) => r.opts.name === 'settings.section' && r.opts.id === 'deals-butler'), true)
     assert.equal(env.fakeDoc.title, 'DeepSeek Harness')
     assert.equal(env.linkEl.getAttribute('href'), '/dsh.svg')
   } finally {

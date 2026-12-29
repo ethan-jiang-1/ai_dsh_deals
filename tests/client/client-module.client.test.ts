@@ -75,12 +75,11 @@ test('client module registers the panel and sidebar entry and uses the configure
     },
   }
   plugin.apply(ctx)
-  // Initial/shared mode registers only the 29 shared-safe static slots (zero brand or landing hijack)
+  // Initial/shared mode registers only the 27 shared-safe static slots (zero brand or landing hijack)
   assert.deepEqual(registrations.map((item) => [item.name, item.key ?? item.id ?? '']).sort(), [
     ['conversation.composer.dock', 'deals-composer-dock'],
     ['conversation.hero.frame', 'deals-hero-frame'],
     ['conversation.input.dock', 'deals-intent-dock'],
-    ['conversation.input.left', 'deals-quick-menu'],
     ['conversation.input.placeholder', ''],
     ['conversation.input.right', 'deals-companion-btn'],
     ['conversation.session.header.actions', 'deals-anchor-capsule'],
@@ -88,7 +87,6 @@ test('client module registers the panel and sidebar entry and uses the configure
     ['main', 'deals'],
     ['settings.section', 'deals-butler'],
     ['shell.overlay', 'deals-connector-overlay'],
-    ['sidebar.footer.action', 'deals-ledger-dock'],
     ['sidebar.panellist', 'deals'],
     ['sidebar.panellist.trailing', 'deals'],
     ['sidebar.right.pane.tab', '@local/dsh-deals-butler/dossier'],
@@ -109,9 +107,9 @@ test('client module registers the panel and sidebar entry and uses the configure
   ])
   assert.deepEqual(selectedPanels, [], 'initial/shared mode must NOT hijack active panel')
 
-  // Switching to standalone mounts the 7 dynamic standalone slots (29 + 7 = 36) and lands on deals
+  // Switching to standalone mounts the 9 dynamic standalone slots (27 static + 9 dynamic = 36 register calls; settings.section unmounts leaving 35 active) and lands on deals
   plugin.fusionStore.setSnapshotData({ ok: true, shellMode: 'standalone' })
-  assert.equal(registrations.length, 36, 'standalone mode must register 29 static + 7 dynamic slots')
+  assert.equal(registrations.length, 36, 'standalone mode must make 27 static + 9 dynamic register calls (35 active after settings.section unmounts)')
   const placeholderReg = registrations.find((item) => item.name === 'conversation.input.placeholder')
   assert.equal(typeof placeholderReg?.select, 'function', 'chain slot conversation.input.placeholder must provide select()')
   assert.equal(placeholderReg?.priority, -1)
@@ -274,13 +272,13 @@ test('client plugin registration unwinds on dispose and reapplies without duplic
 
   plugin.apply(ctx)
   assert.equal(locales, 1)
-  assert.equal(slots, 29, 'initial/shared mode registers 29 shared-safe static slots once')
+  assert.equal(slots, 27, 'initial/shared mode registers 27 shared-safe static slots once')
   for (const dispose of disposers.splice(0)) dispose()
   assert.equal(locales, 0)
   assert.equal(slots, 0)
   plugin.apply(ctx)
   assert.equal(locales, 1)
-  assert.equal(slots, 29, 'reapplying must not double-register any slot')
+  assert.equal(slots, 27, 'reapplying must not double-register any slot')
 })
 
 test('view model does not call missing/empty or unverified risk data a clean bill of health', () => {

@@ -53,6 +53,12 @@
 - id: terminal-controller
   disabled: true
 
+# V10: hide the permission-preset dropdown, settings row, and /permission command
+# in the standalone business shell. Backend `permission.defaultPreset: read-only`
+# and `deals-guard` remain enforced; shared profiles stay untouched.
+- id: ui-permission
+  disabled: true
+
 # Remove developer execution trajectory tab in standalone business shell;
 # replaced by the boss-facing `deals-session-desk` conversation.view tab.
 - id: ui-trajectory
