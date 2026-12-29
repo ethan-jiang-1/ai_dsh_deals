@@ -2,8 +2,8 @@
  * Browser-safe Entry/Exit Gate state machine for v2 Multi-Role Workflows.
  * Strictly zero `node:*` imports, zero external packages, zero explicit `any`.
  */
-import { evaluatePredicate, type DealArchetypeId } from '../../deal-economics-core.ts'
-import { assertValidEvaluationResult, isPlainRecord, sanitizeShortLabel, validatePredicate } from '../../policy/values.ts'
+import { assertValidEvaluationResult, evaluatePredicate, isPlainRecord, type DealArchetypeId } from '../../deal-economics-core.ts'
+import { sanitizeShortLabel, validatePredicate } from '../../policy/values.ts'
 import type {
   EntryGateFailAction,
   ExitGateFailAction,

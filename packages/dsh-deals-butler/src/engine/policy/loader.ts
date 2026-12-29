@@ -1,10 +1,8 @@
 /**
  * Node-only blueprint loader entrypoint for the `policy` deep module.
- * Kept separate from `store.ts` so `archetype-override-store.ts` stays strictly acyclic.
  */
 export {
   computeArchetypeOverlayStamp,
-  hasSymlinkSegmentSync,
   loadLayer0ExampleDeals,
   resolveLayer0ArchetypesDir,
   resolveSafeOverlayDirSync,
@@ -13,7 +11,6 @@ export {
 export {
   loadArchetypeBlueprints,
   type ArchetypeRegistryLike,
-  type ArchetypeRegistrySnapshotLike,
   type Layer2ArchetypeOverride,
   type LoadArchetypeOptions,
   type LoadedArchetypesBundle,

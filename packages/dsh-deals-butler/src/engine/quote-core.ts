@@ -12,7 +12,25 @@
  */
 
 import { verdictToCode, type VerdictCode } from './i18n-codes.ts'
-import { normalizeGroupedDecimalText } from './money.ts'
+import {
+  formatBpsAsPercentInput,
+  formatBpsBig,
+  formatCentsBig,
+  formatPersonDays,
+  formatSignedBpsBig,
+  formatSignedCentsBig,
+  formatWanFromCents,
+  normalizeGroupedDecimalText,
+} from './money.ts'
+export {
+  formatBpsAsPercentInput,
+  formatBpsBig,
+  formatCentsBig,
+  formatPersonDays,
+  formatSignedBpsBig,
+  formatSignedCentsBig,
+  formatWanFromCents,
+}
 import { DEFAULT_RULES, RULE_LIMITS } from './rules-core.ts'
 import { redactErrorText } from './schema-boundary.ts'
 
@@ -330,84 +348,6 @@ function groupThousands(digits: string): string {
   return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
 }
 
-/** Format cents as CNY; keeps `-¥` on negative sub-yuan values and `—` for null. */
-export function formatCentsBig(
-  cents: bigint | number | null | undefined,
-  alwaysDecimals = false,
-): string {
-  if (cents === null || cents === undefined) return '—'
-  if (typeof cents === 'number' && !Number.isSafeInteger(cents)) return '—'
-  const val = typeof cents === 'bigint' ? cents : BigInt(cents)
-  const negative = val < 0n
-  const abs = negative ? -val : val
-  const yuan = abs / 100n
-  const fen = abs % 100n
-  const tail = alwaysDecimals || fen !== 0n ? `.${fen.toString().padStart(2, '0')}` : ''
-  return `${negative ? '-' : ''}¥${groupThousands(yuan.toString())}${tail}`
-}
-
-export function formatSignedCentsBig(
-  cents: bigint | number | null | undefined,
-  alwaysDecimals = false,
-): string {
-  if (cents === null || cents === undefined) return '—'
-  if (typeof cents === 'number' && !Number.isSafeInteger(cents)) return '—'
-  const val = typeof cents === 'bigint' ? cents : BigInt(cents)
-  if (val === 0n) return formatCentsBig(0n, alwaysDecimals)
-  return val > 0n ? `+${formatCentsBig(val, alwaysDecimals)}` : formatCentsBig(val, alwaysDecimals)
-}
-
-export function formatWanFromCents(cents: bigint | number | null | undefined): string {
-  if (cents === null || cents === undefined) return '—'
-  if (typeof cents === 'number' && !Number.isSafeInteger(cents)) return '—'
-  const val = typeof cents === 'bigint' ? cents : BigInt(cents)
-  const negative = val < 0n
-  const abs = negative ? -val : val
-  const hundredthsWan = roundedDivBig(abs * 100n, 1_000_000n)
-  const whole = hundredthsWan / 100n
-  const frac = hundredthsWan % 100n
-  const tail = frac === 0n ? '' : `.${frac.toString().padStart(2, '0')}`.replace(/0$/, '')
-  return `${negative ? '-' : ''}${groupThousands(whole.toString())}${tail} 万`
-}
-
-export function formatBpsBig(bps: bigint | number | null | undefined): string {
-  if (bps === null || bps === undefined) return '—'
-  if (typeof bps === 'number' && !Number.isSafeInteger(bps)) return '—'
-  const val = typeof bps === 'bigint' ? bps : BigInt(bps)
-  const negative = val < 0n
-  const abs = negative ? -val : val
-  const whole = abs / 100n
-  const frac = abs % 100n
-  return `${negative ? '-' : ''}${whole.toString()}.${frac.toString().padStart(2, '0')}%`
-}
-
-export function formatSignedBpsBig(bps: bigint | number | null | undefined): string {
-  if (bps === null || bps === undefined) return '—'
-  if (typeof bps === 'number' && !Number.isSafeInteger(bps)) return '—'
-  const val = typeof bps === 'bigint' ? bps : BigInt(bps)
-  return val > 0n ? `+${formatBpsBig(val)}` : formatBpsBig(val)
-}
-
-export function formatPersonDays(hundredths: number | null | undefined): string {
-  if (hundredths === null || hundredths === undefined || !Number.isSafeInteger(hundredths)) return '—'
-  const neg = hundredths < 0
-  const abs = Math.abs(hundredths)
-  const whole = Math.floor(abs / 100)
-  const frac = abs % 100
-  return `${neg ? '-' : ''}${groupThousands(String(whole))}${frac === 0 ? '' : `.${String(frac).padStart(2, '0')}`}`
-}
-
-/** Exact integer bps → editable percent input string (e.g. 6250 -> '62.5', 6000 -> '60'). */
-export function formatBpsAsPercentInput(bps: number | null | undefined): string {
-  if (bps === null || bps === undefined || !Number.isSafeInteger(bps)) return '0'
-  const neg = bps < 0
-  const abs = Math.abs(bps)
-  const whole = Math.floor(abs / 100)
-  const frac = abs % 100
-  if (frac === 0) return `${neg ? '-' : ''}${whole}`
-  return `${neg ? '-' : ''}${whole}.${String(frac).padStart(2, '0').replace(/0$/, '')}`
-}
-
 /** Parse person-days text (up to 2 decimals = exact integer hundredths, 0..100,000 days). */
 export function parsePersonDaysInputToHundredths(
   raw: string,
@@ -586,7 +526,8 @@ function resolveQuoteOverlay(
   return isQuoteOverlaySpec(adjustersOrOverlay) ? adjustersOrOverlay : undefined
 }
 
-function evalQuotePredicate(
+/** Single-owner declarative clause predicate evaluator shared across quote, economics, and workflows. */
+export function evaluatePredicate(
   predicate: QuoteClausePredicate | null | undefined,
   metrics: ReadonlyMap<string, number | boolean | string>,
   depth = 0,
@@ -595,8 +536,8 @@ function evalQuotePredicate(
   if ('items' in predicate) {
     if (!Array.isArray(predicate.items)) return false
     return predicate.op === 'and'
-      ? predicate.items.every((item) => evalQuotePredicate(item, metrics, depth + 1))
-      : predicate.items.some((item) => evalQuotePredicate(item, metrics, depth + 1))
+      ? predicate.items.every((item) => evaluatePredicate(item, metrics, depth + 1))
+      : predicate.items.some((item) => evaluatePredicate(item, metrics, depth + 1))
   }
   if (typeof predicate.metric !== 'string') return false
   if (predicate.metric === 'always') return predicate.value === true
@@ -638,7 +579,7 @@ export function applyQuoteOverlayClauses(
     if (!rule || typeof rule !== 'object' || rule.enabled !== true) continue
     if (typeof rule.id !== 'string' || rule.id.trim() === '') continue
     if (disabledSet.has(rule.id) || (rule.id.startsWith('fixed.') && disabledSet.has(rule.id.slice(6)))) continue
-    if (!evalQuotePredicate(rule.when, metrics)) continue
+    if (!evaluatePredicate(rule.when, metrics)) continue
     const nextItem: MustNegotiateItem = {
       key: rule.id,
       label: typeof rule.label === 'string' ? rule.label : rule.id,
@@ -656,7 +597,7 @@ export function applyQuoteOverlayClauses(
 function isValidQuoteAdjuster(adj: unknown): adj is QuoteCostAdjusterSpec {
   if (!adj || typeof adj !== 'object' || Array.isArray(adj)) return false
   const rec = adj as Record<string, unknown>
-  if (rec.enabled === false) return false
+  if (rec.enabled !== true) return false
   if (typeof rec.id !== 'string' || rec.id.trim() === '') return false
   if (typeof rec.label !== 'string' || rec.label.trim() === '') return false
   if (rec.kind !== 'cost' && rec.kind !== 'credit') return false
@@ -682,31 +623,46 @@ export function computeQuoteAdjusterDeltaBig(
     readonly revExVatCents: bigint
     readonly quoteGrossCents: bigint
     readonly directCostCents: bigint
+    readonly bomExVatCents?: bigint
   },
-): { readonly totalAdjusterCostCents: bigint; readonly items: readonly QuoteAdjusterDelta[] } {
+): {
+  readonly totalAdjusterCostCents: bigint
+  readonly fixedCentsCost: bigint
+  readonly rateCost: bigint
+  readonly items: readonly QuoteAdjusterDelta[]
+} {
   if (!Array.isArray(adjusters) || adjusters.length === 0) {
-    return { totalAdjusterCostCents: 0n, items: [] }
+    return { totalAdjusterCostCents: 0n, fixedCentsCost: 0n, rateCost: 0n, items: [] }
   }
   let totalAdjusterCostCents = 0n
+  let fixedCentsCost = 0n
+  let rateCost = 0n
   const items: QuoteAdjusterDelta[] = []
   for (const adj of adjusters) {
     if (!isValidQuoteAdjuster(adj)) continue
     let magnitude = 0n
     if (adj.basis === 'fixedCents') {
       magnitude = BigInt(adj.fixedCents)
-    } else {
-      const basisCents = adj.basis === 'revExVat'
-        ? bases.revExVatCents
-        : adj.basis === 'quoteGross'
-          ? bases.quoteGrossCents
-          : bases.directCostCents
-      magnitude = mulDivRoundBig(basisCents, BigInt(adj.rateBps), 10000n)
+      const signedCost = adj.kind === 'credit' ? -magnitude : magnitude
+      fixedCentsCost += signedCost
+      totalAdjusterCostCents += signedCost
+      items.push({ id: adj.id, label: adj.label, kind: adj.kind, amountCents: signedCost })
+      continue
     }
+    const basisCents = adj.basis === 'revExVat'
+      ? bases.revExVatCents
+      : adj.basis === 'quoteGross'
+        ? bases.quoteGrossCents
+        : adj.basis === 'bomExVat'
+          ? (bases.bomExVatCents ?? bases.directCostCents)
+          : bases.directCostCents
+    magnitude = mulDivRoundBig(basisCents, BigInt(adj.rateBps), 10000n)
     const signedCost = adj.kind === 'credit' ? -magnitude : magnitude
+    rateCost += signedCost
     totalAdjusterCostCents += signedCost
     items.push({ id: adj.id, label: adj.label, kind: adj.kind, amountCents: signedCost })
   }
-  return { totalAdjusterCostCents, items }
+  return { totalAdjusterCostCents, fixedCentsCost, rateCost, items }
 }
 
 /** Quote costs folded with optional closed-set blueprint cost/credit adjusters. */
@@ -991,27 +947,30 @@ export function evaluateSingleQuote(
  * Rounds half away from zero to basis points using exact BigInt arithmetic (BUG-257).
  */
 export function evaluateHistoryDeviationBps(
-  currentPersonDaysHundredths: number,
-  baselinePersonDaysHundredths: number,
+  currentValue: number,
+  baselineValue: number,
   thresholdBps: number,
+  mode: 'under-estimate' | 'symmetric' = 'under-estimate',
 ): { deviationBps: bigint; triggered: boolean } | null {
   if (
-    !Number.isSafeInteger(currentPersonDaysHundredths)
-    || !Number.isSafeInteger(baselinePersonDaysHundredths)
-    || baselinePersonDaysHundredths <= 0
+    !Number.isSafeInteger(currentValue)
+    || !Number.isSafeInteger(baselineValue)
+    || baselineValue <= 0
     || !Number.isSafeInteger(thresholdBps)
     || thresholdBps < 0
   ) {
     return null
   }
   const deviationBps = mulDivRoundBig(
-    BigInt(currentPersonDaysHundredths - baselinePersonDaysHundredths),
+    BigInt(currentValue - baselineValue),
     10000n,
-    BigInt(baselinePersonDaysHundredths),
+    BigInt(baselineValue),
   )
+  const thresholdBig = BigInt(thresholdBps)
+  const absDev = deviationBps < 0n ? -deviationBps : deviationBps
   return {
     deviationBps,
-    triggered: deviationBps <= -BigInt(thresholdBps),
+    triggered: mode === 'symmetric' ? absDev >= thresholdBig : deviationBps <= -thresholdBig,
   }
 }
 

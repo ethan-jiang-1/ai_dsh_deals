@@ -5,6 +5,7 @@
 | 卡 | 结论与去向 | 日期 |
 |---|---|---|
 | [Wave 0：快闭环、零 Flake 与反 Goodhart 门禁底座](2026-12-29-01-fast-honest-loop-and-anti-goodhart-gates.md) | 已结；文书解耦、`unverified` 免盖章、禁代码卡 `审查：跳过`（51 历史白名单）、域级导出/重复导出棘轮、`no-conditional-hook-call`、`tests/` `any`/AST `client-hooks` 棘轮、默认正常优先级 + `0.6` worker、`check:full` 单次 build、`BUG-347` 双层目录与 arming 复检、`connector-lifecycle-union` 单次 `ts.createProgram`（`1.21s`）；两轮 `Spec ∥ Standards` 双轴审查通过，`pnpm check:full` exit 0（`1385/1385`、`gate-negative` `112/112` `52.1s`） | 2026-12-29 |
+| [Wave 1A：引擎 / Policy / Workflow 现存缺陷修复与单源真相统一](2026-12-29-02-fix-live-engine-policy-workflow-bugs-and-truth-unification.md) | 已结；P0 #6 阻塞未知降级/安全整数 `BigInt` 顺序/脱敏 fallback、P1 #7 保留 Layer 0 等值覆写、P1 #8 Policy 三分身收编（40 MiB、磁盘/L2 校验与 L1 审计保留）、P1 #9 `hostSteps` 止停线与去 0 注入、P2 #4 删死汇总与前置校验、`quote.ts` 单源、删除 4 重复门面实现 `domainExports dupExtra 0/0/0`、`HomeSnapshot` 与纯 BigInt `money.ts`；`Spec ∥ Standards` + Delta `PASS`，`1395/1395`（`47.48s`）、`gate-negative 112/112`（`24.0s`）、`check:runtime`（`93.70s`）、`dist-smoke` 全绿 | 2026-12-29 |
 | [研发 backlog 工作流落地](2026-12-17-backlog-workflow-adoption.md) | backlog 工作流落地；持久决定按后续用户指示改为 DSH 原生 Agent Notes | 2026-12-17 |
 | [生意管家 V0.1 框架初始交付](2026-12-17-v01-framework-initial-delivery.md) | 框架 bundle、引擎、独立 harness 与 Agent Notes 门禁落地；见 [验证记录](../../../docs/verification/VERIFICATION.md) | 2026-12-17 |
 | [第一版 UX/UI 原型与界面方向](2026-12-17-ux-ui-v1-prototype.md) | 设计输入并入研究和 01；设计演进见 [UI/UX 设计演进](../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md) | 2026-12-17 |

@@ -1,16 +1,16 @@
+import { resolve } from 'node:path'
 import { normalizeAsOf, parseIsoDate } from './dates.ts'
 import {
   structuredMessage,
-  verdictToCode,
   type AssumptionMessageCode,
   type QuoteVerdictMessageCode,
   type StructuredMessage,
   type VerdictCode,
 } from './i18n-codes.ts'
-import { tableEvidence, type LoadedTable, type TableRowRecord } from './ledger/evidence.ts'
+import { tableEvidence, type TableRowRecord } from './ledger/evidence.ts'
 import { loadContext, sliceLoadedContext } from './ledger/context.ts'
 import { type WorkspaceLedger } from './ledger/workspace.ts'
-import { dedupeById } from './ledger/index.ts'
+import { dedupeById } from './ledger/contract.ts'
 import {
   formatBps,
   formatCents,
@@ -23,15 +23,15 @@ import {
   parsePercentToBps,
 } from './money.ts'
 import {
-  computeMustNegotiate,
   computeQuoteCostsWithAdjustersBig,
-  solvePriceAtMarginBig,
+  evaluateHistoryDeviationBps,
+  evaluateSingleQuote,
   type QuoteCalcInput,
   type QuoteCostAdjusterSpec,
 } from './quote-core.ts'
 import { loadArchetypeBlueprints, type LoadedArchetypesBundle } from './policy/loader.ts'
 import { FIXED_DELIVERY_THRESHOLD_KEYS, extractBlueprintOverlay, resolveEffectivePolicy } from './policy/index.ts'
-import { applyOverlayClauses, type DealBlueprintOverlayItem, type DealClause } from './deal-economics-core.ts'
+import { type DealBlueprintOverlayItem } from './deal-economics-core.ts'
 import { parseBoolean } from './values.ts'
 
 const MAX_SAFE_BIG = BigInt(Number.MAX_SAFE_INTEGER)
@@ -221,62 +221,6 @@ export function computeQuoteCosts(input: QuoteCalcInput, adjusters?: readonly Qu
   }
 }
 
-function solvePriceAtMargin(
-  input: QuoteCalcInput,
-  marginBps: number,
-  fixedCosts: number,
-  adjusters?: readonly QuoteCostAdjusterSpec[],
-): { readonly priceCents: number; readonly marginBps: number | null; readonly reason?: undefined } | { readonly priceCents: null; readonly reason: string } {
-  const solved = solvePriceAtMarginBig(input, marginBps, BigInt(fixedCosts), adjusters)
-  if (solved.priceCents === null) {
-    return { priceCents: null, reason: solved.reason ?? '无法求出目标毛利率对应的报价。' }
-  }
-  const priceCents = toSafeNumberOrNull(solved.priceCents)
-  if (priceCents === null) {
-    return { priceCents: null, reason: '计算出的价格超出安全整数范围。' }
-  }
-  return { priceCents, marginBps: toSafeNumberOrNull(solved.marginBps) }
-}
-
-interface ComputedQuoteCostsSummary {
-  readonly revenueExVatCents: number
-  readonly vatCents: number
-  readonly laborCostCents: number
-  readonly warrantyCostCents: number
-  readonly financingCostCents: number
-  readonly taxSurchargeCents: number
-  readonly totalCostCents: number
-  readonly grossProfitCents: number
-  readonly grossMarginBps: number | null
-}
-
-function mustNegotiateFor({ values, rules, check, targetPriceCents, floorPriceCents }: {
-  readonly values: QuoteCalcInput
-  readonly rules: { readonly quote: QuoteRules }
-  readonly check: ComputedQuoteCostsSummary
-  readonly targetPriceCents: number | null
-  readonly floorPriceCents: number | null
-}) {
-  return computeMustNegotiate(
-    values,
-    rules.quote,
-    {
-      revenueExVatCents: BigInt(check.revenueExVatCents),
-      vatCents: BigInt(check.vatCents),
-      laborCostCents: BigInt(check.laborCostCents),
-      warrantyCostCents: BigInt(check.warrantyCostCents),
-      financingCostCents: BigInt(check.financingCostCents),
-      taxSurchargeCents: BigInt(check.taxSurchargeCents),
-      totalCostCents: BigInt(check.totalCostCents),
-      grossProfitCents: BigInt(check.grossProfitCents),
-      grossMarginBps: check.grossMarginBps === null ? null : BigInt(check.grossMarginBps),
-    },
-    { priceCents: floorPriceCents === null ? null : BigInt(floorPriceCents), marginBps: null },
-    { priceCents: targetPriceCents === null ? null : BigInt(targetPriceCents), marginBps: null },
-    false,
-  )
-}
-
 export interface QuoteTableLike {
   readonly name?: string
   readonly status: string
@@ -346,11 +290,12 @@ function historyDeviation({ history, historyRows, quote, rules, unknowns }: {
   ]
   const threshold = rules.quote.historyDeviationThresholdBps
   const items = metrics.map((metric) => {
-    const deviationBps = metric.baseline === null || metric.baseline === 0
+    const dev = metric.baseline === null
       ? null
-      : mulDivRound(metric.current - metric.baseline, 10000, metric.baseline)
-    const flagged = deviationBps !== null && Math.abs(deviationBps) >= threshold
-    if (deviationBps !== null && Math.abs(deviationBps) >= threshold) {
+      : evaluateHistoryDeviationBps(metric.current, metric.baseline, threshold, 'symmetric')
+    const deviationBps = dev === null ? null : toSafeNumberOrNull(dev.deviationBps)
+    const flagged = dev?.triggered === true
+    if (flagged && deviationBps !== null) {
       unknowns.push(unknown(`历史偏差 · ${metric.label}`, `${metric.currentText} 相对同类中位数 ${metric.baselineText} 偏离 ${formatBps(deviationBps)}`, '核对人天、单价或工期估算'))
     }
     return {
@@ -421,7 +366,8 @@ export function computeQuote(quote: ParsedQuoteRecord, context: ComputeQuoteCont
   const values = quote.values as QuoteCalcInput
   const quoteDate = quote.values.quoteDate ?? null
   const enabledAdjusters = fixedOverlay?.costAdjusters?.filter((a) => a.enabled)
-  const baseBig = computeQuoteCostsWithAdjustersBig(values, enabledAdjusters)
+  const evaluated = evaluateSingleQuote(values, quoteRules, fixedOverlay)
+  const baseBig = evaluated.costs
   const base = {
     revenueExVatCents: toSafeNumber(baseBig.revenueExVatCents, '不含税收入'),
     vatCents: toSafeNumber(baseBig.vatCents, '增值税额'),
@@ -433,99 +379,56 @@ export function computeQuote(quote: ParsedQuoteRecord, context: ComputeQuoteCont
     grossProfitCents: toSafeNumber(baseBig.grossProfitCents, '真实毛利'),
     grossMarginBps: toSafeNumberOrNull(baseBig.grossMarginBps),
   }
-  const fixedCosts = values.directCostCents + base.laborCostCents + base.financingCostCents
-  const floor = solvePriceAtMargin(values, quoteRules.floorMarginBps, fixedCosts, enabledAdjusters)
-  const target = solvePriceAtMargin(values, quoteRules.targetMarginBps, fixedCosts, enabledAdjusters)
+  const floorPriceCents = evaluated.floor.priceCents === null ? null : toSafeNumberOrNull(evaluated.floor.priceCents)
+  const targetPriceCents = evaluated.target.priceCents === null ? null : toSafeNumberOrNull(evaluated.target.priceCents)
+  const floorReason = evaluated.floor.reason ?? '计算出的价格超出安全整数范围。'
+  const targetReason = evaluated.target.reason ?? '计算出的价格超出安全整数范围。'
   const unknowns = []
   if (values.scopeDefined === null) {
     unknowns.push(unknown('范围边界', '报价单没有写明范围边界是否明确', '确认范围上限与排除项'))
   }
-  if (floor.priceCents === null) unknowns.push(unknown('报价底线', floor.reason))
-  if (target.priceCents === null) unknowns.push(unknown('目标毛利报价', target.reason))
+  if (floorPriceCents === null) unknowns.push(unknown('报价底线', floorReason))
+  if (targetPriceCents === null) unknowns.push(unknown('目标毛利报价', targetReason))
   if (base.grossMarginBps === null) unknowns.push(unknown('真实毛利率',
     base.revenueExVatCents === 0 ? '不含税收入为 0，无法计算毛利率' : '真实毛利率超出安全整数范围，无法给出数值'))
 
-  const check = {
-    ...base,
-    floorPriceCents: floor.priceCents,
-    targetPriceCents: target.priceCents,
-    grossMarginBps: base.grossMarginBps,
-  }
-  const rawMustNegotiate = mustNegotiateFor({
-    values,
-    rules,
-    check,
-    targetPriceCents: target.priceCents,
-    floorPriceCents: floor.priceCents,
-  })
-  const baseClauses: DealClause[] = rawMustNegotiate.map((item) => ({
-    key: `fixed.${item.key}`,
-    severity: item.key === 'price' || item.key === 'scope' ? 'danger' : 'warn',
-    params: { label: item.label, demand: item.demand },
+  const mustNegotiate = evaluated.mustNegotiate.map((item) => ({
+    key: item.key.startsWith('fixed.') ? item.key.slice(6) : item.key,
+    label: item.label,
+    demand: item.demand,
   }))
-  const metrics = new Map<string, number | boolean | string>()
-  metrics.set('always', true)
-  if (base.grossMarginBps !== null) metrics.set('marginBps', base.grossMarginBps)
-  metrics.set('advanceRatioBps', values.advanceRatioBps)
-  metrics.set('warrantyYears', values.warrantyYears)
-  metrics.set('fundingDays', values.fundingDays)
-  if (values.scopeDefined !== null && values.scopeDefined !== undefined) metrics.set('scopeDefined', values.scopeDefined)
-  if (values.plannedDurationDays !== undefined) metrics.set('plannedDurationDays', values.plannedDurationDays)
-  const effectiveClauses = fixedOverlay
-    ? applyOverlayClauses(baseClauses, fixedOverlay, metrics, true)
-    : baseClauses
-  const mustNegotiate = fixedOverlay
-    ? effectiveClauses.map((clause) => ({
-      key: clause.key.startsWith('fixed.') ? clause.key.slice(6) : clause.key,
-      label: typeof clause.params?.label === 'string' ? clause.params.label : clause.key,
-      demand: typeof clause.params?.demand === 'string' ? clause.params.demand : '',
-    }))
-    : rawMustNegotiate
   const mustNegotiateText = mustNegotiate.length === 0
     ? (base.grossMarginBps === null
         ? '必须谈的条款：真实毛利率无法计算，先补齐报价金额与成本'
         : '必须谈的条款：无（按当前条款和假设，已达到目标毛利）')
     : `必须谈的条款：${mustNegotiate.map((item) => `${item.label}（${item.demand}）`).join('；')}`
 
-  let verdict: string
-  let verdictReason: string
-  let verdictMessage: StructuredMessage<QuoteVerdictMessageCode>
-  if (base.grossMarginBps === null) {
-    verdict = '不能接'
-    verdictReason = base.revenueExVatCents === 0
-      ? '真实毛利率无法计算，不能下结论。'
-      : '真实毛利率超出安全整数范围，无法给出数值，按不能接处理。'
-    verdictMessage = base.revenueExVatCents === 0
+  const verdict = evaluated.verdict
+  const verdictCode: VerdictCode = evaluated.verdictCode
+  const verdictReason = base.grossMarginBps === null && base.revenueExVatCents !== 0
+    ? '真实毛利率超出安全整数范围，无法给出数值，按不能接处理。'
+    : evaluated.verdictReason
+  const verdictMessage: StructuredMessage<QuoteVerdictMessageCode> = base.grossMarginBps === null
+    ? (base.revenueExVatCents === 0
       ? structuredMessage('quote.verdictReason.marginUnavailable')
-      : structuredMessage('quote.verdictReason.marginOutOfRange')
-  } else if (base.grossMarginBps < quoteRules.floorMarginBps) {
-    verdict = '不能接'
-    verdictReason = `真实毛利率 ${formatBps(base.grossMarginBps)}，低于底线 ${formatBps(quoteRules.floorMarginBps)}。`
-    verdictMessage = structuredMessage('quote.verdictReason.belowFloor', {
-      margin: formatBps(base.grossMarginBps),
-      floor: formatBps(quoteRules.floorMarginBps),
-    })
-  } else if (base.grossMarginBps < quoteRules.targetMarginBps || mustNegotiate.length > 0) {
-    verdict = '有条件接'
-    verdictReason = base.grossMarginBps < quoteRules.targetMarginBps
-      ? `真实毛利率 ${formatBps(base.grossMarginBps)}，高于底线 ${formatBps(quoteRules.floorMarginBps)} 但低于目标 ${formatBps(quoteRules.targetMarginBps)}。`
-      : `真实毛利率达到目标，但仍有必须谈的条款。`
-    verdictMessage = base.grossMarginBps < quoteRules.targetMarginBps
-      ? structuredMessage('quote.verdictReason.aboveFloorBelowTarget', {
+      : structuredMessage('quote.verdictReason.marginOutOfRange'))
+    : base.grossMarginBps < quoteRules.floorMarginBps
+      ? structuredMessage('quote.verdictReason.belowFloor', {
           margin: formatBps(base.grossMarginBps),
           floor: formatBps(quoteRules.floorMarginBps),
-          target: formatBps(quoteRules.targetMarginBps),
         })
-      : structuredMessage('quote.verdictReason.targetButTerms')
-  } else {
-    verdict = '能接'
-    verdictReason = `真实毛利率 ${formatBps(base.grossMarginBps)} 达到目标 ${formatBps(quoteRules.targetMarginBps)}，且没有必须谈的条款。`
-    verdictMessage = structuredMessage('quote.verdictReason.atTarget', {
-      margin: formatBps(base.grossMarginBps),
-      target: formatBps(quoteRules.targetMarginBps),
-    })
-  }
-  const verdictCode: VerdictCode = verdictToCode(verdict)
+      : base.grossMarginBps < quoteRules.targetMarginBps
+        ? structuredMessage('quote.verdictReason.aboveFloorBelowTarget', {
+            margin: formatBps(base.grossMarginBps),
+            floor: formatBps(quoteRules.floorMarginBps),
+            target: formatBps(quoteRules.targetMarginBps),
+          })
+        : mustNegotiate.length > 0
+          ? structuredMessage('quote.verdictReason.targetButTerms')
+          : structuredMessage('quote.verdictReason.atTarget', {
+              margin: formatBps(base.grossMarginBps),
+              target: formatBps(quoteRules.targetMarginBps),
+            })
 
   const sensitivity = [
     {
@@ -565,7 +468,7 @@ export function computeQuote(quote: ParsedQuoteRecord, context: ComputeQuoteCont
     { key: 'labor', label: '实施人天', cents: base.laborCostCents },
     { key: 'warranty', label: '质保', cents: base.warrantyCostCents },
     { key: 'fundingAndTax', label: '资金与税费', cents: base.financingCostCents + base.taxSurchargeCents },
-    ...baseBig.adjusterItems.map((adj) => ({
+    ...(baseBig.adjusterItems ?? []).map((adj) => ({
       key: `adj:${adj.id}`,
       label: adj.label,
       cents: toSafeNumber(adj.amountCents, adj.label),
@@ -603,10 +506,10 @@ export function computeQuote(quote: ParsedQuoteRecord, context: ComputeQuoteCont
     trueMarginBps: base.grossMarginBps,
     targetMarginBps: quoteRules.targetMarginBps,
     floorMarginBps: quoteRules.floorMarginBps,
-    floorPriceCents: floor.priceCents,
-    targetPriceCents: target.priceCents,
-    priceVsFloorCents: floor.priceCents === null ? null : values.quoteAmountCents - floor.priceCents,
-    priceVsTargetCents: target.priceCents === null ? null : values.quoteAmountCents - target.priceCents,
+    floorPriceCents,
+    targetPriceCents,
+    priceVsFloorCents: floorPriceCents === null ? null : values.quoteAmountCents - floorPriceCents,
+    priceVsTargetCents: targetPriceCents === null ? null : values.quoteAmountCents - targetPriceCents,
     ...(hasFixedLayer1 ? {
       quoteRules: {
         floorMarginBps: quoteRules.floorMarginBps,
@@ -652,8 +555,13 @@ export interface RunQuotesOptions {
 
 export async function runQuotes(rootDir: string, options: RunQuotesOptions = {}) {
   const asOf = normalizeAsOf(options.asOf)
-  if (options.ledger !== undefined && options.ledger.asOf !== asOf) {
-    throw new Error('runQuotes: preloaded ledger asOf 与 options.asOf 不一致')
+  if (options.ledger !== undefined) {
+    if (resolve(options.ledger.rootDir) !== resolve(rootDir)) {
+      throw new Error('runQuotes: preloaded ledger rootDir 与 rootDir 不一致')
+    }
+    if (options.ledger.asOf !== asOf) {
+      throw new Error('runQuotes: preloaded ledger asOf 与 options.asOf 不一致')
+    }
   }
   const context = options.ledger !== undefined
     ? sliceLoadedContext(options.ledger.context, ['quotes', 'history'])

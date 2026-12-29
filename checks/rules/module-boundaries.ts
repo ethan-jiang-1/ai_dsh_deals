@@ -113,9 +113,9 @@ export interface ModuleBoundariesReport {
  * inside each deep-module domain (blocks B2-6-style file-sharding Goodharting).
  */
 const DOMAIN_EXPORT_BASELINES: Readonly<Record<string, { readonly maxUnique: number; readonly maxDupExtra: number }>> = {
-  'packages/dsh-deals-butler/src/engine/workflow': { maxUnique: 70, maxDupExtra: 4 },
-  'packages/dsh-deals-butler/src/engine/policy': { maxUnique: 54, maxDupExtra: 27 },
-  'packages/dsh-deals-butler/src/engine/ledger': { maxUnique: 69, maxDupExtra: 41 },
+  'packages/dsh-deals-butler/src/engine/workflow': { maxUnique: 70, maxDupExtra: 0 },
+  'packages/dsh-deals-butler/src/engine/policy': { maxUnique: 54, maxDupExtra: 0 },
+  'packages/dsh-deals-butler/src/engine/ledger': { maxUnique: 69, maxDupExtra: 0 },
 }
 
 function collectBindingNames(name: ts.BindingName, out: string[]): void {
@@ -455,15 +455,11 @@ export function verifyModuleBoundaries(root: string = REPO_ROOT): ModuleBoundari
     'packages/dsh-deals-butler/src/client/session-store/index.ts',
     'packages/dsh-deals-butler/src/engine/i18n-codes.ts',
     'packages/dsh-deals-butler/src/engine/ledger/contract.ts',
-    'packages/dsh-deals-butler/src/engine/ledger/index.ts',
     'packages/dsh-deals-butler/src/engine/policy/index.ts',
-    'packages/dsh-deals-butler/src/engine/policy/effective.ts',
-    'packages/dsh-deals-butler/src/engine/policy/evaluator.ts',
     'packages/dsh-deals-butler/src/engine/policy/types.ts',
     'packages/dsh-deals-butler/src/engine/policy/values.ts',
     'packages/dsh-deals-butler/src/engine/workflow/contract.ts',
     'packages/dsh-deals-butler/src/engine/workflow/gates.ts',
-    'packages/dsh-deals-butler/src/engine/workflow/index.ts',
     'packages/dsh-deals-butler/src/engine/workflow/override.ts',
     'packages/dsh-deals-butler/src/engine/workflow/runtime.ts',
     'packages/dsh-deals-butler/src/engine/workflow/schema.ts',

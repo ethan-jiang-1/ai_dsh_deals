@@ -7,7 +7,7 @@ import { buildDealBoard } from '../../packages/dsh-deals-butler/src/engine/deal-
 import { readOriginalEvidence } from '../../packages/dsh-deals-butler/src/engine/evidence-view.ts'
 import { runOverview } from '../../packages/dsh-deals-butler/src/engine/overview.ts'
 import { createEvidenceChecker } from '../../packages/dsh-deals-butler/src/engine/ledger/evidence.ts'
-import { summarizeContractRecords, summarizeReceivableRecords, validateEvidenceLocator } from '../../packages/dsh-deals-butler/src/engine/ledger/index.ts'
+import { summarizeContractRecords, summarizeReceivableRecords, validateEvidenceLocator } from '../../packages/dsh-deals-butler/src/engine/ledger/contract.ts'
 
 function writeTable(dir: string, rel: string, content: string): void {
   const full = join(dir, rel)

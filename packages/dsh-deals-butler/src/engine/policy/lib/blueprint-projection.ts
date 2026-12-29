@@ -2,10 +2,7 @@
  * Host snapshot projection builder for archetypes, boss-safe role summaries,
  * and Layer-1 override history metadata.
  */
-import { lstat, readdir, readFile } from 'node:fs/promises'
-import { join } from 'node:path'
 import {
-  ALLOWED_OVERRIDE_FILES,
   type ArchetypeProjection,
   type ArchetypeProjectionItem,
   type ArchetypeRoleSummarySpec,
@@ -13,9 +10,8 @@ import {
   type WorkflowStageId,
 } from './types-and-aliases.ts'
 import { isBlueprintCustomized } from './effective-policy.ts'
-import { OVERLAY_REL_DIR, hasSymlinkSegmentSync } from './blueprint-fs.ts'
+import { readSlugHistorySummary } from './blueprint-fs.ts'
 import { loadArchetypeBlueprints, type LoadArchetypeOptions, type LoadedArchetypesBundle } from './blueprint-merge.ts'
-import { confineRootDir, isPathInside, realpathInside } from '../../safe-path.ts'
 
 const ROLE_SUMMARY_TECH_RE = /`[^`]*(?:[A-Za-z0-9_.\/[\]{}:<>-])[^`]*`|\b[a-z][a-z0-9_-]*\b|\b[a-z]+[A-Z][A-Za-z0-9]*\b|\b[A-Za-z]+_[A-Za-z0-9_]+\b|\b\d{2}[a-z]?-[a-z][a-z-]*\b|\[\]|\{|\}|→/
 
@@ -110,70 +106,6 @@ function summarizeRoleMarkdown(md: string | undefined): ArchetypeRoleSummarySpec
   while (serializedBytes() > 512 && checks.length > 0) checks.pop()
   if (!duty && checks.length === 0 && bans.length === 0) return null
   return { duty, checks, bans }
-}
-
-async function readSlugHistorySummary(dataDir: string, slug: string): Promise<{
-  readonly hasOverrides: boolean
-  readonly canUndo: boolean
-  readonly historyCount: number
-  readonly lastSavedAt: string | null
-}> {
-  let hasOverrides = false
-  let realRoot: string | null = null
-  try {
-    realRoot = await confineRootDir(dataDir)
-  } catch {
-    return { hasOverrides: false, canUndo: false, historyCount: 0, lastSavedAt: null }
-  }
-  if (
-    !hasSymlinkSegmentSync(dataDir, OVERLAY_REL_DIR)
-    && !hasSymlinkSegmentSync(dataDir, join(OVERLAY_REL_DIR, slug))
-  ) {
-    const slugDir = join(realRoot, OVERLAY_REL_DIR, slug)
-    for (const fileName of ALLOWED_OVERRIDE_FILES) {
-      const targetFile = join(slugDir, fileName)
-      if (!isPathInside(realRoot, targetFile)) continue
-      try {
-        const lst = await lstat(targetFile)
-        if (!lst.isSymbolicLink() && lst.isFile()) {
-          hasOverrides = true
-          break
-        }
-      } catch {
-        // ignore missing
-      }
-    }
-  }
-  let historyCount = 0
-  let lastSavedAt: string | null = null
-  const histRel = join('定制叠加', '.history', slug)
-  if (!hasSymlinkSegmentSync(dataDir, histRel)) {
-    try {
-      const histDir = join(realRoot, histRel)
-      if (isPathInside(realRoot, histDir)) {
-        const hLst = await lstat(histDir)
-        if (!hLst.isSymbolicLink() && hLst.isDirectory()) {
-          const realHistDir = await realpathInside(realRoot, histDir)
-          const snaps = (await readdir(realHistDir)).filter((f) => /^[0-9]{13}-[a-f0-9]{6}\.json$/.test(f)).sort()
-          historyCount = snaps.length
-          if (snaps.length > 0) {
-            const snapAbs = join(realHistDir, snaps[snaps.length - 1])
-            if (isPathInside(realRoot, snapAbs)) {
-              const sLst = await lstat(snapAbs)
-              if (!sLst.isSymbolicLink() && sLst.isFile() && sLst.size <= 64 * 1024 * 1024) {
-                const snapReal = await realpathInside(realRoot, snapAbs)
-                const parsed = JSON.parse(await readFile(snapReal, 'utf8')) as { savedAt?: unknown }
-                if (typeof parsed?.savedAt === 'string') lastSavedAt = parsed.savedAt
-              }
-            }
-          }
-        }
-      }
-    } catch {
-      // ignore missing history
-    }
-  }
-  return { hasOverrides, canUndo: historyCount > 0, historyCount, lastSavedAt }
 }
 
 export async function buildArchetypeProjection(

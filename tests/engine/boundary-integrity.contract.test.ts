@@ -161,7 +161,7 @@ describe('Wave 1 left-side boundary integrity contracts', () => {
       [
         { kind: 'cost', basis: 'fixedCents', fixedCents: 5000 } as never,
         { id: '', label: '空ID', kind: 'cost', basis: 'fixedCents', fixedCents: 5000 } as never,
-        { id: 'adj-ok', label: '合理加项', kind: 'cost', basis: 'fixedCents', fixedCents: 1000 },
+        { id: 'adj-ok', label: '合理加项', kind: 'cost', basis: 'fixedCents', fixedCents: 1000, enabled: true },
       ],
       { revExVatCents: 100_000n, quoteGrossCents: 109_000n, directCostCents: 40_000n },
     )

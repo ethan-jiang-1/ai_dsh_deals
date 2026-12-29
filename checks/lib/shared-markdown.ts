@@ -93,6 +93,11 @@ export const ARCHIVED_MOVED_PATHS: ReadonlySet<string> = new Set([
   'packages/dsh-deals-butler/src/engine/records.ts',
   'packages/dsh-deals-butler/src/engine/evidence.ts',
   'packages/dsh-deals-butler/src/engine/ledger-signature.ts',
+  // Consolidated Wave 1A duplicate domain re-export facades (2026-12-29)
+  'packages/dsh-deals-butler/src/engine/workflow/index.ts',
+  'packages/dsh-deals-butler/src/engine/policy/evaluator.ts',
+  'packages/dsh-deals-butler/src/engine/policy/effective.ts',
+  'packages/dsh-deals-butler/src/engine/ledger/index.ts',
 ])
 
 // Redirect map from retired pre-v4 / batch-named test filenames to their live

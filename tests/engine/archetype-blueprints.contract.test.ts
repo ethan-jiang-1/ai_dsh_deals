@@ -461,8 +461,8 @@ test('BUG-388: composite child hydration respects Layer1 overrides unless the ca
   const byIdWithOverride = new Map(byId)
   byIdWithOverride.set('trade-epc', {
     ...tradeBp,
-    thresholds: { ...tradeBp.thresholds, floorNetMarginBps: 3000 },
-    overriddenThresholdKeys: ['floorNetMarginBps'],
+    thresholds: { ...tradeBp.thresholds, floorNetMarginBps: 3000, targetNetMarginBps: 3500 },
+    overriddenThresholdKeys: ['floorNetMarginBps', 'targetNetMarginBps'],
   })
   const deal = BENCHMARK_DEALS[5]
 
@@ -1109,9 +1109,27 @@ test('Audit P1-3/P1-4/P1-5/P2-3/P2-4: MFG credit break-even, threshold limit par
         const section = cloned[sectionKey] as Record<string, unknown>
         if (deal.archetypeId === 'fixed-delivery') {
           const rules = section.rules as Record<string, number>
-          if (k in rules) rules[k] = boundVal
+          if (k in rules) {
+            rules[k] = boundVal
+            if (rules.floorMarginBps > rules.targetMarginBps) {
+              if (k === 'floorMarginBps') rules.targetMarginBps = boundVal
+              else rules.floorMarginBps = boundVal
+            }
+          }
         } else if (k in section) {
           section[k] = boundVal
+          if (typeof section.floorMarginBps === 'number' && typeof section.targetMarginBps === 'number' && section.floorMarginBps > section.targetMarginBps) {
+            if (k === 'floorMarginBps') section.targetMarginBps = boundVal
+            else section.floorMarginBps = boundVal
+          }
+          if (typeof section.floorNetMarginBps === 'number' && typeof section.targetNetMarginBps === 'number' && section.floorNetMarginBps > section.targetNetMarginBps) {
+            if (k === 'floorNetMarginBps') section.targetNetMarginBps = boundVal
+            else section.floorNetMarginBps = boundVal
+          }
+          if (typeof section.targetPaybackMonthsTenths === 'number' && typeof section.maxPaybackMonthsTenths === 'number' && section.targetPaybackMonthsTenths > section.maxPaybackMonthsTenths) {
+            if (k === 'targetPaybackMonthsTenths') section.maxPaybackMonthsTenths = boundVal
+            else section.targetPaybackMonthsTenths = boundVal
+          }
         }
         assert.doesNotThrow(
           () => evaluateDealEconomics(cloned as unknown as DealAnalyzeInput, {}),

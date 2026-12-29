@@ -58,7 +58,6 @@ const ARCHETYPE_DYNAMIC_ENGINE_FILES: ReadonlySet<string> = new Set([
   'packages/dsh-deals-butler/src/engine/policy/lib/blueprint-fs.ts',
   'packages/dsh-deals-butler/src/engine/deal-economics-core.ts',
   'packages/dsh-deals-butler/src/engine/rules-core.ts',
-  'packages/dsh-deals-butler/src/engine/workflow/index.ts',
   'packages/dsh-deals-butler/src/engine/action-card-contract.ts',
 ])
 

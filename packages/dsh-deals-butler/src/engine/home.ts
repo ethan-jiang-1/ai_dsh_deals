@@ -4,7 +4,7 @@ import { buildDealBoard } from './deal-board.ts'
 import { decorateEvidenceIds, evidenceIdOf } from './ledger/evidence.ts'
 import { readSourceFile } from './ledger/context.ts'
 import { loadWorkspaceLedger } from './ledger/workspace.ts'
-import { EVIDENCE_ID_PATTERN, resolveQuoteOpportunityId } from './ledger/index.ts'
+import { EVIDENCE_ID_PATTERN, resolveQuoteOpportunityId } from './ledger/contract.ts'
 import { runHealth } from './health.ts'
 import { formatBpsBig, formatCentsBig, formatWanFromCents } from './quote-core.ts'
 import { runOverview } from './overview.ts'
@@ -463,6 +463,8 @@ async function loadL1Freshness(rootDir: string, asOf: string) {
     return { available: false as const, file: relFile, lagDays: 0, reason: '无法解析来源状态.json' }
   }
 }
+
+export type HomeSnapshot = Awaited<ReturnType<typeof buildHomeSnapshot>>
 
 export async function buildHomeSnapshot(rootDir: string, options: BuildHomeSnapshotOptions = {}) {
   const asOf = normalizeAsOf(options.asOf)

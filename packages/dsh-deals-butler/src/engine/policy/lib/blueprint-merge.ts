@@ -8,12 +8,20 @@ import type { DealArchetypeId } from '../../deal-economics-core.ts'
 import {
   ALLOWED_OVERRIDE_FILES,
   ARCHETYPE_THRESHOLD_LIMITS,
+  FORBIDDEN_DICT_KEYS,
   MAX_OVERRIDE_BYTES,
+  SAFE_POLICY_ID_RE,
   SLUG_TO_ARCHETYPE_ID,
+  hasForbiddenDeepKey,
+  isCoreAnalyzeWorkflow,
   isPlainRecord,
+  mergeWorkflowOverrideEntry,
+  sanitizePlainValue,
   sanitizeShortLabel,
   validateClauseRule,
   validateCostAdjuster,
+  validateThresholdOrdering,
+  workflowAppliesToArchetype,
   type DealArchetypeBlueprintRecord,
   type DeclarativeClauseRule,
   type DeclarativeCostAdjuster,
@@ -28,7 +36,7 @@ import {
   resolveLayer0ArchetypesDir,
 } from './blueprint-fs.ts'
 import { applyWorkflowOverride, buildWorkflowSummaryProjection } from '../../workflow/override.ts'
-import { type WorkflowOverrideEntry } from '../../workflow/index.ts'
+import { type WorkflowOverrideEntry } from '../../workflow/contract.ts'
 import { loadRules, type LoadRulesResult } from '../../rules.ts'
 import { confineRootDir, isPathInside, realpathInside } from '../../safe-path.ts'
 
@@ -76,8 +84,7 @@ export interface LoadArchetypeOptions {
   readonly legacyRules?: LoadRulesResult
 }
 
-const FORBIDDEN_DICT_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
-const SAFE_WF_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/
+const SAFE_WF_ID_RE = SAFE_POLICY_ID_RE
 
 function cloneBlueprint(bp: DealArchetypeBlueprintRecord) {
   return {
@@ -95,17 +102,6 @@ function cloneBlueprint(bp: DealArchetypeBlueprintRecord) {
   }
 }
 
-function sanitizePlainValue(raw: unknown, depth = 0): unknown {
-  if (depth > 8 || raw === null || typeof raw !== 'object') return raw
-  if (Array.isArray(raw)) return raw.map((item) => sanitizePlainValue(item, depth + 1))
-  const out: Record<string, unknown> = Object.create(null)
-  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-    if (FORBIDDEN_DICT_KEYS.has(k)) continue
-    out[k] = sanitizePlainValue(v, depth + 1)
-  }
-  return out
-}
-
 export async function loadArchetypeBlueprints(
   dataDir: string,
   options: LoadArchetypeOptions = {},
@@ -119,17 +115,25 @@ export async function loadArchetypeBlueprints(
   const defaultWorkflowIdsByArch = new Map(
     base.blueprints.map((bp) => [bp.id, new Set(bp.defaultWorkflowIds)]),
   )
-  const workflowAppliesToArchetype = (archId: DealArchetypeId, workflowId: string): boolean => {
+  const checkWfApplies = (archId: DealArchetypeId, workflowId: string): boolean => {
     const wf = mergedWorkflows.find((w) => w.id === workflowId)
-    if (!wf) return false
-    return defaultWorkflowIdsByArch.get(archId)?.has(workflowId) === true
-      || wf.applicableArchetypes.includes(archId)
+    return workflowAppliesToArchetype(archId, wf, defaultWorkflowIdsByArch.get(archId))
+  }
+  const checkCoreAnalyzeWf = (archId: DealArchetypeId, workflowId: string): boolean => {
+    const wf = mergedWorkflows.find((w) => w.id === workflowId)
+    return isCoreAnalyzeWorkflow(wf, defaultWorkflowIdsByArch.get(archId))
   }
   const l1WorkflowOverrides: Array<{ readonly sourceLabel: string; readonly workflowId: string; readonly override: WorkflowOverrideEntry; readonly archId: DealArchetypeId }> = []
   let overlayFileCount = 0
   let hasLayer2Applied = false
 
-  const applyWfOverrideToMerged = (sourceLabel: string, workflowId: string, override: WorkflowOverrideEntry): { readonly applied: boolean; readonly warningCount: number } => {
+  const applyWfOverrideToMerged = (
+    sourceLabel: string,
+    workflowId: string,
+    override: WorkflowOverrideEntry,
+    archId?: DealArchetypeId,
+    options: { readonly allowDisableCore?: boolean } = {},
+  ): { readonly applied: boolean; readonly warningCount: number } => {
     const idx = mergedWorkflows.findIndex((w) => w.id === workflowId)
     if (idx < 0) {
       warnings.push(`${sourceLabel}: 工作流 ${sanitizeShortLabel(workflowId, 48)} 未注册，已忽略 workflowOverrides`)
@@ -140,15 +144,31 @@ export async function loadArchetypeBlueprints(
       warnings.push(`${sourceLabel}: 工作流 ${sanitizeShortLabel(workflowId, 48)} 不是 v2 多角色工作流，已忽略 workflowOverrides`)
       return { applied: false, warningCount: 1 }
     }
+    if (archId !== undefined && !workflowAppliesToArchetype(archId, targetWf, defaultWorkflowIdsByArch.get(archId))) {
+      warnings.push(`${sourceLabel}: 工作流 ${sanitizeShortLabel(workflowId, 48)} 不适用于本生意，已拒绝修改`)
+      return { applied: false, warningCount: 1 }
+    }
     const cleanOverride = sanitizePlainValue(override) as WorkflowOverrideEntry
+    if (
+      !options.allowDisableCore
+      && cleanOverride.enabled === false
+      && archId !== undefined
+      && isCoreAnalyzeWorkflow(targetWf, defaultWorkflowIdsByArch.get(archId))
+    ) {
+      warnings.push(`${sourceLabel}: 不允许停用核心多角色核查流程 ${sanitizeShortLabel(workflowId, 48)}`)
+      return { applied: false, warningCount: 1 }
+    }
     const applied = applyWorkflowOverride(targetWf.v2, cleanOverride)
     for (const w of applied.warnings) warnings.push(`${sourceLabel}: ${w}`)
+    const mergedAuditOverride = mergeWorkflowOverrideEntry(targetWf.workflowOverridesApplied, cleanOverride)
     mergedWorkflows[idx] = {
       ...targetWf,
       v2: applied.workflow,
       v2Summary: buildWorkflowSummaryProjection(applied.workflow),
-      workflowOverridesApplied: cleanOverride,
-      disabledByOverride: targetWf.disabledByOverride === true || !applied.enabled,
+      workflowOverridesApplied: mergedAuditOverride,
+      disabledByOverride: cleanOverride.enabled !== undefined
+        ? !applied.enabled
+        : (targetWf.disabledByOverride === true || !applied.enabled),
       requiredApproval: applied.workflow.humanApprovalGate?.requiredBeforeStart === true,
     }
     return { applied: true, warningCount: applied.warnings.length }
@@ -205,14 +225,25 @@ export async function loadArchetypeBlueprints(
         const fixedState = mutable.get('fixed-delivery')
         const limits = ARCHETYPE_THRESHOLD_LIMITS['fixed-delivery']
         if (fixedState) {
+          const prevThresholds = { ...fixedState.thresholds }
+          const prevOverridden = new Set(fixedState.overriddenKeys)
+          let changed = false
           for (const [k, v] of Object.entries(quoteOverrides)) {
             const lim = Object.hasOwn(limits, k) ? limits[k] : undefined
             if (!lim || typeof v !== 'number' || !Number.isSafeInteger(v) || v < lim.min || v > lim.max) continue
             fixedState.thresholds[k] = v
             if (v !== fixedState.defaultThresholds[k]) {
               fixedState.overriddenKeys.add(k)
-              fixedState.origin = 'company-config'
+              changed = true
             }
+          }
+          const orderErr = validateThresholdOrdering(fixedState.thresholds)
+          if (orderErr) {
+            fixedState.thresholds = prevThresholds
+            fixedState.overriddenKeys = prevOverridden
+            warnings.push(`规则.json: ${orderErr}，已拒绝 quote 阈值覆盖`)
+          } else if (changed) {
+            fixedState.origin = 'company-config'
           }
         }
       }
@@ -350,8 +381,8 @@ export async function loadArchetypeBlueprints(
           pushSlugWarning(`${relLabel} 不是合法 JSON，已跳过：${error instanceof Error ? error.message : String(error)}`)
           continue
         }
-        if (!isPlainRecord(parsed)) {
-          pushSlugWarning(`${relLabel} 顶层必须是 JSON 对象，已跳过`)
+        if (!isPlainRecord(parsed) || hasForbiddenDeepKey(parsed)) {
+          pushSlugWarning(`${relLabel} 顶层必须是安全的 JSON 对象（拒绝原型键或过深嵌套），已跳过`)
           continue
         }
         if (parsed.schemaVersion !== undefined && parsed.schemaVersion !== 1) {
@@ -372,6 +403,8 @@ export async function loadArchetypeBlueprints(
             if (!isPlainRecord(parsed.thresholds)) {
               pushSlugWarning(`${relLabel}: thresholds 必须是对象，已忽略`)
             } else {
+              const prevThresholds = { ...state.thresholds }
+              const prevOverridden = new Set(state.overriddenKeys)
               for (const [k, v] of Object.entries(parsed.thresholds)) {
                 const lim = Object.hasOwn(limits, k) ? limits[k] : undefined
                 if (!lim) {
@@ -384,6 +417,12 @@ export async function loadArchetypeBlueprints(
                 }
                 state.thresholds[k] = v
                 state.overriddenKeys.add(k)
+              }
+              const orderErr = validateThresholdOrdering(state.thresholds)
+              if (orderErr) {
+                state.thresholds = prevThresholds
+                state.overriddenKeys = prevOverridden
+                pushSlugWarning(`${relLabel}: ${orderErr}，已拒绝本文件阈值覆盖`)
               }
             }
           }
@@ -427,6 +466,14 @@ export async function loadArchetypeBlueprints(
           }
         } else if (fileName === 'workflows.override.json') {
           for (const id of asStringArray(parsed.detach)) {
+            if (!checkWfApplies(archId, id)) {
+              pushSlugWarning(`${relLabel}: 工作流 ${id} 不适用于本生意，已拒绝解绑`)
+              continue
+            }
+            if (checkCoreAnalyzeWf(archId, id)) {
+              pushSlugWarning(`${relLabel}: 不允许解绑本生意的核心多角色核查流程 ${id}`)
+              continue
+            }
             state.attachedWorkflowIds = state.attachedWorkflowIds.filter((x) => x !== id)
           }
           for (const id of asStringArray(parsed.attach)) {
@@ -434,7 +481,7 @@ export async function loadArchetypeBlueprints(
               pushSlugWarning(`${relLabel}: 工作流 ${id} 未在可信 Layer 0 目录注册，已拒绝挂接`)
               continue
             }
-            if (!workflowAppliesToArchetype(archId, id)) {
+            if (!checkWfApplies(archId, id)) {
               pushSlugWarning(`${relLabel}: 工作流 ${id} 不适用于本生意，已拒绝挂接`)
               continue
             }
@@ -465,7 +512,7 @@ export async function loadArchetypeBlueprints(
   }
 
   for (const item of l1WorkflowOverrides) {
-    const ovRes = applyWfOverrideToMerged(item.sourceLabel, item.workflowId, item.override)
+    const ovRes = applyWfOverrideToMerged(item.sourceLabel, item.workflowId, item.override, item.archId)
     const state = mutable.get(item.archId)
     if (state) {
       if (!ovRes.applied) state.overlayWarningCount += 1
@@ -481,11 +528,23 @@ export async function loadArchetypeBlueprints(
         const limits = ARCHETYPE_THRESHOLD_LIMITS[archId]
         const label = `Layer 2 (${entry.id}) ${archId}`
         if (ov.thresholds) {
+          const prevThresholds = { ...state.thresholds }
+          const prevOverridden = new Set(state.overriddenKeys)
+          let changed = false
           for (const [k, v] of Object.entries(ov.thresholds)) {
             const lim = Object.hasOwn(limits, k) ? limits[k] : undefined
             if (!lim || typeof v !== 'number' || !Number.isSafeInteger(v) || v < lim.min || v > lim.max) continue
             state.thresholds[k] = v
             state.overriddenKeys.add(k)
+            changed = true
+          }
+          const orderErr = validateThresholdOrdering(state.thresholds)
+          if (orderErr) {
+            state.thresholds = prevThresholds
+            state.overriddenKeys = prevOverridden
+            state.overlayWarningCount += 1
+            warnings.push(`${label}: ${orderErr}，已拒绝 Layer 2 阈值覆盖`)
+          } else if (changed) {
             state.origin = 'company-config'
             hasLayer2Applied = true
           }
@@ -527,6 +586,16 @@ export async function loadArchetypeBlueprints(
         }
         if (ov.detachWorkflows) {
           for (const id of ov.detachWorkflows) {
+            if (!checkWfApplies(archId, id)) {
+              state.overlayWarningCount += 1
+              warnings.push(`${label}: 工作流 ${sanitizeShortLabel(id, 48)} 不适用于本生意，已拒绝解绑`)
+              continue
+            }
+            if (checkCoreAnalyzeWf(archId, id)) {
+              state.overlayWarningCount += 1
+              warnings.push(`${label}: 不允许解绑核心多角色核查流程 ${sanitizeShortLabel(id, 48)}`)
+              continue
+            }
             state.attachedWorkflowIds = state.attachedWorkflowIds.filter((x) => x !== id)
             state.origin = 'company-config'
             hasLayer2Applied = true
@@ -535,10 +604,12 @@ export async function loadArchetypeBlueprints(
         if (ov.attachWorkflows) {
           for (const id of ov.attachWorkflows) {
             if (!knownWorkflowIds.has(id)) {
+              state.overlayWarningCount += 1
               warnings.push(`${label}: 工作流 ${sanitizeShortLabel(id, 48)} 未注册，已拒绝挂接`)
               continue
             }
-            if (!workflowAppliesToArchetype(archId, id)) {
+            if (!checkWfApplies(archId, id)) {
+              state.overlayWarningCount += 1
               warnings.push(`${label}: 工作流 ${sanitizeShortLabel(id, 48)} 不适用于本生意，已拒绝挂接`)
               continue
             }
@@ -549,7 +620,7 @@ export async function loadArchetypeBlueprints(
         }
         if (ov.workflowOverrides) {
           for (const [wfId, wfOv] of Object.entries(ov.workflowOverrides)) {
-            const ovRes = applyWfOverrideToMerged(label, wfId, wfOv)
+            const ovRes = applyWfOverrideToMerged(label, wfId, wfOv, archId, { allowDisableCore: true })
             if (ovRes.applied) {
               state.origin = 'company-config'
               hasLayer2Applied = true

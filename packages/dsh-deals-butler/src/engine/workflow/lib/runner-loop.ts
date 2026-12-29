@@ -5,15 +5,15 @@
  * legacy `{ subagents, parentAgent, policyStore }` via `createDshSubagentRunnerPort`).
  */
 import { randomUUID } from 'node:crypto'
-import type {
-  DealArchetypeId,
-  DealClause,
-  DealCustomKernelFn,
-  DealUnknown,
-  DealVerdict,
+import {
+  isPlainRecord,
+  type DealArchetypeId,
+  type DealClause,
+  type DealCustomKernelFn,
+  type DealUnknown,
+  type DealVerdict,
 } from '../../deal-economics-core.ts'
 import type { DealArchetypeBlueprintRecord } from '../../policy/types.ts'
-import { isPlainRecord } from '../../policy/values.ts'
 import { redactErrorText } from '../../schema-boundary.ts'
 import type { MultiRoleWorkflowSpec, WorkflowStepSpec } from '../contract.ts'
 import { buildStepInputSlice, deriveDealMetrics, stripDowngradedStepOutput } from './deal-slice.ts'
@@ -458,6 +458,24 @@ export async function runMultiRoleWorkflow(options: RunWorkflowOptions): Promise
 
     for (const step of hostSteps) {
       if (!step.hostOperator) continue
+      const brokenDeps = step.dependsOn.filter((dep) => {
+        if (stopTheLineSteps.has(dep)) return true
+        const st = stepStatuses[dep]
+        return st === 'error' || st === 'blocked' || st === 'aborted'
+      })
+      if (brokenDeps.length > 0) {
+        flags.hasDegraded = true
+        stepStatuses[step.stepId] = 'skipped'
+        stopTheLineSteps.add(step.stepId)
+        stepRecords.push({
+          ...stepBaseFields(step, wIdx),
+          status: 'skipped',
+          attempts: 0,
+          skipReason: `stop-the-line: 上游依赖异常（${brokenDeps.join('、')}）`,
+          note: `上游依赖步骤异常/阻断（${brokenDeps.join('、')}），按止停线跳过下游宿主步骤`,
+        })
+        continue
+      }
       const hostRes = executeHostStep({
         workflow,
         step,
@@ -474,20 +492,39 @@ export async function runMultiRoleWorkflow(options: RunWorkflowOptions): Promise
         notes,
         flags,
       })
+      stepStatuses[step.stepId] = hostRes.record.status
       finalVerdict = hostRes.verdict
       if (hostRes.evaluation) finalEvaluation = hostRes.evaluation
       if (hostRes.clauses) finalClauses = hostRes.clauses
       if (hostRes.mustNegotiateText) finalMustNegotiateText = hostRes.mustNegotiateText
       if (hostRes.auditDelta) finalAuditDelta = hostRes.auditDelta
       stepRecords.push(hostRes.record)
+      if (hostRes.record.status === 'blocked' || hostRes.record.status === 'error') {
+        stopTheLineSteps.add(step.stepId)
+      }
+      if (flags.hasBlocked || hostRes.record.status === 'blocked') {
+        return baseEnvelope('blocked', '不能接', {
+          escalated: flags.hasEscalated,
+          humanApprovalNeeded: flags.hasEscalated && (workflow.humanApprovalGate?.requiredBeforeEscalation ?? true),
+          ...(runArchetypeId ? { archetypeId: runArchetypeId } : {}),
+          ...(runDealId ? { dealId: runDealId } : {}),
+          ...(runDealTitle ? { dealTitle: runDealTitle } : {}),
+          ...(runCustomer ? { customer: runCustomer } : {}),
+          ...(finalAuditDelta ? { auditDelta: finalAuditDelta } : {}),
+          ...(finalEvaluation ? { evaluation: finalEvaluation } : {}),
+          ...(finalClauses ? { clauses: finalClauses } : {}),
+          ...(finalMustNegotiateText ? { mustNegotiateText: finalMustNegotiateText } : {}),
+        })
+      }
     }
   }
 
+  pushHistoryBaselineUnknowns(hostDealInput, unknowns)
+  const hasBlockingEconomicUnknown = unknowns.some((u) => u.impactsEconomics !== false)
   const finalStatus: WorkflowAuditRunResult['status'] = flags.hasBlocked ? 'blocked' : flags.hasEscalated ? 'escalated' : flags.hasDegraded ? 'degraded' : 'completed'
-  if (finalStatus !== 'completed' && finalVerdict === '能接') finalVerdict = '待核实'
+  if ((finalStatus !== 'completed' || hasBlockingEconomicUnknown) && finalVerdict === '能接') finalVerdict = '待核实'
   if (finalAuditDelta && finalAuditDelta.postVerdict !== finalVerdict) finalAuditDelta = { ...finalAuditDelta, postVerdict: finalVerdict }
   const humanApprovalNeeded = flags.hasEscalated && (workflow.humanApprovalGate?.requiredBeforeEscalation ?? true)
-  pushHistoryBaselineUnknowns(hostDealInput, unknowns)
 
   return baseEnvelope(finalStatus, finalVerdict, {
     escalated: flags.hasEscalated,

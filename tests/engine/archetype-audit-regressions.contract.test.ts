@@ -199,7 +199,7 @@ test('P2-9 / P2-11 / P2-13: Layer 2 quote source message, BiDi rejection, and st
     const registry = createArchetypeRegistry()
     const dispose = registry.register({
       id: 'fd-l2-src',
-      overrides: { 'fixed-delivery': { thresholds: { floorMarginBps: 2100 } } },
+      overrides: { 'fixed-delivery': { thresholds: { floorMarginBps: 2100, targetMarginBps: 2600 } } },
     })
     const qRes = await runQuotes(dataDir, { asOf: '2026-12-21', archetypeRegistry: registry })
     const reason = String((qRes.rulesSource as { reason?: string } | undefined)?.reason ?? '')

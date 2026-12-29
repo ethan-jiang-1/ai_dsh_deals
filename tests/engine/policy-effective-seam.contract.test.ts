@@ -5,10 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { type DealArchetypeBlueprintRecord } from '../../packages/dsh-deals-butler/src/engine/policy/types.ts'
 import { applyEffectivePolicyToInput, collectExplicitCompositeSubKeysFromDeal, collectExplicitThresholdKeysFromDeal, evaluateDealWithPolicy, resolveEffectivePolicy, runMoqStressSweep } from '../../packages/dsh-deals-butler/src/engine/policy/index.ts'
-import {
-  loadArchetypeBlueprints,
-  mutateCompanyOverlay,
-} from '../../packages/dsh-deals-butler/src/engine/policy/store.ts'
+import { loadArchetypeBlueprints } from '../../packages/dsh-deals-butler/src/engine/policy/loader.ts'
+import { mutateCompanyOverlay } from '../../packages/dsh-deals-butler/src/engine/policy/store.ts'
 import type {
   DealArchetypeId,
   MilestoneMfgInput,
@@ -51,11 +49,12 @@ function makeMfgInput(overrides: Partial<MilestoneMfgInput> = {}): RawDealAnalyz
 }
 
 function customizeFloorMargin(bp: DealArchetypeBlueprintRecord, floorMarginBps: number): DealArchetypeBlueprintRecord {
+  const targetMarginBps = Math.max(bp.thresholds.targetMarginBps ?? floorMarginBps, floorMarginBps)
   return {
     ...bp,
     origin: 'company-config',
-    thresholds: { ...bp.thresholds, floorMarginBps },
-    overriddenThresholdKeys: [...new Set([...bp.overriddenThresholdKeys, 'floorMarginBps'])],
+    thresholds: { ...bp.thresholds, floorMarginBps, targetMarginBps },
+    overriddenThresholdKeys: [...new Set([...bp.overriddenThresholdKeys, 'floorMarginBps', 'targetMarginBps'])],
   }
 }
 
@@ -290,13 +289,22 @@ test('deals_archetypes(action=stress) honors Layer-1 override against stale Laye
     const archTool = registered.get('deals_archetypes')!
     const execCtx = { agent: {}, signal: new AbortController().signal }
 
-    // Stale Layer-0 defaults (1500/2400) must NOT override Layer-1 floor=2600.
-    const staleRes = await archTool.execute({
+    // Omitted thresholds inherit Layer-1 floor=2600 (unitPriceCents=240_000 puts margin between 1500 and 2600).
+    const { floorMarginBps: _f, targetMarginBps: _t, ...omittedThresholds } = makeMfgPayload({ unitPriceCents: 240_000 })
+    const inheritedRes = await archTool.execute({
       action: 'stress',
-      milestoneMfg: makeMfgPayload({ floorMarginBps: 1500, targetMarginBps: 2400 }),
+      milestoneMfg: omittedThresholds,
     }, execCtx)
-    const staleScenarios = staleRes.scenarios as Array<{ ratioBps: number; verdict: string }>
-    assert.equal(staleScenarios.find((s) => s.ratioBps === 10000)?.verdict, '不能接')
+    const inheritedScenarios = inheritedRes.scenarios as Array<{ ratioBps: number; verdict: string }>
+    assert.equal(inheritedScenarios.find((s) => s.ratioBps === 10000)?.verdict, '不能接')
+
+    // Explicit caller thresholds equal to Layer-0 defaults (1500/2400) must be preserved over Layer-1 floor=2600 (P1 #7).
+    const layer0ExplicitRes = await archTool.execute({
+      action: 'stress',
+      milestoneMfg: makeMfgPayload({ unitPriceCents: 240_000, floorMarginBps: 1500, targetMarginBps: 2400 }),
+    }, execCtx)
+    const layer0ExplicitScenarios = layer0ExplicitRes.scenarios as Array<{ ratioBps: number; verdict: string }>
+    assert.notEqual(layer0ExplicitScenarios.find((s) => s.ratioBps === 10000)?.verdict, '不能接')
 
     // Explicit non-default override wins for the supplied key.
     const explicitRes = await archTool.execute({

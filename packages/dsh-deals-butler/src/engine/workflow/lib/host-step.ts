@@ -6,6 +6,7 @@ import { buildDealMustNegotiateText } from '../../deal-clause-text.ts'
 import {
   evaluateDealEconomics,
   isDealAnalyzeInput,
+  isPlainRecord,
   type DealAnalyzeInput,
   type DealArchetypeId,
   type DealClause,
@@ -14,7 +15,7 @@ import {
   type DealUnknown,
   type DealVerdict,
 } from '../../deal-economics-core.ts'
-import { isPlainRecord, resolveArchetypeIdAlias } from '../../policy/values.ts'
+import { resolveArchetypeIdAlias } from '../../policy/values.ts'
 import { type DealArchetypeBlueprintRecord } from '../../policy/types.ts'
 import { collectExplicitCompositeSubKeysFromDeal, collectExplicitThresholdKeysFromDeal, evaluateDealWithBlueprint } from '../../policy/index.ts'
 import type { MultiRoleWorkflowSpec, WorkflowStepSpec } from '../contract.ts'

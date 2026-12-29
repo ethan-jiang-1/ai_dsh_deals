@@ -1,6 +1,6 @@
 import { crc32, inflateRawSync } from 'node:zlib'
 import { posix } from 'node:path'
-import { mulDivRound, parseScaledDecimal } from './money.ts'
+import { formatBps, mulDivRound, parseScaledDecimal } from './money.ts'
 
 const MAX_ZIP_ENTRIES = 4096
 const MAX_ENTRY_UNCOMPRESSED = 16 * 1024 * 1024
@@ -362,11 +362,8 @@ function excelSerialToDate(serial: number): string | null {
 
 function percentFromNumber(raw: string, cellReference: string): string {
   const parsed = parseScaledDecimal(raw, 4)
-  if (!parsed.ok) fail(`单元格 ${cellReference} 的百分比无法解析：${parsed.reason}`)
-  const bps = Number(parsed.value)
-  const sign = bps < 0 ? '-' : ''
-  const abs = Math.abs(bps)
-  return `${sign}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}%`
+  if (!parsed.ok || parsed.value === undefined) fail(`单元格 ${cellReference} 的百分比无法解析：${parsed.reason}`)
+  return formatBps(parsed.value)
 }
 
 interface XlsxReadContext {

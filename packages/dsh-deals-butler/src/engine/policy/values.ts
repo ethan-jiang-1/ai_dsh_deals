@@ -5,13 +5,10 @@ export {
   ARCHETYPE_THRESHOLD_LIMITS,
   MAX_OVERRIDE_BYTES,
   SLUG_TO_ARCHETYPE_ID,
-  assertValidEvaluationResult,
-  isPlainRecord,
   normalizeCanonicalDealInput,
   resolveArchetypeIdAlias,
   sanitizeShortLabel,
   validateBuiltinClauseCatalogEntry,
   validateClauseRule,
-  validateCostAdjuster,
   validatePredicate,
 } from './lib/types-and-aliases.ts'

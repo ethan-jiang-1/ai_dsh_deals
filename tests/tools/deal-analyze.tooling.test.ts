@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { registerTools } from '../../packages/dsh-deals-butler/src/tools/tooling.ts'
 import { renderArchetypes, renderWorkflowAudit } from '../../packages/dsh-deals-butler/src/tools/render.ts'
 import { INITIAL_DEALS_AUDIT, foldDealsAuditEvent, normalizeWorkflowAuditMeta } from '../../packages/dsh-deals-butler/src/engine/workflow-audit-core.ts'
-import { buildWorkflowOverrideJson } from '../../packages/dsh-deals-butler/src/engine/workflow/index.ts'
+import { buildWorkflowOverrideJson } from '../../packages/dsh-deals-butler/src/engine/workflow/contract.ts'
 import { apply as applyHost } from '../../packages/dsh-deals-butler/src/host/index.ts'
 import { evaluateGuardDecision, PRESET_BUILTIN_ALLOWLIST } from '../../packages/dsh-deals-butler/src/engine/guard-policy.ts'
 import { MAX_CANVAS_META_BYTES, isDealCanvasMeta } from '../../packages/dsh-deals-butler/src/engine/deal-canvas-core.ts'
@@ -339,19 +339,34 @@ test('BUG-397: dry-run audit meta fills steps[].titleEn from the workflow defini
   }
 })
 
-test('BUG-398: deals_archetypes workflow/workflow-dry-run fail closed for a company-disabled workflow', async () => {
+test('BUG-398: Layer 1 cannot disable core analyze-review workflow, and Layer 2-disabled workflow fails closed', async () => {
   const tmp = mkdtempSync(join(tmpdir(), 'deals-arch-disabled-'))
   const dataDir = join(tmp, '生意管家')
+  const l2Dir = join(tmp, 'l2-archetypes')
   cpSync(DEMO, dataDir, { recursive: true })
   mkdirSync(join(dataDir, '定制叠加', 'archetypes', '02-trade-epc'), { recursive: true })
+  mkdirSync(join(l2Dir, '02-trade-epc'), { recursive: true })
   writeFileSync(
     join(dataDir, '定制叠加', 'archetypes', '02-trade-epc', 'workflows.override.json'),
     buildWorkflowOverrideJson('trade-epc', {
       workflowOverrides: { 'wf-trade-compliance-cashflow-audit': { enabled: false } },
     }),
   )
+  writeFileSync(
+    join(l2Dir, '02-trade-epc', 'workflows.override.json'),
+    buildWorkflowOverrideJson('trade-epc', {
+      workflowOverrides: { 'wf-trade-compliance-cashflow-audit': { enabled: false } },
+    }),
+  )
+  const reg = createArchetypeRegistry()
+  const dispose = reg.register({ id: 'bug-398-l2', archetypesDir: l2Dir })
   try {
-    const { tools } = mockTools({ dataDir })
+    // Untrusted Layer 1 cannot disable core analyze-review workflow (P1 #8).
+    const l1Only = mockTools({ dataDir }).tools.find((t) => t.name === 'deals_archetypes')
+    const coreVal = await execTool(l1Only, { action: 'workflow', workflowId: 'wf-trade-compliance-cashflow-audit' }, 'call_core_still_active')
+    assert.equal(coreVal.ok, true, 'Layer 1 must not disable core analyze-review workflow')
+    // Trusted Layer 2 disabling the workflow must fail closed on both actions.
+    const { tools } = mockTools({ dataDir }, reg)
     const arch = tools.find((t) => t.name === 'deals_archetypes')
     for (const action of ['workflow', 'workflow-dry-run']) {
       const args = { action, workflowId: 'wf-trade-compliance-cashflow-audit' }
@@ -362,6 +377,7 @@ test('BUG-398: deals_archetypes workflow/workflow-dry-run fail closed for a comp
       assert.match(arch.output.render(args, value)[0].text, /停用/)
     }
   } finally {
+    dispose()
     rmSync(tmp, { recursive: true, force: true })
   }
 })

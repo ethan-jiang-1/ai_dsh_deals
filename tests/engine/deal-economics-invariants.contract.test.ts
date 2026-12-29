@@ -546,6 +546,8 @@ function makeExtremeAdversarialInput(archetypeId: (typeof DEAL_ARCHETYPE_IDS)[nu
     case 'trade-epc': {
       const adv = pick([0, 2000, 5000, 10000])
       const ret = Math.min(10000 - adv, pick([0, 1000, 5000]))
+      const floorNet = pick([-10000, 600, 5000])
+      const targetNet = Math.max(floorNet, pick([600, 1500, 10000]))
       return {
         ...base,
         tradeEpc: {
@@ -565,13 +567,17 @@ function makeExtremeAdversarialInput(archetypeId: (typeof DEAL_ARCHETYPE_IDS)[nu
           customerPayDays: pick([0, 60, 730]),
           retentionExtraDays: pick([0, 60, 730]),
           annualCapitalRateBps: pick([0, 600, 5000]),
-          floorNetMarginBps: pick([-10000, 600, 5000]),
-          targetNetMarginBps: pick([600, 1500, 10000]),
+          floorNetMarginBps: floorNet,
+          targetNetMarginBps: targetNet,
           peakCashCapCents: pick([0, 50_000_000, 100_000_000_000_000]),
         },
       }
     }
-    case 'recurring-saas':
+    case 'recurring-saas': {
+      const targetPb = pick([1, 80, 600])
+      const maxPb = Math.max(targetPb, pick([1, 120, 600]))
+      const floorM = pick([-10000, 1000, 5000])
+      const targetM = Math.max(floorM, pick([1000, 3000, 10000]))
       return {
         ...base,
         recurringSaas: {
@@ -588,13 +594,16 @@ function makeExtremeAdversarialInput(archetypeId: (typeof DEAL_ARCHETYPE_IDS)[nu
           surchargeRateBps: pick([0, 1200, 3000]),
           billingFrequency: pick(['annual', 'quarterly', 'monthly'] as const),
           annualCapitalRateBps: pick([0, 600, 5000]),
-          maxPaybackMonthsTenths: pick([1, 120, 600]),
-          targetPaybackMonthsTenths: pick([1, 80, 600]),
-          floorMarginBps: pick([-10000, 1000, 5000]),
-          targetMarginBps: pick([1000, 3000, 10000]),
+          maxPaybackMonthsTenths: maxPb,
+          targetPaybackMonthsTenths: targetPb,
+          floorMarginBps: floorM,
+          targetMarginBps: targetM,
         },
       }
-    case 'time-material':
+    }
+    case 'time-material': {
+      const floorM = pick([-10000, 1000, 5000])
+      const targetM = Math.max(floorM, pick([1000, 2500, 10000]))
       return {
         ...base,
         timeMaterial: {
@@ -610,11 +619,14 @@ function makeExtremeAdversarialInput(archetypeId: (typeof DEAL_ARCHETYPE_IDS)[nu
           surchargeRateBps: pick([0, 1200, 3000]),
           annualCapitalRateBps: pick([0, 600, 5000]),
           overtimeCappedFree: pick([true, false]),
-          floorMarginBps: pick([-10000, 1000, 5000]),
-          targetMarginBps: pick([1000, 2500, 10000]),
+          floorMarginBps: floorM,
+          targetMarginBps: targetM,
         },
       }
-    case 'milestone-mfg':
+    }
+    case 'milestone-mfg': {
+      const floorM = pick([-10000, 1000, 5000])
+      const targetM = Math.max(floorM, pick([1000, 2500, 10000]))
       return {
         ...base,
         milestoneMfg: {
@@ -630,16 +642,19 @@ function makeExtremeAdversarialInput(archetypeId: (typeof DEAL_ARCHETYPE_IDS)[nu
           prepayMaterialDays: pick([0, 60, 365]),
           annualCapitalRateBps: pick([0, 600, 5000]),
           moqBindingClause: pick([true, false]),
-          floorMarginBps: pick([-10000, 1000, 5000]),
-          targetMarginBps: pick([1000, 2500, 10000]),
+          floorMarginBps: floorM,
+          targetMarginBps: targetM,
         },
       }
-    case 'composite':
+    }
+    case 'composite': {
+      const floorM = pick([-10000, 1000, 3000])
+      const targetM = Math.max(floorM, pick([1000, 2000, 8000]))
       return {
         ...base,
         composite: {
-          floorMarginBps: pick([-10000, 1000, 3000]),
-          targetMarginBps: pick([1000, 2000, 8000]),
+          floorMarginBps: floorM,
+          targetMarginBps: targetM,
           subPackages: [
             {
               id: 'p1',
@@ -658,9 +673,12 @@ function makeExtremeAdversarialInput(archetypeId: (typeof DEAL_ARCHETYPE_IDS)[nu
           ],
         },
       }
+    }
     case 'general-fallback': {
       const crit = pick([true, false])
       const fundDays = pick([null, 0, 60, 730])
+      const floorM = pick([-10000, 1000, 5000])
+      const targetM = Math.max(floorM, pick([1000, 2500, 10000]))
       return {
         ...base,
         unknowns: crit ? [{ item: '隐性成本', reason: '未知', needed: '补证', impactsEconomics: true }] : [],
@@ -675,8 +693,8 @@ function makeExtremeAdversarialInput(archetypeId: (typeof DEAL_ARCHETYPE_IDS)[nu
           ]),
           knownFundingDays: fundDays,
           annualCapitalRateBps: pick([0, 600, 5000]),
-          floorMarginBps: pick([-10000, 1000, 5000]),
-          targetMarginBps: pick([1000, 2500, 10000]),
+          floorMarginBps: floorM,
+          targetMarginBps: targetM,
           hasCriticalCostUnknown: crit,
         },
       }

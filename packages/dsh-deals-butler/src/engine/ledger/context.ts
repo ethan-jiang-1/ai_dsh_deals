@@ -3,6 +3,6 @@ export {
   loadContext,
   loadHybridIntakeConfig,
   loadTable,
-  readSourceFile,
   sliceLoadedContext,
-} from './io.ts'
+} from './lib/tables.ts'
+export { readSourceFile } from './lib/evidence.ts'

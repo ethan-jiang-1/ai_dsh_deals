@@ -13,6 +13,7 @@
 import {
   SANDBOX_INPUT_BOUNDS,
   computeQuoteAdjusterDeltaBig,
+  evaluatePredicate,
   evaluateQuoteSandbox,
   type HistoryBaseline,
   type QuoteCalcInput,
@@ -20,8 +21,10 @@ import {
   type SandboxEvaluation,
   type SandboxPatch,
 } from './quote-core.ts'
+export { evaluatePredicate }
 import { DEFAULT_RULES, RULE_LIMITS } from './rules-core.ts'
 import { sanitizeShortLabel } from './short-label.ts'
+import { redactErrorText } from './schema-boundary.ts'
 import {
   assertBoolean,
   assertSafeInt,
@@ -41,6 +44,50 @@ export const KERNEL_ALERT_DEFAULTS = Object.freeze({
   billingAlertDays: 60,
   scrapAlertBps: 300,
 } as const)
+
+/** Single browser-safe mirror of Layer 0 archetypes economics.json threshold defaults. */
+export const DEFAULT_ARCHETYPE_THRESHOLDS: Readonly<Record<DealArchetypeId, Readonly<Record<string, number>>>> = Object.freeze({
+  'fixed-delivery': Object.freeze({
+    floorMarginBps: 1200,
+    targetMarginBps: 1800,
+    maxStandardWarrantyYears: 2,
+    minAdvanceRatioBps: 3000,
+    fundingDaysAlert: 120,
+  }),
+  'trade-epc': Object.freeze({
+    floorNetMarginBps: 600,
+    targetNetMarginBps: 1200,
+    peakCashCapCents: 500_000_000,
+    cashTrapAlertDays: 30,
+    logisticsVatRateBps: 600,
+    retentionExtraDays: 60,
+  }),
+  'recurring-saas': Object.freeze({
+    maxPaybackMonthsTenths: 120,
+    targetPaybackMonthsTenths: 80,
+    floorMarginBps: 2500,
+    targetMarginBps: 4500,
+    discountAlertBps: 2000,
+  }),
+  'time-material': Object.freeze({
+    floorMarginBps: 2000,
+    targetMarginBps: 3000,
+    billingAlertDays: 60,
+  }),
+  'milestone-mfg': Object.freeze({
+    floorMarginBps: 1500,
+    targetMarginBps: 2400,
+    scrapAlertBps: 300,
+  }),
+  composite: Object.freeze({
+    floorMarginBps: 1200,
+    targetMarginBps: 1800,
+  }),
+  'general-fallback': Object.freeze({
+    floorMarginBps: 1500,
+    targetMarginBps: 2500,
+  }),
+})
 
 export type AdjusterBasis =
   | 'revExVat'
@@ -121,40 +168,11 @@ export interface DealBlueprintOverlay extends DealBlueprintOverlayItem {
   readonly childOverlays?: Readonly<Partial<Record<LeafArchetypeId, DealBlueprintOverlayItem>>>
 }
 
-export function evaluatePredicate(
-  predicate: ClausePredicate,
-  metrics: ReadonlyMap<string, number | boolean | string>,
-  depth = 0,
-): boolean {
-  if (!predicate || typeof predicate !== 'object' || depth > 8) return false
-  if ('items' in predicate) {
-    if (!Array.isArray(predicate.items)) return false
-    return predicate.op === 'and'
-      ? predicate.items.every((item) => evaluatePredicate(item, metrics, depth + 1))
-      : predicate.items.some((item) => evaluatePredicate(item, metrics, depth + 1))
-  }
-  if (typeof predicate.metric !== 'string') return false
-  if (predicate.metric === 'always') return predicate.value === true
-  if (!metrics.has(predicate.metric)) return false
-  const actual = metrics.get(predicate.metric)
-  const expected = predicate.value
-  if (predicate.op === 'eq') return actual === expected
-  if (typeof actual !== 'number' || typeof expected !== 'number') return false
-  if (predicate.op === 'gt') return actual > expected
-  if (predicate.op === 'gte') return actual >= expected
-  if (predicate.op === 'lt') return actual < expected
-  if (predicate.op === 'lte') return actual <= expected
-  return false
-}
-
 function resolveAlertThreshold(rawValue: number | undefined, fallback: number, min: number, max: number): number {
   return typeof rawValue === 'number' && Number.isSafeInteger(rawValue) && rawValue >= min && rawValue <= max
     ? rawValue
     : fallback
 }
-
-const MAX_ADJUSTER_RATE_BPS = 10_000
-const MAX_ADJUSTER_FIXED_CENTS = 100_000_000_000_000
 
 export function computeOverlayAdjusters(
   adjusters: readonly DeclarativeCostAdjuster[] | undefined,
@@ -170,52 +188,13 @@ export function computeOverlayAdjusters(
   readonly rateCost: bigint
   readonly deltas: readonly AdjusterDelta[]
 } {
-  if (!Array.isArray(adjusters) || adjusters.length === 0) {
-    return { totalAdjusterCost: 0n, fixedCentsCost: 0n, rateCost: 0n, deltas: [] }
+  const res = computeQuoteAdjusterDeltaBig(adjusters, bases)
+  return {
+    totalAdjusterCost: res.totalAdjusterCostCents,
+    fixedCentsCost: res.fixedCentsCost,
+    rateCost: res.rateCost,
+    deltas: res.items,
   }
-  let totalAdjusterCost = 0n
-  let fixedCentsCost = 0n
-  let rateCost = 0n
-  const deltas: AdjusterDelta[] = []
-  for (const adj of adjusters) {
-    if (!adj || typeof adj !== 'object' || !adj.enabled) continue
-    if (adj.kind !== 'cost' && adj.kind !== 'credit') continue
-    let magnitude = 0n
-    if (adj.basis === 'fixedCents') {
-      if (
-        adj.fixedCents === undefined
-        || !Number.isSafeInteger(adj.fixedCents)
-        || adj.fixedCents < 0
-        || adj.fixedCents > MAX_ADJUSTER_FIXED_CENTS
-      ) continue
-      magnitude = BigInt(adj.fixedCents)
-      const signed = adj.kind === 'credit' ? -magnitude : magnitude
-      fixedCentsCost += signed
-      totalAdjusterCost += signed
-      deltas.push({ id: adj.id, label: adj.label, kind: adj.kind, amountCents: signed })
-      continue
-    }
-    if (adj.basis !== 'revExVat' && adj.basis !== 'quoteGross' && adj.basis !== 'bomExVat' && adj.basis !== 'directCost') continue
-    if (
-      adj.rateBps === undefined
-      || !Number.isSafeInteger(adj.rateBps)
-      || adj.rateBps < 0
-      || adj.rateBps > MAX_ADJUSTER_RATE_BPS
-    ) continue
-    const basisCents = adj.basis === 'revExVat'
-      ? bases.revExVatCents
-      : adj.basis === 'quoteGross'
-        ? bases.quoteGrossCents
-        : adj.basis === 'bomExVat'
-          ? bases.bomExVatCents
-          : bases.directCostCents
-    magnitude = mulDivRoundBig(basisCents, BigInt(adj.rateBps), 10000n)
-    const signed = adj.kind === 'credit' ? -magnitude : magnitude
-    rateCost += signed
-    totalAdjusterCost += signed
-    deltas.push({ id: adj.id, label: adj.label, kind: adj.kind, amountCents: signed })
-  }
-  return { totalAdjusterCost, fixedCentsCost, rateCost, deltas }
 }
 
 export function applyOverlayClauses(
@@ -870,10 +849,30 @@ function solveLinearFinancingFixedPoint(
  * 4. `sum(breakdown) === revExVatCents` (leaf archetypes) or
  *    `sum(breakdown) === composite.nominalProfitCents` (composite).
  */
-export function finalizeDealEvaluation(result: DealEvaluationResult): DealEvaluationResult {
-  const verdict: DealVerdict = result.verdict === '能接' && result.clauses.length > 0
+export function finalizeDealEvaluation(
+  result: DealEvaluationResult,
+  unknowns?: readonly DealUnknown[],
+): DealEvaluationResult {
+  const pm = result.primaryMetric
+  if (!Number.isSafeInteger(pm.floorVal) || !Number.isSafeInteger(pm.targetVal)) {
+    throw new Error('threshold invariant failed: floorVal and targetVal must be safe integers')
+  }
+  if (pm.direction === 'higher-better' && BigInt(pm.floorVal) > BigInt(pm.targetVal)) {
+    throw new Error('threshold invariant failed: floorVal must be <= targetVal')
+  }
+  if (pm.direction === 'lower-better' && BigInt(pm.targetVal) > BigInt(pm.floorVal)) {
+    throw new Error('threshold invariant failed: targetVal must be <= floorVal')
+  }
+
+  let verdict: DealVerdict = result.verdict === '能接' && result.clauses.length > 0
     ? '有条件接'
     : result.verdict
+  const hasBlockingUnknown = unknowns !== undefined && unknowns.some((u) => u.impactsEconomics !== false)
+  let confidence: DealConfidence = result.confidence
+  if (hasBlockingUnknown && verdict === '能接') {
+    verdict = '待核实'
+    confidence = '缺失'
+  }
 
   if (result.cashflow.length === 0) {
     throw new Error(`accounting invariant failed (${result.archetypeId}): cashflow must not be empty`)
@@ -906,7 +905,8 @@ export function finalizeDealEvaluation(result: DealEvaluationResult): DealEvalua
     throw new Error(`accounting invariant failed (${result.archetypeId}): breakdown sum (${sumBreakdown}) !== revExVatCents (${result.revExVatCents})`)
   }
 
-  return verdict === result.verdict ? result : { ...result, verdict }
+  if (verdict === result.verdict && confidence === result.confidence) return result
+  return { ...result, verdict, confidence }
 }
 
 function mergeQuoteRules(override?: Partial<QuoteRules>): QuoteRules {
@@ -1352,6 +1352,12 @@ function evalRecurringSaas(
   assertSafeInt(base.targetPaybackMonthsTenths, 'targetPaybackMonthsTenths', { min: 1, max: 600 })
   assertSafeInt(base.floorMarginBps, 'floorMarginBps', BPS_MARGIN)
   assertSafeInt(base.targetMarginBps, 'targetMarginBps', BPS_MARGIN)
+  if (base.floorMarginBps > base.targetMarginBps) {
+    throw new Error('threshold invariant failed (recurring-saas): floorMarginBps must be <= targetMarginBps')
+  }
+  if (base.targetPaybackMonthsTenths > base.maxPaybackMonthsTenths) {
+    throw new Error('threshold invariant failed (recurring-saas): targetPaybackMonthsTenths must be <= maxPaybackMonthsTenths')
+  }
   if (base.billingFrequency !== 'annual' && base.billingFrequency !== 'quarterly' && base.billingFrequency !== 'monthly') {
     throw new Error('billingFrequency 必须是 annual | quarterly | monthly')
   }
@@ -2308,8 +2314,8 @@ function evalLeafSubPackage(
     try {
       return assertValidEvaluationResult(sub.archetypeId, customKernel(leafInput, {}, childOverlay), 'customKernel')
     } catch (error) {
-      // fall back to the builtin kernel, but keep a visible reason for the caller.
-      const reason = sanitizeShortLabel(error instanceof Error ? error.message : String(error), 160)
+      // fall back to the builtin kernel, but keep a visible redacted reason for the caller.
+      const reason = sanitizeShortLabel(redactErrorText(error instanceof Error ? error.message : String(error)), 160)
       onFallback?.(`${sub.id}: ${reason}`)
     }
   }
@@ -2778,10 +2784,26 @@ export function evaluateDealEconomics(
   const topKernel = customKernels?.get(input.archetypeId)
   if (topKernel) {
     try {
-      return assertValidEvaluationResult(input.archetypeId, topKernel(input, patch, overlay), 'customKernel')
-    } catch {
-      // fall through to the builtin evaluation result (same fail-closed path as evaluateDealWithBlueprint)
+      const candidate = assertValidEvaluationResult(input.archetypeId, topKernel(input, patch, overlay), 'customKernel')
+      const checked = finalizeDealEvaluation(candidate, unks)
+      if (result.customKernelFallbackReason !== undefined && checked.customKernelFallbackReason === undefined) {
+        return { ...checked, customKernelFallbackReason: result.customKernelFallbackReason }
+      }
+      if (result.customKernelFallbackReason !== undefined && checked.customKernelFallbackReason !== undefined) {
+        return {
+          ...checked,
+          customKernelFallbackReason: sanitizeShortLabel(`${result.customKernelFallbackReason}；${checked.customKernelFallbackReason}`, 320),
+        }
+      }
+      return checked
+    } catch (error) {
+      const reason = sanitizeShortLabel(redactErrorText(error instanceof Error ? error.message : String(error)), 160)
+      const fallback = finalizeDealEvaluation(result, unks)
+      const mergedReason = fallback.customKernelFallbackReason !== undefined
+        ? sanitizeShortLabel(`${fallback.customKernelFallbackReason}；${reason}`, 320)
+        : reason
+      return { ...fallback, customKernelFallbackReason: mergedReason }
     }
   }
-  return finalizeDealEvaluation(result)
+  return finalizeDealEvaluation(result, unks)
 }

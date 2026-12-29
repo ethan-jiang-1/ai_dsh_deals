@@ -3,7 +3,7 @@ import { link, lstat, mkdir, open, readFile, readdir, realpath, stat, unlink } f
 import { join } from 'node:path'
 import { parseIsoDate } from './dates.ts'
 import { dedupeById } from './ledger/contract.ts'
-import { loadTable } from './ledger/io.ts'
+import { loadTable } from './ledger/context.ts'
 import { parseMoneyToCents } from './money.ts'
 import { assertDirectoryExists, assertPathInside, isPathInside, realpathIfExists } from './safe-path.ts'
 

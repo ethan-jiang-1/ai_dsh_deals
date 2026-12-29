@@ -3,8 +3,8 @@
  * downgraded-flag stripping, and blocking-unknown check for v2 workflows.
  */
 import { ANALYZE_PAYLOAD_SCHEMAS } from '../../analyze-payload-schemas.ts'
-import { evaluateDealEconomics, isDealAnalyzeInput } from '../../deal-economics-core.ts'
-import { isPlainRecord, resolveArchetypeIdAlias } from '../../policy/values.ts'
+import { DEFAULT_ARCHETYPE_THRESHOLDS, evaluateDealEconomics, isDealAnalyzeInput, isPlainRecord, type DealArchetypeId } from '../../deal-economics-core.ts'
+import { resolveArchetypeIdAlias } from '../../policy/values.ts'
 import { FIXED_DELIVERY_THRESHOLD_KEYS, MARGIN_THRESHOLD_KEYS, SAAS_THRESHOLD_KEYS, TRADE_EPC_THRESHOLD_KEYS } from '../../policy/index.ts'
 import type { WorkflowStepSpec } from '../contract.ts'
 import { validateDshSubsetValue } from './dsh-schema.ts'
@@ -19,21 +19,6 @@ const ANALYZE_ARCHETYPE_PAYLOAD_KEY: Readonly<Record<string, string>> = {
   'general-fallback': 'generalFallback',
 }
 
-const OPTIONAL_THRESHOLD_DEFAULTS: Readonly<Record<string, number>> = {
-  floorMarginBps: 0,
-  targetMarginBps: 0,
-  maxStandardWarrantyYears: 0,
-  minAdvanceRatioBps: 0,
-  fundingDaysAlert: 0,
-  floorNetMarginBps: 0,
-  targetNetMarginBps: 0,
-  peakCashCapCents: 0,
-  logisticsVatRateBps: 0,
-  retentionExtraDays: 0,
-  maxPaybackMonthsTenths: 120,
-  targetPaybackMonthsTenths: 120,
-}
-
 function clonePlainValue(value: unknown): unknown {
   if (Array.isArray(value)) return value.map((item) => clonePlainValue(item))
   if (!isPlainRecord(value)) return value
@@ -42,35 +27,56 @@ function clonePlainValue(value: unknown): unknown {
   return out
 }
 
-function fillMissingThresholds(target: Record<string, unknown>, keys: readonly string[]): void {
+function fillMissingThresholds(
+  archetypeId: string,
+  target: Record<string, unknown>,
+  keys: readonly string[],
+  prefix: string,
+  missingOut: string[],
+): void {
+  const defaults = Object.hasOwn(DEFAULT_ARCHETYPE_THRESHOLDS, archetypeId)
+    ? DEFAULT_ARCHETYPE_THRESHOLDS[archetypeId as DealArchetypeId]
+    : undefined
   for (const key of keys) {
     if (target[key] === undefined || target[key] === null) {
-      target[key] = OPTIONAL_THRESHOLD_DEFAULTS[key] ?? 0
+      if (defaults !== undefined && Object.hasOwn(defaults, key)) {
+        target[key] = defaults[key]
+      } else {
+        missingOut.push(`missing required property "${prefix}.${key}"`)
+      }
     }
   }
 }
 
-function fillPayloadThresholds(archetypeId: string, payload: unknown): void {
+function fillPayloadThresholds(
+  archetypeId: string,
+  payload: unknown,
+  prefix: string,
+  missingOut: string[],
+): void {
   if (!isPlainRecord(payload)) return
   if (archetypeId === 'fixed-delivery') {
-    if (isPlainRecord(payload.rules)) fillMissingThresholds(payload.rules, FIXED_DELIVERY_THRESHOLD_KEYS)
+    if (isPlainRecord(payload.rules)) {
+      fillMissingThresholds(archetypeId, payload.rules, FIXED_DELIVERY_THRESHOLD_KEYS, `${prefix}.rules`, missingOut)
+    }
     return
   }
   if (archetypeId === 'trade-epc') {
-    fillMissingThresholds(payload, TRADE_EPC_THRESHOLD_KEYS)
+    fillMissingThresholds(archetypeId, payload, TRADE_EPC_THRESHOLD_KEYS, prefix, missingOut)
     return
   }
   if (archetypeId === 'recurring-saas') {
-    fillMissingThresholds(payload, SAAS_THRESHOLD_KEYS)
+    fillMissingThresholds(archetypeId, payload, SAAS_THRESHOLD_KEYS, prefix, missingOut)
     return
   }
   if (archetypeId === 'time-material' || archetypeId === 'milestone-mfg' || archetypeId === 'general-fallback') {
-    fillMissingThresholds(payload, MARGIN_THRESHOLD_KEYS)
+    fillMissingThresholds(archetypeId, payload, MARGIN_THRESHOLD_KEYS, prefix, missingOut)
   }
 }
 
-function hydrateDealInputForKernelProbe(dealInput: unknown): unknown {
-  if (!isPlainRecord(dealInput)) return dealInput
+function hydrateDealInputForKernelProbe(dealInput: unknown): { readonly probe: unknown; readonly missing: string[] } {
+  const missing: string[] = []
+  if (!isPlainRecord(dealInput)) return { probe: dealInput, missing }
   const probe = clonePlainValue(dealInput) as Record<string, unknown>
   if (typeof probe.archetypeId === 'string') {
     probe.archetypeId = resolveArchetypeIdAlias(probe.archetypeId) ?? probe.archetypeId
@@ -84,24 +90,26 @@ function hydrateDealInputForKernelProbe(dealInput: unknown): unknown {
   if (!Array.isArray(probe.evidence)) probe.evidence = []
   const archetypeId = typeof probe.archetypeId === 'string' ? probe.archetypeId : ''
   if (archetypeId === 'composite' && isPlainRecord(probe.composite)) {
-    fillMissingThresholds(probe.composite, MARGIN_THRESHOLD_KEYS)
+    fillMissingThresholds('composite', probe.composite, MARGIN_THRESHOLD_KEYS, 'composite', missing)
     const subs = Array.isArray(probe.composite.subPackages) ? probe.composite.subPackages : []
-    for (const rawSp of subs) {
+    for (let i = 0; i < subs.length; i += 1) {
+      const rawSp = subs[i]
       if (!isPlainRecord(rawSp) || typeof rawSp.archetypeId !== 'string') continue
       const subId = resolveArchetypeIdAlias(rawSp.archetypeId) ?? rawSp.archetypeId
       rawSp.archetypeId = subId
       const payloadKey = ANALYZE_ARCHETYPE_PAYLOAD_KEY[subId]
-      if (payloadKey) fillPayloadThresholds(subId, rawSp[payloadKey])
+      if (payloadKey) fillPayloadThresholds(subId, rawSp[payloadKey], `composite.subPackages[${i}].${payloadKey}`, missing)
     }
   } else {
     const payloadKey = ANALYZE_ARCHETYPE_PAYLOAD_KEY[archetypeId]
-    if (payloadKey) fillPayloadThresholds(archetypeId, probe[payloadKey])
+    if (payloadKey) fillPayloadThresholds(archetypeId, probe[payloadKey], payloadKey, missing)
   }
-  return probe
+  return { probe, missing }
 }
 
 function analyzeKernelSemanticErrors(dealInput: unknown): string[] {
-  const probe = hydrateDealInputForKernelProbe(dealInput)
+  const { probe, missing } = hydrateDealInputForKernelProbe(dealInput)
+  if (missing.length > 0) return missing
   if (!isDealAnalyzeInput(probe)) return ['analyze semantic: 单据未满足核算输入合同']
   try {
     evaluateDealEconomics(probe)

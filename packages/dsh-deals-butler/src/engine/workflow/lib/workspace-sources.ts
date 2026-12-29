@@ -4,9 +4,9 @@
  */
 import { lstatSync, readdirSync, realpathSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
-import type { DealUnknown } from '../../deal-economics-core.ts'
-import { createEvidenceChecker, evidenceIdOf } from '../../ledger/io.ts'
-import { isPlainRecord, normalizeCanonicalDealInput } from '../../policy/values.ts'
+import { isPlainRecord, type DealUnknown } from '../../deal-economics-core.ts'
+import { createEvidenceChecker, evidenceIdOf } from '../../ledger/evidence.ts'
+import { normalizeCanonicalDealInput } from '../../policy/values.ts'
 import { inspectHistoryBaseline, type HistoryBaseline, type QuoteRules } from '../../quote-core.ts'
 import { loadRules } from '../../rules.ts'
 import { confineRootDirSync, isPathInside, realpathInsideSync } from '../../safe-path.ts'

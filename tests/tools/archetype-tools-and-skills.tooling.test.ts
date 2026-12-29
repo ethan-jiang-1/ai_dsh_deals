@@ -414,7 +414,7 @@ test('Audit P1-3/P1-4: renderArchetypes handles >MAX_SAFE_INTEGER stress values 
   writeFileSync(join(tempRoot, '规则.json'), JSON.stringify({ quote: { floorMarginBps: 1500 } }))
   writeFileSync(
     join(fixedOvrDir, 'economics.override.json'),
-    JSON.stringify({ archetypeId: 'fixed-delivery', thresholds: { floorMarginBps: 2200 } }),
+    JSON.stringify({ archetypeId: 'fixed-delivery', thresholds: { floorMarginBps: 2200, targetMarginBps: 2800 } }),
   )
   try {
     const { tools } = createMockCtx({ dataDir: tempRoot })

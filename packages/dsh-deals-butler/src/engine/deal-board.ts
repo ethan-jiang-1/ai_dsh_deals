@@ -7,6 +7,7 @@
  * - Zero nullable money coercion (`missing !== 0`).
  * - Never truncates contracts or receivables to a single quarter.
  */
+import { resolve } from 'node:path'
 import { daysBetween, isInQuarter, normalizeAsOf, parseQuarter, quarterOfDate } from './dates.ts'
 import type { DealArchetypeId } from './deal-economics-core.ts'
 import {
@@ -27,7 +28,7 @@ import { loadL1Sources } from './l1.ts'
 import { createEvidenceChecker, documentEvidence, tableEvidence } from './ledger/evidence.ts'
 import { loadContext, loadHybridIntakeConfig, sliceLoadedContext } from './ledger/context.ts'
 import { type WorkspaceLedger } from './ledger/workspace.ts'
-import { disambiguateEntityIds, summarizeContractRecords, summarizeOpportunityRecords, summarizeReceivableRecords, type SummarizedValidReceivable } from './ledger/index.ts'
+import { disambiguateEntityIds, summarizeContractRecords, summarizeOpportunityRecords, summarizeReceivableRecords, type SummarizedValidReceivable } from './ledger/contract.ts'
 import { parseHistoryRecord } from './quote.ts'
 
 const MAX_SAFE_BIG = BigInt(Number.MAX_SAFE_INTEGER)
@@ -506,6 +507,9 @@ export async function buildDealBoard(rootDir: string, params: BuildDealBoardPara
   const asOf = normalizeAsOf(params.asOf)
   const quarterInfo = parseQuarter(params.quarter ?? quarterOfDate(asOf).label)
   if (params.ledger !== undefined) {
+    if (resolve(params.ledger.rootDir) !== resolve(rootDir)) {
+      throw new Error('buildDealBoard: preloaded ledger rootDir 与 rootDir 不一致')
+    }
     if (params.ledger.asOf !== asOf) throw new Error('buildDealBoard: preloaded ledger asOf 与 params.asOf 不一致')
     if (params.ledger.quarter.label !== quarterInfo.label) throw new Error('buildDealBoard: preloaded ledger quarter 与 params.quarter 不一致')
   }

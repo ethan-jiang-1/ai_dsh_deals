@@ -4,7 +4,8 @@
  */
 import { DEAL_ARCHETYPE_IDS } from '../../deal-economics-core.ts'
 import { SUBAGENT_FORBIDDEN_TOOLS } from '../../guard-policy.ts'
-import { isPlainRecord, resolveArchetypeIdAlias, validatePredicate } from '../../policy/values.ts'
+import { isPlainRecord } from '../../deal-economics-core.ts'
+import { resolveArchetypeIdAlias, validatePredicate } from '../../policy/values.ts'
 import {
   ENTRY_FAIL_ACTIONS,
   ENTRY_GATE_CHECK_KINDS,

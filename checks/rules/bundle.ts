@@ -479,7 +479,6 @@ function checkPhase2NativeAndCompanion(
           (rel.endsWith('/src/engine/action-card-contract.ts')
             || rel.endsWith('/src/engine/i18n-codes.ts')
             || rel.endsWith('/src/engine/ledger/contract.ts')
-            || rel.endsWith('/src/engine/workflow/index.ts')
             || rel.endsWith('/src/engine/workflow/contract.ts')
             || rel.endsWith('/src/engine/deal-clause-text.ts')
             || rel.endsWith('/src/engine/workflow-audit-core.ts')

@@ -5,6 +5,7 @@
 import {
   assertValidEvaluationResult,
   evaluateDealEconomics,
+  finalizeDealEvaluation,
   type AdjusterDelta,
   type DealAnalyzeInput,
   type DealArchetypeId,
@@ -17,6 +18,7 @@ import {
   type RawDealAnalyzeInput,
 } from '../../deal-economics-core.ts'
 import { sanitizeShortLabel } from '../../short-label.ts'
+import { redactErrorText } from '../../schema-boundary.ts'
 import {
   applyEffectivePolicyToInput,
   extractBlueprintOverlay,
@@ -49,9 +51,12 @@ export function evaluateDealWithPolicy(
   if (typeof resolvedCustomKernel === 'function') {
     try {
       const candidate = resolvedCustomKernel(effectiveInput, patch, overlay)
-      result = assertValidEvaluationResult(effectiveInput.archetypeId, candidate, 'customKernel')
+      result = finalizeDealEvaluation(
+        assertValidEvaluationResult(effectiveInput.archetypeId, candidate, 'customKernel'),
+        effectiveInput.unknowns,
+      )
     } catch (error) {
-      customKernelFallbackReason = sanitizeShortLabel(error instanceof Error ? error.message : String(error), 160)
+      customKernelFallbackReason = sanitizeShortLabel(redactErrorText(error instanceof Error ? error.message : String(error)), 160)
       result = evaluateDealEconomics(effectiveInput, patch, overlay)
     }
   } else {

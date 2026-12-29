@@ -381,14 +381,169 @@ const VALID_BASES: ReadonlySet<string> = new Set([
 
 const VALID_SEVERITIES: ReadonlySet<string> = new Set(['danger', 'warn', 'info'])
 export const MAX_OVERRIDE_BYTES = 5 * 1024 * 1024
+export const MAX_SKILL_OVERRIDE_BYTES = 64 * 1024
+/** Single history snapshot cap shared by writer (`override-store`) and reader (`blueprint-projection`). */
+export const MAX_HISTORY_SNAPSHOT_BYTES = MAX_OVERRIDE_BYTES * 8
 export const ALLOWED_OVERRIDE_FILES: ReadonlySet<string> = new Set([
   'economics.override.json',
   'experience.override.json',
   'workflows.override.json',
 ])
 
-const SAFE_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/
+export const FORBIDDEN_DICT_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype'])
+export const SAFE_POLICY_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/
+export const VALID_STAGES: ReadonlySet<string> = new Set([
+  'intake-clarify',
+  'pre-analyze',
+  'analyze-review',
+  'post-verdict',
+  'cadence-followup',
+])
+export const VALID_EXECUTORS: ReadonlySet<string> = new Set([
+  'guided-sop',
+  'host-pipeline',
+  'dsh-workflow',
+  'schedule-template',
+])
+
+const SAFE_ID_RE = SAFE_POLICY_ID_RE
 const MAX_RAW_LABEL_CHARS = 512
+
+export function asTrimmedStrings(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return []
+  return raw
+    .filter((item): item is string => typeof item === 'string' && item.trim() !== '')
+    .map((item) => item.trim())
+}
+
+export function hasForbiddenDeepKey(raw: unknown, depth = 0): boolean {
+  if (raw === null || typeof raw !== 'object') return false
+  if (depth > 10) return true
+  if (Array.isArray(raw)) return raw.some((item) => hasForbiddenDeepKey(item, depth + 1))
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (FORBIDDEN_DICT_KEYS.has(k)) return true
+    if (hasForbiddenDeepKey(v, depth + 1)) return true
+  }
+  return false
+}
+
+export function sanitizePlainValue(raw: unknown, depth = 0): unknown {
+  if (depth > 8) {
+    throw new Error('嵌套深度超出安全上限，已拒绝未经净化的对象')
+  }
+  if (raw === null || typeof raw !== 'object') return raw
+  if (Array.isArray(raw)) return raw.map((item) => sanitizePlainValue(item, depth + 1))
+  const out: Record<string, unknown> = Object.create(null)
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (FORBIDDEN_DICT_KEYS.has(k)) continue
+    out[k] = sanitizePlainValue(v, depth + 1)
+  }
+  return out
+}
+
+export function validateThresholdOrdering(merged: Readonly<Record<string, number>>): string | null {
+  if (
+    typeof merged.floorMarginBps === 'number'
+    && typeof merged.targetMarginBps === 'number'
+    && merged.floorMarginBps > merged.targetMarginBps
+  ) {
+    return '底线毛利率不能高于目标毛利率'
+  }
+  if (
+    typeof merged.floorNetMarginBps === 'number'
+    && typeof merged.targetNetMarginBps === 'number'
+    && merged.floorNetMarginBps > merged.targetNetMarginBps
+  ) {
+    return '净利率底线不能高于净利率目标'
+  }
+  if (
+    typeof merged.targetPaybackMonthsTenths === 'number'
+    && typeof merged.maxPaybackMonthsTenths === 'number'
+    && merged.targetPaybackMonthsTenths > merged.maxPaybackMonthsTenths
+  ) {
+    return '目标回本周期不能高于上限回本周期'
+  }
+  return null
+}
+
+export function workflowAppliesToArchetype(
+  archId: DealArchetypeId,
+  wf: WorkflowSpec | undefined,
+  defaultWorkflowIds: ReadonlySet<string> | undefined,
+): boolean {
+  if (!wf) return false
+  return defaultWorkflowIds?.has(wf.id) === true
+    || wf.applicableArchetypes.includes(archId)
+}
+
+export function isCoreAnalyzeWorkflow(
+  wf: WorkflowSpec | undefined,
+  defaultWorkflowIds: ReadonlySet<string> | undefined,
+): boolean {
+  return Boolean(wf?.v2 && defaultWorkflowIds?.has(wf.id) && wf.stage === 'analyze-review')
+}
+
+export function mergeWorkflowOverrideEntry(
+  existing: WorkflowOverrideEntry | undefined,
+  incoming: WorkflowOverrideEntry,
+): WorkflowOverrideEntry {
+  const cleanIncoming = sanitizePlainValue(incoming) as WorkflowOverrideEntry
+  if (!existing) return cleanIncoming
+  const mergedSteps: Record<string, NonNullable<WorkflowOverrideEntry['stepOverrides']>[string]> = Object.create(null)
+  if (existing.stepOverrides) {
+    for (const [k, v] of Object.entries(existing.stepOverrides)) {
+      if (!FORBIDDEN_DICT_KEYS.has(k)) mergedSteps[k] = v
+    }
+  }
+  if (cleanIncoming.stepOverrides) {
+    for (const [k, v] of Object.entries(cleanIncoming.stepOverrides)) {
+      if (FORBIDDEN_DICT_KEYS.has(k)) continue
+      const prev = mergedSteps[k]
+      if (!prev) {
+        mergedSteps[k] = v
+      } else {
+        const mergedCheckOv: Record<string, NonNullable<typeof v.checkOverrides>[string]> = Object.create(null)
+        if (prev.checkOverrides) {
+          for (const [ck, cv] of Object.entries(prev.checkOverrides)) {
+            if (!FORBIDDEN_DICT_KEYS.has(ck)) mergedCheckOv[ck] = cv
+          }
+        }
+        if (v.checkOverrides) {
+          for (const [ck, cv] of Object.entries(v.checkOverrides)) {
+            if (!FORBIDDEN_DICT_KEYS.has(ck)) mergedCheckOv[ck] = cv
+          }
+        }
+        const nextStep: Record<string, unknown> = Object.create(null)
+        for (const [sk, sv] of Object.entries(prev)) {
+          if (!FORBIDDEN_DICT_KEYS.has(sk)) nextStep[sk] = sv
+        }
+        for (const [sk, sv] of Object.entries(v)) {
+          if (!FORBIDDEN_DICT_KEYS.has(sk)) nextStep[sk] = sv
+        }
+        if (prev.disabledCheckIds || v.disabledCheckIds) {
+          nextStep.disabledCheckIds = [...new Set([...(prev.disabledCheckIds ?? []), ...(v.disabledCheckIds ?? [])])]
+        }
+        if (prev.extraEntryChecks || v.extraEntryChecks) {
+          nextStep.extraEntryChecks = [...(prev.extraEntryChecks ?? []), ...(v.extraEntryChecks ?? [])]
+        }
+        if (prev.extraExitChecks || v.extraExitChecks) {
+          nextStep.extraExitChecks = [...(prev.extraExitChecks ?? []), ...(v.extraExitChecks ?? [])]
+        }
+        if (Object.keys(mergedCheckOv).length > 0) nextStep.checkOverrides = mergedCheckOv
+        mergedSteps[k] = nextStep as NonNullable<WorkflowOverrideEntry['stepOverrides']>[string]
+      }
+    }
+  }
+  const mergedTop: Record<string, unknown> = Object.create(null)
+  for (const [tk, tv] of Object.entries(existing)) {
+    if (!FORBIDDEN_DICT_KEYS.has(tk)) mergedTop[tk] = tv
+  }
+  for (const [tk, tv] of Object.entries(cleanIncoming)) {
+    if (!FORBIDDEN_DICT_KEYS.has(tk)) mergedTop[tk] = tv
+  }
+  if (Object.keys(mergedSteps).length > 0) mergedTop.stepOverrides = mergedSteps
+  return mergedTop as WorkflowOverrideEntry
+}
 
 export function validateCostAdjuster(
   raw: unknown,

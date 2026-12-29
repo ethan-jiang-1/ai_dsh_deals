@@ -1,9 +1,6 @@
-import {
-  createEvidenceChecker,
-  loadTable,
-  readSourceFile,
-  validateEvidenceLocator,
-} from './ledger/io.ts'
+import { loadTable, readSourceFile } from './ledger/context.ts'
+import { validateEvidenceLocator } from './ledger/contract.ts'
+import { createEvidenceChecker } from './ledger/evidence.ts'
 import { readRemoteCachedEvidence } from './remote-cache.ts'
 import { TABLE_SPECS, xlsxFileOf } from './table-specs.ts'
 

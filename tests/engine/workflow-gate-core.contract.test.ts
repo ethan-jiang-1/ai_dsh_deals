@@ -9,14 +9,13 @@ import { MAX_WORKFLOW_AGENTS, MAX_WORKFLOW_RETRIES, computeWorkflowWaves, valida
 import { evaluateEntryGate, evaluateExitGate } from '../../packages/dsh-deals-butler/src/engine/workflow/gates.ts'
 import { applyWorkflowOverride } from '../../packages/dsh-deals-butler/src/engine/workflow/override.ts'
 import { dryRunMultiRoleWorkflow, runHostDeterministicOperator } from '../../packages/dsh-deals-butler/src/engine/workflow/runtime.ts'
-import { buildWorkflowOverrideJson, type MultiRoleWorkflowSpec } from '../../packages/dsh-deals-butler/src/engine/workflow/index.ts'
+import { buildWorkflowOverrideJson, type MultiRoleWorkflowSpec } from '../../packages/dsh-deals-butler/src/engine/workflow/contract.ts'
 import { buildArchetypeProjection, loadArchetypeBlueprints } from '../../packages/dsh-deals-butler/src/engine/policy/loader.ts'
 import { createArchetypeRegistry } from '../../packages/dsh-deals-butler/src/engine/archetype-registry.ts'
 import { createArchetypeSkillProvider } from '../../packages/dsh-deals-butler/src/tools/archetype-skill-provider.ts'
 import { computeLedgerSignature } from '../../packages/dsh-deals-butler/src/engine/ledger/workspace.ts'
-import { assertValidEvaluationResult } from '../../packages/dsh-deals-butler/src/engine/policy/values.ts'
 import { evaluateDealWithBlueprint } from '../../packages/dsh-deals-butler/src/engine/policy/index.ts'
-import { evaluateDealEconomics } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
+import { assertValidEvaluationResult, evaluateDealEconomics } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
 import {
   PRESET_BUILTIN_ALLOWLIST,
   evaluateGuardDecision,
@@ -1643,6 +1642,15 @@ test('BUG-440: runHostDeterministicOperator and verdict-matches-clauses share bl
     ...profitableEpcBase,
     unknowns: [{ item: '运费波动', reason: '承运商未出最终报价', needed: '核对书面运价', impactsEconomics: true }],
   }
+  const opClean = runHostDeterministicOperator(judgeStep.hostOperator!, {
+    dealInput: profitableEpcBase,
+    blueprint: bpById.get('trade-epc'),
+    blueprintById: bpById,
+    stepOutputs: upstreamOutputs,
+    gateReceipts: upstreamReceipts,
+    stepStatuses: upstreamStatuses,
+  })
+  assert.equal(opClean.evaluation?.verdict, '能接', 'fixture precondition: clean economics without blocking unknowns must be 能接')
   const opRes = runHostDeterministicOperator(judgeStep.hostOperator!, {
     dealInput: dealWithEconUnknown,
     blueprint: bpById.get('trade-epc'),
@@ -1651,7 +1659,7 @@ test('BUG-440: runHostDeterministicOperator and verdict-matches-clauses share bl
     gateReceipts: upstreamReceipts,
     stepStatuses: upstreamStatuses,
   })
-  assert.equal(opRes.evaluation?.verdict, '能接', 'fixture precondition: underlying economics must be 能接')
+  assert.equal(opRes.evaluation?.verdict, '待核实', 'P0 #6: finalizeDealEvaluation downgrades 能接 -> 待核实 on blocking unknowns across all archetypes')
   assert.equal(opRes.evaluation?.clauses.length, 0, 'fixture precondition: no required clauses')
   assert.equal(opRes.injectedUnknowns.length, 0, 'fixture precondition: no upstream injected unknowns')
   assert.equal(opRes.verdict, '待核实', 'BUG-440: economic unknown in dealInput must downgrade 能接 to 待核实')

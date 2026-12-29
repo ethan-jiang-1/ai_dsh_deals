@@ -211,6 +211,8 @@ test('BUG-498: host moq-stress-sweep enforces the Layer 1 floor', async () => {
     const host = runHostDeterministicOperator('moq-stress-sweep', {
       dealInput: sampleDeal,
       blueprint,
+      // P1 #7: caller explicitly omitting thresholds inherits Layer 1 floor=9000; explicit 1500/2400 overrides it.
+      explicitThresholdKeys: new Set<string>(),
       stepOutputs: {},
       gateReceipts: [],
       stepStatuses: {},
@@ -222,10 +224,13 @@ test('BUG-498: host moq-stress-sweep enforces the Layer 1 floor', async () => {
     )
     for (const [label, explicitThresholdKeys] of [
       ['empty explicit set', new Set<string>()],
-      ['partial explicit set', new Set<string>(['targetMarginBps'])],
+      ['partial explicit set with valid target >= floor', new Set<string>(['targetMarginBps'])],
     ] as const) {
+      const nextDeal = label.includes('partial')
+        ? { ...sampleDeal, milestoneMfg: { ...sampleDeal.milestoneMfg!, targetMarginBps: 9500 } }
+        : sampleDeal
       const res = runHostDeterministicOperator('moq-stress-sweep', {
-        dealInput: sampleDeal,
+        dealInput: nextDeal,
         blueprint,
         explicitThresholdKeys,
         stepOutputs: {},
@@ -238,6 +243,18 @@ test('BUG-498: host moq-stress-sweep enforces the Layer 1 floor', async () => {
         `BUG-498 ${label} must still enforce the Layer 1 floor: canonical=${canonical.verdict} host=${res.verdict}`,
       )
     }
+    assert.throws(
+      () => runHostDeterministicOperator('moq-stress-sweep', {
+        dealInput: sampleDeal,
+        blueprint,
+        explicitThresholdKeys: new Set<string>(['targetMarginBps']),
+        stepOutputs: {},
+        gateReceipts: [],
+        stepStatuses: {},
+      }),
+      /threshold invariant failed/,
+      'P0 #6: mixing Layer 1 floor=9000 with explicit target=2400 must fail loud',
+    )
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

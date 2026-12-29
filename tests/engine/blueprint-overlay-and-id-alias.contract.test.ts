@@ -6,7 +6,7 @@ import test from 'node:test'
 import { loadArchetypeBlueprints } from '../../packages/dsh-deals-butler/src/engine/policy/loader.ts'
 import { buildHomeSnapshot } from '../../packages/dsh-deals-butler/src/engine/home.ts'
 import * as policyValues from '../../packages/dsh-deals-butler/src/engine/policy/values.ts'
-import * as policyEffective from '../../packages/dsh-deals-butler/src/engine/policy/effective.ts'
+import * as policyEffective from '../../packages/dsh-deals-butler/src/engine/policy/index.ts'
 import { runHostDeterministicOperator } from '../../packages/dsh-deals-butler/src/engine/workflow/runtime.ts'
 import { renderArchetypes, renderDealAnalysis } from '../../packages/dsh-deals-butler/src/tools/render.ts'
 import { registerTools } from '../../packages/dsh-deals-butler/src/tools/tooling.ts'
@@ -97,10 +97,8 @@ test('V9 Wave A-3: workflow host operator enforces Layer 1 customized thresholds
           advanceRatioBps: 3000,
           scopeDefined: true,
         },
-        // Stale Layer 0 default carried on deal input must NOT bypass Layer 1 company floor (2500 bps)!
+        // P1 #7: omitted rules inherit Layer 1 company floor (2500 bps); explicit 1200 would override it.
         rules: {
-          floorMarginBps: 1200,
-          targetMarginBps: 1800,
           maxStandardWarrantyYears: 2,
           minAdvanceRatioBps: 3000,
           fundingDaysAlert: 120,
@@ -125,7 +123,7 @@ test('V9 Wave A-3: workflow host operator enforces Layer 1 customized thresholds
       failureDiffs: [],
     }],
   })
-  assert.equal(res.verdict, '不能接', 'Layer 1 25% floor margin must reject a ~20% margin deal despite stale 1200 bps on input')
+  assert.equal(res.verdict, '不能接', 'omitted threshold must inherit Layer 1 25% floor margin and reject a ~20% margin deal')
 })
 
 test('V9 Wave A-4: canonical human+Agent IDs normalize code/slug/id aliases and echo in tool renderers', async () => {

@@ -211,37 +211,113 @@ function groupThousands(digits: string): string {
   return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
 }
 
+function toOptionalBigInt(value: bigint | number | null | undefined): bigint | null {
+  if (value === null || value === undefined) return null
+  if (typeof value === 'number') {
+    if (!Number.isSafeInteger(value)) return null
+    return BigInt(value)
+  }
+  return value
+}
+
+/** Format cents as CNY using pure BigInt math; keeps `-¥` on negative sub-yuan values and `—` for null. */
+export function formatCentsBig(
+  cents: bigint | number | null | undefined,
+  alwaysDecimals = false,
+): string {
+  const val = toOptionalBigInt(cents)
+  if (val === null) return '—'
+  const negative = val < 0n
+  const abs = negative ? -val : val
+  const yuan = abs / 100n
+  const fen = abs % 100n
+  const tail = alwaysDecimals || fen !== 0n ? `.${fen.toString().padStart(2, '0')}` : ''
+  return `${negative ? '-' : ''}¥${groupThousands(yuan.toString())}${tail}`
+}
+
+export function formatSignedCentsBig(
+  cents: bigint | number | null | undefined,
+  alwaysDecimals = false,
+): string {
+  const val = toOptionalBigInt(cents)
+  if (val === null) return '—'
+  if (val === 0n) return formatCentsBig(0n, alwaysDecimals)
+  return val > 0n ? `+${formatCentsBig(val, alwaysDecimals)}` : formatCentsBig(val, alwaysDecimals)
+}
+
+export function formatWanFromCents(cents: bigint | number | null | undefined): string {
+  const val = toOptionalBigInt(cents)
+  if (val === null) return '—'
+  const negative = val < 0n
+  const abs = negative ? -val : val
+  const hundredthsWan = roundedDiv(abs * 100n, 1_000_000n)
+  const whole = hundredthsWan / 100n
+  const frac = hundredthsWan % 100n
+  const tail = frac === 0n ? '' : `.${frac.toString().padStart(2, '0')}`.replace(/0$/, '')
+  return `${negative ? '-' : ''}${groupThousands(whole.toString())}${tail} 万`
+}
+
+export function formatBpsBig(bps: bigint | number | null | undefined): string {
+  const val = toOptionalBigInt(bps)
+  if (val === null) return '—'
+  const negative = val < 0n
+  const abs = negative ? -val : val
+  const whole = abs / 100n
+  const frac = abs % 100n
+  return `${negative ? '-' : ''}${whole.toString()}.${frac.toString().padStart(2, '0')}%`
+}
+
+export function formatSignedBpsBig(bps: bigint | number | null | undefined): string {
+  const val = toOptionalBigInt(bps)
+  if (val === null) return '—'
+  return val > 0n ? `+${formatBpsBig(val)}` : formatBpsBig(val)
+}
+
+export function formatHundredthsBig(hundredths: bigint | number | null | undefined): string {
+  const val = toOptionalBigInt(hundredths)
+  if (val === null) return '—'
+  const negative = val < 0n
+  const abs = negative ? -val : val
+  const whole = abs / 100n
+  const frac = abs % 100n
+  return `${negative ? '-' : ''}${groupThousands(whole.toString())}${frac === 0n ? '' : `.${frac.toString().padStart(2, '0')}`}`
+}
+
+export function formatPersonDays(hundredths: number | null | undefined): string {
+  return formatHundredthsBig(hundredths)
+}
+
+/** Exact integer bps → editable percent input string (e.g. 6250 -> '62.5', 6000 -> '60'). */
+export function formatBpsAsPercentInput(bps: number | null | undefined): string {
+  const val = toOptionalBigInt(bps)
+  if (val === null) return '0'
+  const negative = val < 0n
+  const abs = negative ? -val : val
+  const whole = abs / 100n
+  const frac = abs % 100n
+  if (frac === 0n) return `${negative ? '-' : ''}${whole.toString()}`
+  return `${negative ? '-' : ''}${whole.toString()}.${frac.toString().padStart(2, '0').replace(/0$/, '')}`
+}
+
 /**
  * Format cents as CNY. Whole-yuan values omit the decimal tail; values with
  * fen keep two decimals.
  */
 export function formatCents(cents: number): string {
   if (!Number.isSafeInteger(cents)) throw new Error('金额必须是安全整数分')
-  const sign = cents < 0 ? '-' : ''
-  const abs = Math.abs(cents)
-  const yuan = Math.floor(abs / 100)
-  const fen = abs % 100
-  return `${sign}¥${groupThousands(String(yuan))}${fen === 0 ? '' : `.${String(fen).padStart(2, '0')}`}`
+  return formatCentsBig(BigInt(cents), false)
 }
 
 /** Format basis points as a percentage with two decimals. */
 export function formatBps(bps: number): string {
   if (!Number.isSafeInteger(bps)) throw new Error('比例必须是安全整数基点')
-  const sign = bps < 0 ? '-' : ''
-  const abs = Math.abs(bps)
-  const whole = Math.floor(abs / 100)
-  const fraction = abs % 100
-  return `${sign}${whole}.${String(fraction).padStart(2, '0')}%`
+  return formatBpsBig(BigInt(bps))
 }
 
 /** Render a natural-unit decimal (hundredths) without float artifacts. */
 export function formatHundredths(hundredths: number): string {
   if (!Number.isSafeInteger(hundredths)) throw new Error('小数必须是安全整数')
-  const sign = hundredths < 0 ? '-' : ''
-  const abs = Math.abs(hundredths)
-  const whole = Math.floor(abs / 100)
-  const fraction = abs % 100
-  return `${sign}${groupThousands(String(whole))}${fraction === 0 ? '' : `.${String(fraction).padStart(2, '0')}`}`
+  return formatHundredthsBig(BigInt(hundredths))
 }
 
 export { roundedDiv, ceilDiv }

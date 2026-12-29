@@ -11,7 +11,7 @@ import type { DealAnalyzeInput } from '../../packages/dsh-deals-butler/src/engin
 import { loadArchetypeBlueprints } from '../../packages/dsh-deals-butler/src/engine/policy/loader.ts'
 import { validateWorkflow } from '../../packages/dsh-deals-butler/src/engine/workflow/waves.ts'
 import { dryRunWorkflow } from '../../packages/dsh-deals-butler/src/engine/workflow/runtime.ts'
-import { type MultiRoleWorkflowSpec, type WorkflowStepSpec } from '../../packages/dsh-deals-butler/src/engine/workflow/index.ts'
+import { type MultiRoleWorkflowSpec, type WorkflowStepSpec } from '../../packages/dsh-deals-butler/src/engine/workflow/contract.ts'
 import {
   ChildRolePolicyStore,
   MAX_WORKFLOW_AUDIT_META_BYTES,

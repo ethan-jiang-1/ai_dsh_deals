@@ -8,8 +8,10 @@ export {
   snapshotEvidence,
   tableEvidence,
   type EvidenceLike,
+} from './lib/evidence.ts'
+export {
   type LoadedContext,
   type LoadedTable,
   type TableRowRecord,
   type TableSourceEntry,
-} from './io.ts'
+} from './lib/tables.ts'

@@ -39,13 +39,13 @@ test('persisted override JSON and history snapshots stamp schemaVersion: 1 and f
     assert.notEqual(fdFuture.thresholds.floorMarginBps, 4500, 'future schemaVersion override must not be applied')
     assert.ok(loadedFuture.warnings.some((w) => /schemaVersion/i.test(w)), `expected schemaVersion warning, got: ${JSON.stringify(loadedFuture.warnings)}`)
 
-    // Legacy file without schemaVersion stays backward-compatible
+    // Legacy file without schemaVersion stays backward-compatible (floor <= target invariant preserved).
     writeFileSync(econPath, JSON.stringify({
       archetypeId: 'fixed-delivery',
-      thresholds: { floorMarginBps: 2100 },
+      thresholds: { floorMarginBps: 1700 },
     }, null, 2))
     const loadedLegacy = await loadArchetypeBlueprints(dir)
-    assert.equal(loadedLegacy.blueprints.find((b) => b.id === 'fixed-delivery')!.thresholds.floorMarginBps, 2100)
+    assert.equal(loadedLegacy.blueprints.find((b) => b.id === 'fixed-delivery')!.thresholds.floorMarginBps, 1700)
 
     // Unknown future schemaVersion in history snapshot must fail closed on undo
     writeFileSync(join(histDir, histFiles[0]), JSON.stringify({ ...snapJson, schemaVersion: 99 }))

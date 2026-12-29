@@ -3,7 +3,7 @@
  * builder. Kept in its own file so `checks/rules/bundle.ts` scans
  * `buildRoleTaskPrompt` for exam words directly.
  */
-import { isPlainRecord } from '../../policy/values.ts'
+import { isPlainRecord } from '../../deal-economics-core.ts'
 import type { WorkflowStepSpec } from '../contract.ts'
 
 export const MAX_ROLE_INPUT_SLICE_BYTES = 10_240

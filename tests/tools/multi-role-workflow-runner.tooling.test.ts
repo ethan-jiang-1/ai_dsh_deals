@@ -21,7 +21,7 @@ import { createArchetypeRegistry } from '../../packages/dsh-deals-butler/src/eng
 import { evaluateDealWithBlueprint, runMoqStressSweep } from '../../packages/dsh-deals-butler/src/engine/policy/index.ts'
 import { evaluateDealEconomics } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
 import { dryRunMultiRoleWorkflow, runHostDeterministicOperator } from '../../packages/dsh-deals-butler/src/engine/workflow/runtime.ts'
-import { buildWorkflowOverrideJson } from '../../packages/dsh-deals-butler/src/engine/workflow/index.ts'
+import { buildWorkflowOverrideJson } from '../../packages/dsh-deals-butler/src/engine/workflow/contract.ts'
 import { findSessionEvidence } from '../../packages/dsh-deals-butler/src/engine/session-evidence.ts'
 import { renderArchetypes, renderWorkflowAudit } from '../../packages/dsh-deals-butler/src/tools/render.ts'
 import type { DealAnalyzeInput } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'

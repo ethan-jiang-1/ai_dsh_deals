@@ -17,7 +17,7 @@ import { createArchetypeRegistry } from '../../packages/dsh-deals-butler/src/eng
 import { SLUG_TO_ARCHETYPE_ID } from '../../packages/dsh-deals-butler/src/engine/policy/values.ts'
 import { validateMultiRoleWorkflowSpec } from '../../packages/dsh-deals-butler/src/engine/workflow/waves.ts'
 import { dryRunMultiRoleWorkflow } from '../../packages/dsh-deals-butler/src/engine/workflow/runtime.ts'
-import { type MultiRoleWorkflowSpec } from '../../packages/dsh-deals-butler/src/engine/workflow/index.ts'
+import { type MultiRoleWorkflowSpec } from '../../packages/dsh-deals-butler/src/engine/workflow/contract.ts'
 import { listWorkspaceSourceFiles } from '../../packages/dsh-deals-butler/src/engine/workflow/runner.ts'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')

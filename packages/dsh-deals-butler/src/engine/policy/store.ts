@@ -1,28 +1,24 @@
 /**
- * Full Node-only policy store entrypoint combining blueprint loading,
- * projection, and unified atomic `mutateCompanyOverlay()`.
+ * Node-only policy store & Layer 2 registry entrypoint.
+ * Zero duplicate re-exports from `loader.ts`.
  */
-import type { DealsArchetypeRegistry } from '../archetype-registry.ts'
+import type { ArchetypeRegistryLike } from './loader.ts'
 import {
+  OVERRIDE_HISTORY_LIMIT,
+  getArchetypeOverrideHistory,
   resetArchetypeOverride,
   saveArchetypeOverride,
   type SaveOverrideResult,
-} from '../archetype-override-store.ts'
+} from './lib/override-store.ts'
+import { createArchetypeRegistry } from './lib/registry.ts'
 
 export {
-  buildArchetypeProjection,
-  computeArchetypeOverlayStamp,
-  hasSymlinkSegmentSync,
-  loadArchetypeBlueprints,
-  loadLayer0ExampleDeals,
-  resolveLayer0ArchetypesDir,
-  resolveSafeOverlayDirSync,
-  type ArchetypeRegistryLike,
-  type ArchetypeRegistrySnapshotLike,
-  type Layer2ArchetypeOverride,
-  type LoadArchetypeOptions,
-  type LoadedArchetypesBundle,
-} from './loader.ts'
+  OVERRIDE_HISTORY_LIMIT,
+  createArchetypeRegistry,
+  getArchetypeOverrideHistory,
+  resetArchetypeOverride,
+  saveArchetypeOverride,
+}
 
 export type CompanyOverlayMutation =
   | { readonly action: 'save'; readonly payload: unknown }
@@ -31,7 +27,7 @@ export type CompanyOverlayMutation =
 export async function mutateCompanyOverlay(
   dataDir: string,
   mutation: CompanyOverlayMutation,
-  options: { readonly registry?: DealsArchetypeRegistry } = {},
+  options: { readonly registry?: ArchetypeRegistryLike } = {},
 ): Promise<SaveOverrideResult> {
   if (mutation.action === 'save') {
     return await saveArchetypeOverride(dataDir, mutation.payload, options)

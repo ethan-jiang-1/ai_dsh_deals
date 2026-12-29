@@ -2,7 +2,7 @@
  * Browser-safe DSH 0.3.0-rc.4 JSON Schema subset validator and lossless-JSON
  * helpers for v2 Multi-Role Workflows. Zero `node:*` imports, zero `any`.
  */
-import { isPlainRecord } from '../../policy/values.ts'
+import { isPlainRecord } from '../../deal-economics-core.ts'
 
 export interface ValidationIssue {
   readonly jsonPath: string

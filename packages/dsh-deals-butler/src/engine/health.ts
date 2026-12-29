@@ -1,3 +1,4 @@
+import { resolve } from 'node:path'
 import { L1_DIR, loadL1Sources } from './l1.ts'
 import { DAY_MS, daysBetween, normalizeAsOf, parseIsoDate } from './dates.ts'
 import {
@@ -15,7 +16,7 @@ import {
 import { createEvidenceChecker, documentEvidence, snapshotEvidence, tableEvidence, type EvidenceLike, type LoadedContext, type LoadedTable, type TableRowRecord, type TableSourceEntry } from './ledger/evidence.ts'
 import { loadContext, loadHybridIntakeConfig, sliceLoadedContext } from './ledger/context.ts'
 import { type WorkspaceLedger } from './ledger/workspace.ts'
-import { parseInteractionRecord, parseSignalRecord, summarizeOpportunityRecords, type ParsedOpportunityRecord } from './ledger/index.ts'
+import { parseInteractionRecord, parseSignalRecord, summarizeOpportunityRecords, type ParsedOpportunityRecord } from './ledger/contract.ts'
 import { formatCents } from './money.ts'
 import { roundedDivBig } from './quote-core.ts'
 import { RISK_LABELS } from './risks.ts'
@@ -786,6 +787,14 @@ export async function computeHealth(
 
 export async function runHealth(rootDir: string, options: RunHealthOptions = {}) {
   const asOf = normalizeAsOf(options.asOf)
+  if (options.ledger !== undefined) {
+    if (resolve(options.ledger.rootDir) !== resolve(rootDir)) {
+      throw new Error('runHealth: preloaded ledger rootDir 与 rootDir 不一致')
+    }
+    if (options.ledger.asOf !== asOf) {
+      throw new Error('runHealth: preloaded ledger asOf 与 options.asOf 不一致')
+    }
+  }
   const context = options.ledger !== undefined
     ? sliceLoadedContext(options.ledger.context, ['opportunities', 'interactions', 'signals', 'contracts'])
     : await loadContext(rootDir, ['opportunities', 'interactions', 'signals', 'contracts'])
@@ -816,9 +825,6 @@ export async function runHealth(rootDir: string, options: RunHealthOptions = {})
     ...context,
     tables,
     sources: mergedSources,
-  }
-  if (options.ledger !== undefined && options.ledger.asOf !== asOf) {
-    throw new Error('runHealth: preloaded ledger asOf 与 options.asOf 不一致')
   }
   const snapshotInput = options.ledger?.snapshotLoaded === true
     ? { snapshot: options.ledger.snapshot, skipped: options.ledger.snapshotSkipped, snapshotReason: options.ledger.snapshotReason }

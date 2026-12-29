@@ -3,17 +3,24 @@
  * `loadLayer0ExampleDeals`, and lightweight overlay stamp helper.
  */
 import { lstatSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { lstat, readdir, readFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isDealAnalyzeInput, type DealArchetypeId, type DealVerdict } from '../../deal-economics-core.ts'
 import {
   ALLOWED_OVERRIDE_FILES,
   ARCHETYPE_DIR_SLUGS,
+  MAX_HISTORY_SNAPSHOT_BYTES,
   MAX_OVERRIDE_BYTES,
+  SAFE_POLICY_ID_RE,
   SLUG_TO_ARCHETYPE_ID,
+  VALID_EXECUTORS,
+  VALID_STAGES,
+  asTrimmedStrings,
   isPlainRecord,
   sanitizeShortLabel,
   validateBuiltinClauseCatalogEntry,
+  type ArchetypeOverrideHistoryProjection,
   type ClarificationCardSpec,
   type DealArchetypeBlueprintRecord,
   type DeclarativeClauseRule,
@@ -27,23 +34,12 @@ import {
 } from './types-and-aliases.ts'
 import { MAX_ROLE_MD_BYTES, MAX_WORKFLOW_MD_BYTES, WORKFLOW_V2_SCHEMA_VERSION, isMultiRoleWorkflowSpec, validateMultiRoleWorkflowSpec } from '../../workflow/waves.ts'
 import { buildWorkflowSummaryProjection } from '../../workflow/override.ts'
-import { confineRootDirSync, isPathInside, realpathInsideSync } from '../../safe-path.ts'
+import { confineRootDir, confineRootDirSync, isPathInside, realpathInside, realpathInsideSync } from '../../safe-path.ts'
 import { createNullProtoDict, redactErrorText } from '../../schema-boundary.ts'
 
 export const OVERLAY_REL_DIR = join('定制叠加', 'archetypes')
-export const VALID_STAGES: ReadonlySet<string> = new Set([
-  'intake-clarify',
-  'pre-analyze',
-  'analyze-review',
-  'post-verdict',
-  'cadence-followup',
-])
-export const VALID_EXECUTORS: ReadonlySet<string> = new Set([
-  'guided-sop',
-  'host-pipeline',
-  'dsh-workflow',
-  'schedule-template',
-])
+export { VALID_STAGES, VALID_EXECUTORS }
+export const asStringArray = asTrimmedStrings
 
 export interface Layer0Cache {
   readonly dir: string
@@ -91,12 +87,7 @@ export function resolveLayer0ArchetypesDir(): string {
   return resolve(here, '..', '..', '..', '..', 'archetypes')
 }
 
-export function asStringArray(raw: unknown): string[] {
-  if (!Array.isArray(raw)) return []
-  return raw.filter((item): item is string => typeof item === 'string' && item.trim() !== '').map((s) => s.trim())
-}
-
-function readSafeContainedFileSync(realRoot: string, targetPath: string, maxBytes: number): string | null {
+export function readSafeContainedFileSync(realRoot: string, targetPath: string, maxBytes: number): string | null {
   if (!isPathInside(realRoot, targetPath)) {
     throw new Error(`文件路径越界：${redactErrorText(targetPath)}`)
   }
@@ -124,11 +115,23 @@ function readJsonFileSync(realRoot: string, absPath: string): unknown {
   return JSON.parse(readFileSync(realFile, 'utf8'))
 }
 
-function loadSharedRolesSync(realLayer0Dir: string, warnings: string[]): Map<string, string> {
+export interface WorkflowDirLoadOptions {
+  readonly origin: 'builtin' | 'company-config'
+  readonly labelPrefix: string
+  readonly maxSkillBytes: number
+  readonly requireSafeId?: boolean
+  readonly strictSymlinkDirs?: boolean
+}
+
+export function loadSharedRolesFromDirSync(
+  realBaseDir: string,
+  rolesDir: string,
+  labelPrefix: string,
+  warnings: string[],
+): Map<string, string> {
   const out = new Map<string, string>()
-  const rolesDir = join(realLayer0Dir, '_shared', 'roles')
-  if (!isPathInside(realLayer0Dir, rolesDir)) {
-    warnings.push('Layer 0 _shared/roles 越界，已跳过')
+  if (!isPathInside(realBaseDir, rolesDir)) {
+    warnings.push(`${labelPrefix} _shared/roles 越界，已跳过`)
     return out
   }
   let dirStat
@@ -138,53 +141,87 @@ function loadSharedRolesSync(realLayer0Dir: string, warnings: string[]): Map<str
     return out
   }
   if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
-    warnings.push('Layer 0 _shared/roles 不是普通目录，已跳过')
+    warnings.push(`${labelPrefix} _shared/roles 不是普通目录，已跳过`)
     return out
   }
   let realRolesDir: string
   try {
-    realRolesDir = realpathInsideSync(realLayer0Dir, rolesDir)
+    realRolesDir = realpathInsideSync(realBaseDir, rolesDir)
   } catch {
-    warnings.push('Layer 0 _shared/roles 越界，已跳过')
+    warnings.push(`${labelPrefix} _shared/roles 越界，已跳过`)
     return out
   }
   for (const name of readdirSync(realRolesDir).sort()) {
     if (!name.endsWith('.md')) continue
     try {
-      const text = readSafeContainedFileSync(realLayer0Dir, join(realRolesDir, name), MAX_ROLE_MD_BYTES)
+      const text = readSafeContainedFileSync(realBaseDir, join(realRolesDir, name), MAX_ROLE_MD_BYTES)
       if (text !== null) out.set(`_shared/roles/${name}`, text)
     } catch (error) {
-      warnings.push(`读取 Layer 0 共享角色卡失败 (${name}): ${error instanceof Error ? error.message : String(error)}`)
+      warnings.push(`读取 ${labelPrefix} 共享角色卡失败 (${sanitizeShortLabel(name, 48)}): ${error instanceof Error ? error.message : String(error)}`)
     }
   }
   return out
 }
 
-function loadWorkflowDirSync(
-  realLayer0Dir: string,
+export function loadWorkflowDirSync(
+  realBaseDir: string,
   baseDir: string,
   sharedRoles: ReadonlyMap<string, string>,
   warnings: string[],
+  options: WorkflowDirLoadOptions = {
+    origin: 'builtin',
+    labelPrefix: 'Layer 0',
+    maxSkillBytes: MAX_OVERRIDE_BYTES,
+  },
 ): WorkflowSpec[] {
-  if (!isPathInside(realLayer0Dir, baseDir)) return []
+  if (!isPathInside(realBaseDir, baseDir)) {
+    if (options.strictSymlinkDirs) warnings.push(`${options.labelPrefix}: 工作流根目录越界，已拒绝`)
+    return []
+  }
+  if (options.strictSymlinkDirs) {
+    try {
+      const rootStat = lstatSync(baseDir)
+      if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) {
+        warnings.push(`${options.labelPrefix}: 工作流根目录不是普通目录，已拒绝`)
+        return []
+      }
+    } catch {
+      return []
+    }
+  }
+  let realWfRoot: string
+  try {
+    realWfRoot = realpathInsideSync(realBaseDir, baseDir)
+  } catch {
+    if (options.strictSymlinkDirs) warnings.push(`${options.labelPrefix}: 工作流根目录越界，已拒绝`)
+    return []
+  }
   let entries: string[]
   try {
-    entries = readdirSync(baseDir).sort()
+    entries = readdirSync(realWfRoot).sort()
   } catch {
     return []
   }
   const out: WorkflowSpec[] = []
   for (const name of entries) {
-    const wfDir = join(baseDir, name)
+    const wfDir = join(realWfRoot, name)
     const wfJsonPath = join(wfDir, 'workflow.json')
-    if (!isPathInside(realLayer0Dir, wfDir) || !isPathInside(realLayer0Dir, wfJsonPath)) continue
+    if (!isPathInside(realBaseDir, wfDir) || !isPathInside(realBaseDir, wfJsonPath)) {
+      if (options.strictSymlinkDirs) warnings.push(`${options.labelPrefix}: 工作流目录越界，已拒绝`)
+      continue
+    }
     try {
-      if (!statSync(wfDir).isDirectory() || !statSync(wfJsonPath).isFile()) continue
+      const dirStat = lstatSync(wfDir)
+      if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
+        if (options.strictSymlinkDirs) warnings.push(`${options.labelPrefix}: 工作流目录 ${sanitizeShortLabel(name, 48)} 非普通目录，已跳过`)
+        continue
+      }
+      if (!options.strictSymlinkDirs && !statSync(wfJsonPath).isFile()) continue
     } catch {
       continue
     }
     try {
-      const realWfDir = realpathInsideSync(realLayer0Dir, wfDir)
+      const realWfDir = realpathInsideSync(realBaseDir, wfDir)
       const wfJsonText = readSafeContainedFileSync(realWfDir, join(realWfDir, 'workflow.json'), MAX_OVERRIDE_BYTES)
       if (wfJsonText === null) continue
       const parsed: unknown = JSON.parse(wfJsonText)
@@ -192,7 +229,7 @@ function loadWorkflowDirSync(
       if (parsed.schemaVersion === WORKFLOW_V2_SCHEMA_VERSION) {
         const validation = validateMultiRoleWorkflowSpec(parsed)
         if (!validation.ok || !isMultiRoleWorkflowSpec(parsed)) {
-          warnings.push(`Layer 0 v2 工作流校验失败 (${name}): ${validation.issues.slice(0, 2).map((i) => `${i.jsonPath}: ${i.message}`).join('; ')}`)
+          warnings.push(`${options.labelPrefix} v2 工作流校验失败 (${sanitizeShortLabel(name, 48)}): ${validation.issues.slice(0, 2).map((i) => `${i.jsonPath}: ${i.message}`).join('; ')}`)
           continue
         }
         const v2 = parsed
@@ -201,7 +238,7 @@ function loadWorkflowDirSync(
           const text = readSafeContainedFileSync(realWfDir, join(realWfDir, 'WORKFLOW.md'), MAX_WORKFLOW_MD_BYTES)
           if (text !== null) workflowMarkdown = text
         } catch (error) {
-          warnings.push(`读取 Layer 0 WORKFLOW.md 失败 (${name}): ${error instanceof Error ? error.message : String(error)}`)
+          warnings.push(`读取 ${options.labelPrefix} WORKFLOW.md 失败 (${sanitizeShortLabel(name, 48)}): ${error instanceof Error ? error.message : String(error)}`)
         }
         const roleMarkdownById: Record<string, string> = Object.create(null)
         for (const step of v2.steps) {
@@ -213,15 +250,15 @@ function loadWorkflowDirSync(
               roleMarkdownById[step.roleId] = shared
             } else {
               try {
-                const text = readSafeContainedFileSync(realLayer0Dir, join(realLayer0Dir, norm), MAX_ROLE_MD_BYTES)
+                const text = readSafeContainedFileSync(realBaseDir, join(realBaseDir, norm), MAX_ROLE_MD_BYTES)
                 if (text !== null) {
                   roleMarkdownById[step.stepId] = text
                   roleMarkdownById[step.roleId] = text
                 } else {
-                  warnings.push(`Layer 0 ${name}: roleRef 不存在 (${norm})`)
+                  warnings.push(`${options.labelPrefix} ${sanitizeShortLabel(name, 48)}: roleRef 不存在 (${sanitizeShortLabel(norm, 64)})`)
                 }
               } catch (error) {
-                warnings.push(`读取 Layer 0 roleRef 失败 (${norm}): ${error instanceof Error ? error.message : String(error)}`)
+                warnings.push(`读取 ${options.labelPrefix} roleRef 失败 (${sanitizeShortLabel(norm, 64)}): ${error instanceof Error ? error.message : String(error)}`)
               }
             }
           } else if (step.promptRef) {
@@ -232,14 +269,14 @@ function loadWorkflowDirSync(
                 roleMarkdownById[step.stepId] = text
                 roleMarkdownById[step.roleId] = text
               } else {
-                warnings.push(`Layer 0 ${name}: promptRef 不存在 (${norm})`)
+                warnings.push(`${options.labelPrefix} ${sanitizeShortLabel(name, 48)}: promptRef 不存在 (${sanitizeShortLabel(norm, 64)})`)
               }
             } catch (error) {
-              warnings.push(`读取 Layer 0 promptRef 失败 (${name}/${norm}): ${error instanceof Error ? error.message : String(error)}`)
+              warnings.push(`读取 ${options.labelPrefix} promptRef 失败 (${sanitizeShortLabel(name, 48)}/${sanitizeShortLabel(norm, 64)}): ${error instanceof Error ? error.message : String(error)}`)
             }
           }
         }
-        const applicable = asStringArray(v2.applicableArchetypes).filter(
+        const applicable = asTrimmedStrings(v2.applicableArchetypes).filter(
           (item): item is DealArchetypeId => Object.hasOwn(ARCHETYPE_DIR_SLUGS, item),
         )
         out.push({
@@ -261,12 +298,12 @@ function loadWorkflowDirSync(
           ...(Object.keys(roleMarkdownById).length > 0 ? { roleMarkdownById } : {}),
           v2,
           v2Summary: buildWorkflowSummaryProjection(v2),
-          origin: 'builtin',
+          origin: options.origin,
         })
         continue
       }
       if (parsed.schemaVersion !== undefined && parsed.schemaVersion !== WORKFLOW_V2_SCHEMA_VERSION && parsed.schemaVersion !== '1.0.0') {
-        warnings.push(`Layer 0 workflow.json schemaVersion 不受支持 (${name}): ${String(parsed.schemaVersion)}`)
+        warnings.push(`${options.labelPrefix} workflow.json schemaVersion 不受支持 (${sanitizeShortLabel(name, 48)}): ${String(parsed.schemaVersion)}`)
         continue
       }
       const id = typeof parsed.id === 'string' ? parsed.id.trim() : ''
@@ -277,19 +314,22 @@ function loadWorkflowDirSync(
       const executor = typeof parsed.executor === 'string' && VALID_EXECUTORS.has(parsed.executor)
         ? (parsed.executor as WorkflowExecutorKind)
         : null
-      if (!id || !title || stage === null || executor === null) {
-        warnings.push(`Layer 0 workflow.json 缺少必填字段: ${wfJsonPath}`)
+      if (!id || (options.requireSafeId && !SAFE_POLICY_ID_RE.test(id)) || !title || stage === null || executor === null) {
+        warnings.push(`${options.labelPrefix} workflow.json 缺少合法必填字段 (${sanitizeShortLabel(name, 48)})`)
         continue
       }
       const skillPath = join(realWfDir, 'SKILL.md')
       let skillMarkdown: string | undefined
       try {
-        const text = readSafeContainedFileSync(realWfDir, skillPath, MAX_OVERRIDE_BYTES)
+        const text = readSafeContainedFileSync(realWfDir, skillPath, options.maxSkillBytes)
         if (text !== null) skillMarkdown = text
-      } catch {
+      } catch (error) {
+        if (options.strictSymlinkDirs) {
+          warnings.push(`${options.labelPrefix}: 工作流 ${sanitizeShortLabel(name, 48)}/SKILL.md 被拒载：${error instanceof Error ? error.message : String(error)}`)
+        }
         skillMarkdown = undefined
       }
-      const applicable = asStringArray(parsed.applicableArchetypes).filter(
+      const applicable = asTrimmedStrings(parsed.applicableArchetypes).filter(
         (item): item is DealArchetypeId => Object.hasOwn(ARCHETYPE_DIR_SLUGS, item),
       )
       out.push({
@@ -300,28 +340,87 @@ function loadWorkflowDirSync(
         summary: typeof parsed.summary === 'string' ? sanitizeShortLabel(parsed.summary, 200) : title,
         ...(typeof parsed.slashTrigger === 'string' ? { slashTrigger: parsed.slashTrigger.trim() } : {}),
         needsPresetAuth: parsed.needsPresetAuth === true,
-        readonlyGuarantee: typeof parsed.readonlyGuarantee === 'string' ? parsed.readonlyGuarantee : '只读',
+        readonlyGuarantee: typeof parsed.readonlyGuarantee === 'string' ? sanitizeShortLabel(parsed.readonlyGuarantee, 120) : '只读',
         inputContract: typeof parsed.inputContract === 'string' ? parsed.inputContract : '{}',
         outputContract: typeof parsed.outputContract === 'string' ? parsed.outputContract : '{}',
-        steps: asStringArray(parsed.steps),
+        steps: asTrimmedStrings(parsed.steps),
         applicableArchetypes: applicable,
         ...(typeof parsed.scheduleRrule === 'string' ? { scheduleRrule: parsed.scheduleRrule } : {}),
         ...(parsed.requiredApproval === true ? { requiredApproval: true } : {}),
         ...(skillMarkdown !== undefined ? { skillMarkdown } : {}),
-        origin: 'builtin',
+        origin: options.origin,
       })
     } catch (error) {
-      warnings.push(`读取 Layer 0 工作流失败 (${name}): ${error instanceof Error ? error.message : String(error)}`)
+      warnings.push(`读取 ${options.labelPrefix} 工作流失败 (${sanitizeShortLabel(name, 48)}): ${error instanceof Error ? error.message : String(error)}`)
     }
   }
   return out
+}
+
+export async function readSlugHistorySummary(dataDir: string, slug: string): Promise<ArchetypeOverrideHistoryProjection> {
+  let hasOverrides = false
+  let realRoot: string | null = null
+  try {
+    realRoot = await confineRootDir(dataDir)
+  } catch {
+    return { hasOverrides: false, canUndo: false, historyCount: 0, lastSavedAt: null }
+  }
+  if (
+    !hasSymlinkSegmentSync(dataDir, OVERLAY_REL_DIR)
+    && !hasSymlinkSegmentSync(dataDir, join(OVERLAY_REL_DIR, slug))
+  ) {
+    const slugDir = join(realRoot, OVERLAY_REL_DIR, slug)
+    for (const fileName of ALLOWED_OVERRIDE_FILES) {
+      const targetFile = join(slugDir, fileName)
+      if (!isPathInside(realRoot, targetFile)) continue
+      try {
+        const lst = await lstat(targetFile)
+        if (!lst.isSymbolicLink() && lst.isFile()) {
+          hasOverrides = true
+          break
+        }
+      } catch {
+        // ignore missing override file
+      }
+    }
+  }
+  let historyCount = 0
+  let lastSavedAt: string | null = null
+  const histRel = join('定制叠加', '.history', slug)
+  if (!hasSymlinkSegmentSync(dataDir, histRel)) {
+    try {
+      const histDir = join(realRoot, histRel)
+      if (isPathInside(realRoot, histDir)) {
+        const hLst = await lstat(histDir)
+        if (!hLst.isSymbolicLink() && hLst.isDirectory()) {
+          const realHistDir = await realpathInside(realRoot, histDir)
+          const snaps = (await readdir(realHistDir)).filter((f) => /^[0-9]{13}-[a-f0-9]{6}\.json$/.test(f)).sort()
+          historyCount = snaps.length
+          if (snaps.length > 0) {
+            const snapAbs = join(realHistDir, snaps[snaps.length - 1])
+            if (isPathInside(realRoot, snapAbs)) {
+              const sLst = await lstat(snapAbs)
+              if (!sLst.isSymbolicLink() && sLst.isFile() && sLst.size <= MAX_HISTORY_SNAPSHOT_BYTES) {
+                const snapReal = await realpathInside(realRoot, snapAbs)
+                const parsed = JSON.parse(await readFile(snapReal, 'utf8')) as { savedAt?: unknown }
+                if (typeof parsed?.savedAt === 'string') lastSavedAt = parsed.savedAt
+              }
+            }
+          }
+        }
+      }
+    } catch {
+      lastSavedAt = null
+    }
+  }
+  return { hasOverrides, canUndo: historyCount > 0, historyCount, lastSavedAt }
 }
 
 export function loadLayer0Sync(dir: string): Layer0Cache {
   if (cachedLayer0 !== null && cachedLayer0.dir === dir) return cachedLayer0
   const warnings: string[] = []
   const realLayer0Dir = confineRootDirSync(dir)
-  const sharedRoles = loadSharedRolesSync(realLayer0Dir, warnings)
+  const sharedRoles = loadSharedRolesFromDirSync(realLayer0Dir, join(realLayer0Dir, '_shared', 'roles'), 'Layer 0', warnings)
   const registryRaw = readJsonFileSync(realLayer0Dir, join(realLayer0Dir, 'registry.json'))
   const stagesRaw = readJsonFileSync(realLayer0Dir, join(realLayer0Dir, 'stages.json'))
   if (!isPlainRecord(registryRaw) || !Array.isArray(registryRaw.entries)) {

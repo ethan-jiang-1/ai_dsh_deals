@@ -478,8 +478,9 @@ test('BUG-529: workflow host operator must honor explicit thresholds like deals_
     const byId = new Map(loaded.blueprints.map((b: any) => [b.id, b] as const))
     const deal = readSampleDeal('02-trade-epc/examples/DEAL-EPC-204.json')
     deal.tradeEpc.floorNetMarginBps = 5000
+    deal.tradeEpc.targetNetMarginBps = 5500
     const analyze = evaluateDealWithBlueprint(deal, bp, {}, {
-      explicitThresholdKeys: new Set(['floorNetMarginBps']),
+      explicitThresholdKeys: new Set(['floorNetMarginBps', 'targetNetMarginBps']),
       blueprintById: byId,
     }).result
     const host = runHostDeterministicOperator('evaluate-deal-with-audit', {
@@ -532,6 +533,7 @@ test('BUG-529: omitted threshold still reads Layer 1, and live workflow matches 
     const wf = loaded.workflows.find((w: any) => w.id === 'wf-trade-compliance-cashflow-audit')!
     const explicit = readSampleDeal('02-trade-epc/examples/DEAL-EPC-204.json')
     explicit.tradeEpc.floorNetMarginBps = 5000
+    explicit.tradeEpc.targetNetMarginBps = 5500
     const analyze = evaluateDealWithBlueprint(explicit, bp, {}, {
       explicitThresholdKeys: new Set(['floorNetMarginBps', 'targetNetMarginBps', 'peakCashCapCents', 'logisticsVatRateBps', 'retentionExtraDays']),
       blueprintById: byId,
@@ -555,7 +557,7 @@ test('BUG-529: omitted threshold still reads Layer 1, and live workflow matches 
   }
 })
 
-test('BUG-529: deals_analyze_deal and workflow host share Layer-0-default-is-undeclared semantics', async () => {
+test('BUG-529: deals_analyze_deal and workflow host share explicit-caller-key semantics (P1 #7)', async () => {
   const { workspace, dataDir } = makeWorkspace('deals-kb529-parity-')
   try {
     mkdirSync(join(dataDir, '定制叠加', 'archetypes', '02-trade-epc'), { recursive: true })
@@ -574,12 +576,12 @@ test('BUG-529: deals_analyze_deal and workflow host share Layer-0-default-is-und
     const analyzeTool = tools.get('deals_analyze_deal')!
     const exec = { agent: { id: 'root', session: { id: 'kb529-parity' } }, signal: new AbortController().signal }
 
-    // Case 1: trade-epc Layer1 floor=0, payload carries Layer 0 default 600
-    const tradeDeal = readSampleDeal('02-trade-epc/examples/DEAL-EPC-204.json')
-    tradeDeal.tradeEpc.floorNetMarginBps = 600
-    const tradeAnalyze = await analyzeTool.execute({ ...tradeDeal, asOf: '2026-12-27' }, exec)
+    // Case 1: trade-epc Layer 1 floor=0; omitted vs explicit 600 match between tool and host.
+    const tradeOmitted = readSampleDeal('02-trade-epc/examples/DEAL-EPC-204.json')
+    delete tradeOmitted.tradeEpc.floorNetMarginBps
+    const tradeAnalyze = await analyzeTool.execute({ ...tradeOmitted, asOf: '2026-12-27' }, exec)
     const tradeHost = runHostDeterministicOperator('evaluate-deal-with-audit', {
-      dealInput: tradeDeal,
+      dealInput: tradeOmitted,
       blueprint: byId.get('trade-epc')!,
       blueprintById: byId,
       stepOutputs: {},
@@ -588,24 +590,59 @@ test('BUG-529: deals_analyze_deal and workflow host share Layer-0-default-is-und
     })
     assert.equal(tradeAnalyze.verdict, tradeHost.verdict, `trade-epc parity failed: tool=${tradeAnalyze.verdict} host=${tradeHost.verdict}`)
 
-    // Case 2: fixed-delivery Layer1 floor=9000, payload carries Layer 0 defaults 1200/1800
-    const fdDeal = readSampleDeal('01-fixed-delivery/examples/BJ-2026-1201.json')
-    fdDeal.fixedDelivery.rules = {
-      ...(fdDeal.fixedDelivery.rules ?? {}),
-      floorMarginBps: 1200,
-      targetMarginBps: 1800,
+    // Case 2: profitable fixed-delivery deal (margin between 1800 and 9000 bps).
+    // Omitted thresholds inherit Layer 1 floor=9000 (不能接); explicit 1200/1800 overrides Layer 1 (!== 不能接).
+    const fdProfitable = {
+      ...readSampleDeal('01-fixed-delivery/examples/BJ-2026-1201.json'),
+      unknowns: [],
     }
-    const fdAnalyze = await analyzeTool.execute({ ...fdDeal, asOf: '2026-12-27' }, exec)
-    const fdHost = runHostDeterministicOperator('evaluate-deal-with-audit', {
-      dealInput: fdDeal,
+    fdProfitable.fixedDelivery.quoteInput = {
+      ...fdProfitable.fixedDelivery.quoteInput,
+      quoteAmountCents: 1_500_000_000,
+      directCostCents: 400_000_000,
+      personDaysHundredths: 100_000,
+      dayRateCents: 150_000,
+      warrantyYears: 2,
+      warrantyRateBps: 100,
+      avgFundedCents: 0,
+      fundingDays: 0,
+      advanceRatioBps: 3000,
+      scopeDefined: false,
+    }
+    const fdOmitted = structuredClone(fdProfitable)
+    if (fdOmitted.fixedDelivery.rules) {
+      delete fdOmitted.fixedDelivery.rules.floorMarginBps
+      delete fdOmitted.fixedDelivery.rules.targetMarginBps
+    }
+    const fdOmittedAnalyze = await analyzeTool.execute({ ...fdOmitted, asOf: '2026-12-27' }, exec)
+    const fdOmittedHost = runHostDeterministicOperator('evaluate-deal-with-audit', {
+      dealInput: fdOmitted,
       blueprint: byId.get('fixed-delivery')!,
       blueprintById: byId,
       stepOutputs: {},
       gateReceipts: [],
       stepStatuses: {},
     })
-    assert.equal(fdAnalyze.verdict, '不能接', 'fixed-delivery Layer 1 floor=9000 must beat Layer 0 default 1200/1800 in deals_analyze_deal')
-    assert.equal(fdAnalyze.verdict, fdHost.verdict, `fixed-delivery parity failed: tool=${fdAnalyze.verdict} host=${fdHost.verdict}`)
+    assert.equal(fdOmittedAnalyze.verdict, '不能接', 'omitted thresholds must inherit Layer 1 floor=9000')
+    assert.equal(fdOmittedAnalyze.verdict, fdOmittedHost.verdict, `fixed-delivery omitted parity failed: tool=${fdOmittedAnalyze.verdict} host=${fdOmittedHost.verdict}`)
+
+    const fdExplicit = structuredClone(fdProfitable)
+    fdExplicit.fixedDelivery.rules = {
+      ...(fdExplicit.fixedDelivery.rules ?? {}),
+      floorMarginBps: 1200,
+      targetMarginBps: 1800,
+    }
+    const fdExplicitAnalyze = await analyzeTool.execute({ ...fdExplicit, asOf: '2026-12-27' }, exec)
+    const fdExplicitHost = runHostDeterministicOperator('evaluate-deal-with-audit', {
+      dealInput: fdExplicit,
+      blueprint: byId.get('fixed-delivery')!,
+      blueprintById: byId,
+      stepOutputs: {},
+      gateReceipts: [],
+      stepStatuses: {},
+    })
+    assert.notEqual(fdExplicitAnalyze.verdict, '不能接', 'P1 #7: explicit 1200/1800 equal to Layer 0 default must override Layer 1 floor=9000')
+    assert.equal(fdExplicitAnalyze.verdict, fdExplicitHost.verdict, `fixed-delivery explicit parity failed: tool=${fdExplicitAnalyze.verdict} host=${fdExplicitHost.verdict}`)
   } finally {
     rmSync(workspace, { recursive: true, force: true })
   }
@@ -697,9 +734,8 @@ test('BUG-529: stale Layer 0 defaults on the host path must not bypass a Layer 1
           advanceRatioBps: 3000,
           scopeDefined: true,
         },
+        // P1 #7: omitted floor/target inherit Layer 1 2500/3000; explicit 1200/1800 overrides it.
         rules: {
-          floorMarginBps: 1200,
-          targetMarginBps: 1800,
           maxStandardWarrantyYears: 2,
           minAdvanceRatioBps: 3000,
           fundingDaysAlert: 120,
@@ -725,7 +761,7 @@ test('BUG-529: stale Layer 0 defaults on the host path must not bypass a Layer 1
     }],
     stepStatuses: {},
   })
-  assert.equal(host.verdict, '不能接', 'stale Layer 0 floorMarginBps=1200 must not bypass Layer 1 2500')
+  assert.equal(host.verdict, '不能接', 'omitted threshold must inherit Layer 1 floorMarginBps=2500')
 })
 
 test('BUG-530: matching trade-epc deal still runs; empty applicableArchetypes fails validation', async () => {

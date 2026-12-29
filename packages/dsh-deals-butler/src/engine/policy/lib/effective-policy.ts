@@ -50,77 +50,35 @@ export const TRADE_EPC_THRESHOLD_KEYS = ['floorNetMarginBps', 'targetNetMarginBp
 export const SAAS_THRESHOLD_KEYS = ['maxPaybackMonthsTenths', 'targetPaybackMonthsTenths', 'floorMarginBps', 'targetMarginBps'] as const
 export const MARGIN_THRESHOLD_KEYS = ['floorMarginBps', 'targetMarginBps'] as const
 
-const LAYER0_THRESHOLD_DEFAULTS: Readonly<Record<string, Readonly<Record<string, number>>>> = {
-  'fixed-delivery': {
-    floorMarginBps: 1200,
-    targetMarginBps: 1800,
-    maxStandardWarrantyYears: 2,
-    minAdvanceRatioBps: 3000,
-    fundingDaysAlert: 120,
-  },
-  'trade-epc': {
-    floorNetMarginBps: 600,
-    targetNetMarginBps: 1200,
-    peakCashCapCents: 500_000_000,
-    logisticsVatRateBps: 600,
-    retentionExtraDays: 60,
-  },
-  'recurring-saas': {
-    maxPaybackMonthsTenths: 120,
-    targetPaybackMonthsTenths: 80,
-    floorMarginBps: 2500,
-    targetMarginBps: 4500,
-  },
-  'time-material': {
-    floorMarginBps: 2000,
-    targetMarginBps: 3000,
-  },
-  'milestone-mfg': {
-    floorMarginBps: 1500,
-    targetMarginBps: 2400,
-  },
-  composite: {
-    floorMarginBps: 1200,
-    targetMarginBps: 1800,
-  },
-  'general-fallback': {
-    floorMarginBps: 1500,
-    targetMarginBps: 2500,
-  },
-}
-
 function collectOverrideKeysFromObject(
   obj: unknown,
   fields: readonly string[],
-  layer0: Readonly<Record<string, number>> | undefined,
 ): Set<string> {
   const keys = new Set<string>()
   if (!isPlainRecord(obj)) return keys
   for (const field of fields) {
     if (!Object.hasOwn(obj, field) || obj[field] === undefined) continue
-    if (layer0 !== undefined && Object.hasOwn(layer0, field) && obj[field] === layer0[field]) continue
     keys.add(field)
   }
   return keys
 }
 
 /**
- * Collect caller threshold overrides from a deal payload.
- * Present Layer 0 defaults are treated as undeclared so Layer 1 overlays still apply;
- * values that differ from Layer 0 win key-by-key, matching deals_analyze_deal explicit overrides.
+ * Collect explicit caller threshold overrides from a deal payload.
+ * Any explicitly supplied own key wins key-by-key even when equal to Layer 0 default.
  */
 export function collectExplicitThresholdKeysFromDeal(dealInput: unknown): Set<string> {
   const keys = new Set<string>()
   if (!isPlainRecord(dealInput)) return keys
   const merge = (next: ReadonlySet<string>) => { for (const key of next) keys.add(key) }
   const fd = isPlainRecord(dealInput.fixedDelivery) ? dealInput.fixedDelivery : undefined
-  merge(collectOverrideKeysFromObject(fd?.rules, FIXED_DELIVERY_THRESHOLD_KEYS, LAYER0_THRESHOLD_DEFAULTS['fixed-delivery']))
-  merge(collectOverrideKeysFromObject(dealInput.tradeEpc, TRADE_EPC_THRESHOLD_KEYS, LAYER0_THRESHOLD_DEFAULTS['trade-epc']))
-  merge(collectOverrideKeysFromObject(dealInput.recurringSaas, SAAS_THRESHOLD_KEYS, LAYER0_THRESHOLD_DEFAULTS['recurring-saas']))
-  merge(collectOverrideKeysFromObject(dealInput.timeMaterial, MARGIN_THRESHOLD_KEYS, LAYER0_THRESHOLD_DEFAULTS['time-material']))
-  merge(collectOverrideKeysFromObject(dealInput.milestoneMfg, MARGIN_THRESHOLD_KEYS, LAYER0_THRESHOLD_DEFAULTS['milestone-mfg']))
-  merge(collectOverrideKeysFromObject(dealInput.composite, MARGIN_THRESHOLD_KEYS, LAYER0_THRESHOLD_DEFAULTS.composite))
-  merge(collectOverrideKeysFromObject(dealInput.generalFallback, MARGIN_THRESHOLD_KEYS, LAYER0_THRESHOLD_DEFAULTS['general-fallback']))
+  merge(collectOverrideKeysFromObject(fd?.rules, FIXED_DELIVERY_THRESHOLD_KEYS))
+  merge(collectOverrideKeysFromObject(dealInput.tradeEpc, TRADE_EPC_THRESHOLD_KEYS))
+  merge(collectOverrideKeysFromObject(dealInput.recurringSaas, SAAS_THRESHOLD_KEYS))
+  merge(collectOverrideKeysFromObject(dealInput.timeMaterial, MARGIN_THRESHOLD_KEYS))
+  merge(collectOverrideKeysFromObject(dealInput.milestoneMfg, MARGIN_THRESHOLD_KEYS))
+  merge(collectOverrideKeysFromObject(dealInput.composite, MARGIN_THRESHOLD_KEYS))
+  merge(collectOverrideKeysFromObject(dealInput.generalFallback, MARGIN_THRESHOLD_KEYS))
   return keys
 }
 
@@ -134,12 +92,12 @@ export function collectExplicitCompositeSubKeysFromDeal(dealInput: unknown): Map
     const keys = new Set<string>()
     const merge = (next: ReadonlySet<string>) => { for (const key of next) keys.add(key) }
     const fd = isPlainRecord(rawSp.fixedDelivery) ? rawSp.fixedDelivery : undefined
-    merge(collectOverrideKeysFromObject(fd?.rules, FIXED_DELIVERY_THRESHOLD_KEYS, LAYER0_THRESHOLD_DEFAULTS['fixed-delivery']))
-    merge(collectOverrideKeysFromObject(rawSp.tradeEpc, TRADE_EPC_THRESHOLD_KEYS, LAYER0_THRESHOLD_DEFAULTS['trade-epc']))
-    merge(collectOverrideKeysFromObject(rawSp.recurringSaas, SAAS_THRESHOLD_KEYS, LAYER0_THRESHOLD_DEFAULTS['recurring-saas']))
-    merge(collectOverrideKeysFromObject(rawSp.timeMaterial, MARGIN_THRESHOLD_KEYS, LAYER0_THRESHOLD_DEFAULTS['time-material']))
-    merge(collectOverrideKeysFromObject(rawSp.milestoneMfg, MARGIN_THRESHOLD_KEYS, LAYER0_THRESHOLD_DEFAULTS['milestone-mfg']))
-    merge(collectOverrideKeysFromObject(rawSp.generalFallback, MARGIN_THRESHOLD_KEYS, LAYER0_THRESHOLD_DEFAULTS['general-fallback']))
+    merge(collectOverrideKeysFromObject(fd?.rules, FIXED_DELIVERY_THRESHOLD_KEYS))
+    merge(collectOverrideKeysFromObject(rawSp.tradeEpc, TRADE_EPC_THRESHOLD_KEYS))
+    merge(collectOverrideKeysFromObject(rawSp.recurringSaas, SAAS_THRESHOLD_KEYS))
+    merge(collectOverrideKeysFromObject(rawSp.timeMaterial, MARGIN_THRESHOLD_KEYS))
+    merge(collectOverrideKeysFromObject(rawSp.milestoneMfg, MARGIN_THRESHOLD_KEYS))
+    merge(collectOverrideKeysFromObject(rawSp.generalFallback, MARGIN_THRESHOLD_KEYS))
     if (keys.size > 0) out.set(idx, keys)
   })
   return out

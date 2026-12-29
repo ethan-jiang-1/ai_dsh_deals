@@ -5,6 +5,7 @@
  */
 import {
   evaluateDealEconomics,
+  isPlainRecord,
   type DealAnalyzeInput,
   type DealArchetypeId,
   type DealCustomKernelFn,
@@ -12,7 +13,6 @@ import {
   type DealUnknown,
   type DealVerdict,
 } from '../../deal-economics-core.ts'
-import { isPlainRecord } from '../../policy/values.ts'
 import { type DealArchetypeBlueprintRecord } from '../../policy/types.ts'
 import { collectExplicitCompositeSubKeysFromDeal, collectExplicitThresholdKeysFromDeal, evaluateDealWithBlueprint, resolveEffectivePolicy, runMoqStressSweep, type MoqStressScenario } from '../../policy/index.ts'
 import type { HostOperatorId } from '../contract.ts'

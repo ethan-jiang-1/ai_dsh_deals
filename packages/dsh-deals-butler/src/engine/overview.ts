@@ -1,3 +1,4 @@
+import { resolve } from 'node:path'
 import { daysBetween, parseIsoDate, isInQuarter, normalizeAsOf, parseQuarter, quarterOfDate } from './dates.ts'
 import {
   confidenceToCode,
@@ -10,7 +11,7 @@ import {
 import { snapshotEvidence, tableEvidence, type EvidenceLike, type LoadedContext, type LoadedTable, type TableRowRecord, type TableSourceEntry } from './ledger/evidence.ts'
 import { loadContext, sliceLoadedContext } from './ledger/context.ts'
 import { type WorkspaceLedger } from './ledger/workspace.ts'
-import { summarizeContractRecords, summarizeOpportunityRecords, summarizeReceivableRecords, type ParsedOpportunityRecord } from './ledger/index.ts'
+import { summarizeContractRecords, summarizeOpportunityRecords, summarizeReceivableRecords, type ParsedOpportunityRecord } from './ledger/contract.ts'
 import { formatCents, mulDivRound, parseMoneyToCents } from './money.ts'
 import { latestSnapshotBefore, sourceOfSnapshot } from './snapshot.ts'
 import { compareNullableNumericDesc } from './schema-boundary.ts'
@@ -597,6 +598,9 @@ export async function runOverview(rootDir: string, options: RunOverviewOptions =
     ? quarterOfDate(asOf).label
     : parseQuarter(options.quarter).label
   if (options.ledger !== undefined) {
+    if (resolve(options.ledger.rootDir) !== resolve(rootDir)) {
+      throw new Error('runOverview: preloaded ledger rootDir 与 rootDir 不一致')
+    }
     if (options.ledger.asOf !== asOf) throw new Error('runOverview: preloaded ledger asOf 与 options.asOf 不一致')
     if (options.ledger.quarter.label !== quarter) throw new Error('runOverview: preloaded ledger quarter 与 options.quarter 不一致')
   }

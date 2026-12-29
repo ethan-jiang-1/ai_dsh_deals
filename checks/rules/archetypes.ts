@@ -270,7 +270,7 @@ export async function verifyArchetypes(
   if (options.skipDynamicImports) return problems
 
   let declarativeEvalMod: typeof import('../../packages/dsh-deals-butler/src/engine/policy/values.ts')
-  let policyEvaluatorMod: typeof import('../../packages/dsh-deals-butler/src/engine/policy/evaluator.ts')
+  let policyEvaluatorMod: typeof import('../../packages/dsh-deals-butler/src/engine/policy/index.ts')
   let blueprintLoaderMod: typeof import('../../packages/dsh-deals-butler/src/engine/policy/loader.ts')
   let dealEconMod: typeof import('../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts')
   let rulesCoreMod: typeof import('../../packages/dsh-deals-butler/src/engine/rules-core.ts')
@@ -279,7 +279,7 @@ export async function verifyArchetypes(
     const engineDir = join(root, 'packages', 'dsh-deals-butler', 'src', 'engine')
     const importEngine = (file: string): Promise<unknown> => import(pathToFileURL(join(engineDir, file)).href)
     declarativeEvalMod = await importEngine('policy/values.ts') as typeof declarativeEvalMod
-    policyEvaluatorMod = await importEngine('policy/evaluator.ts') as typeof policyEvaluatorMod
+    policyEvaluatorMod = await importEngine('policy/index.ts') as typeof policyEvaluatorMod
     blueprintLoaderMod = await importEngine('policy/loader.ts') as typeof blueprintLoaderMod
     dealEconMod = await importEngine('deal-economics-core.ts') as typeof dealEconMod
     rulesCoreMod = await importEngine('rules-core.ts') as typeof rulesCoreMod
