@@ -2,6 +2,8 @@
 
 > 本文件是按日期追加的历史验证日志；较早段落只代表当时 commit，不覆盖后续结果。**当前机器可读状态只看 [current-verification.json](current-verification.json)**：它绑定当前源码 digest，`pnpm verify` 会拒绝过期记录。最新日期条目提供上下文；计数以复跑命令输出为准。检查逻辑见 [checks/verify.ts](../../checks/verify.ts) 与各测试文件。
 
+**2026-12-29 What & Eval 第四轮 B2-5：B2 剩余（≤15 导出 / policy 三分身 / branded types）— 实测否决** 落地并归档 [issue](../../_backlog/_archived/settled_issues/2026-12-29-what-and-eval-round-4-b2-5-veto.md)。实测：≤15 需迁 workflow 8 / policy 25 / ledger 19 个仍被 import 的名字，且 deep import 被 module-boundaries 禁；policy 三分身 `archetype-override-store.ts` 1,102L + `archetype-registry.ts` 981L 及 3 组逐字重复仍在；branded types 未建。**B2 以「部分落地（B2-1..4 宽桶裁剪 + 棘轮 + 死门面 0）+ 剩余实测否决」收口**。`pnpm verify` ok；B2-4 的 1381/1381 沿用（无代码改动）；未派生双轴（审查：跳过）。
+
 **2026-12-29 What & Eval 第四轮 B2-4：B2 导出宽度棘轮 + 死门面 0 实测** 落地并归档 [issue](../../_backlog/_archived/settled_issues/2026-12-29-what-and-eval-round-4-b2-4-ratchet.md)。`ModuleBoundariesReport` 新增 `entryExportWidths`；`ENTRY_EXPORT_BASELINES` = workflow 23/policy 40/ledger 34；TS AST `countEntryExports` 超基线报 `[export-width-ratchet]`，当前 problems 0；原两死门面 `loadWorkspaceLedger`（home.ts:478）/`sessionStore.loadEvidence`（session-desk-view.ts:357）均有生产 caller，死门面 0。`test` 1381/1381、verify ok、gate 106/41.9s、check:full exit0（tests 36.72s、interaction 20.7s、dist ok）；未派生双轴（审查：跳过）。≤15 未达，policy 三分身/branded types 未做。
 
 **2026-12-29 What & Eval 第四轮 B2-3：`ledger` 入口导出 71→34（删无调用宽桶）** 落地并归档 [issue](../../_backlog/_archived/settled_issues/2026-12-29-what-and-eval-round-4-b2-3-ledger-exports.md)。`ledger/index.ts` 71→34 导出槽（26 值 + 8 type），保留动态 `computeLedgerSignature`；删 37 个无调用 re-export；未改 caller、未 deep import。`test` 1381/1381、verify ok、gate 106/38.0s、check:full exit0（tests 32.80s、interaction 24.0s、dist ok）；未派生双轴（审查：跳过）。三入口仍 23/40/34 >15；死门面/三分身/品牌类型未做。
