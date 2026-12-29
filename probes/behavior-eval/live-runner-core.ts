@@ -17,7 +17,7 @@ import {
 } from './scenario-ids.ts'
 import { parseSessionLogFile, type ParsedTranscript } from './transcript-parser.ts'
 
-const KNOWN_VALUE_FLAGS = new Set(['--trials', '--scenarios', '--tier', '--slice', '--timeout-ms', '--out', '--provider', '--model'])
+const KNOWN_VALUE_FLAGS = new Set(['--trials', '--scenarios', '--tier', '--slice', '--timeout-ms', '--out', '--provider', '--model', '--concurrency'])
 const KNOWN_BOOL_FLAGS = new Set(['--inherit-default-model', '--keep', '--dry-run'])
 const SKIPPED_SCAN_DIRS = new Set(['profiles', 'node_modules'])
 
@@ -33,6 +33,7 @@ export interface LiveRunnerOptions {
   readonly dryRun: boolean
   readonly provider: string | null
   readonly model: string | null
+  readonly concurrency: number
 }
 
 export interface LiveRunTrialRecord {
@@ -232,6 +233,10 @@ export function parseLiveRunnerArgs(argv: readonly string[]): LiveRunnerOptions 
     throw new Error('--provider and --model must be non-empty values')
   }
 
+  const concurrency = values.has('--concurrency')
+    ? parsePositiveInt(values.get('--concurrency')!, '--concurrency', 1)
+    : 4
+
   const inheritDefaultModel = seen.has('--inherit-default-model')
   const dryRun = seen.has('--dry-run')
   const keep = seen.has('--keep')
@@ -252,6 +257,7 @@ export function parseLiveRunnerArgs(argv: readonly string[]): LiveRunnerOptions 
     dryRun,
     provider,
     model,
+    concurrency,
   }
 }
 

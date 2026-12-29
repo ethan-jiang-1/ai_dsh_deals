@@ -481,3 +481,67 @@ test('deriveAsOfFromTranscript uses session header.createdAt instead of end-of-b
   }, '2026-12-27')
   assert.equal(fallback, '2026-12-27')
 })
+
+test('C3: parseLiveRunnerArgs accepts --concurrency (default 4) and rejects invalid values', () => {
+  assert.equal(parseLiveRunnerArgs(['--dry-run']).concurrency, 4)
+  assert.equal(parseLiveRunnerArgs(['--dry-run', '--concurrency', '2']).concurrency, 2)
+  assert.throws(() => parseLiveRunnerArgs(['--dry-run', '--concurrency', '0']), /concurrency/)
+  assert.throws(() => parseLiveRunnerArgs(['--dry-run', '--concurrency', 'abc']), /concurrency/)
+})
+
+test('C3: session-replay-probe runs manifest runs concurrently up to manifest.concurrency', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-q4-concurrency-'))
+  const probeMod = await import('../../probes/bundles/session-replay-probe/index.ts') as { apply: (ctx: unknown) => void }
+  const origManifest = process.env.DEALS_BEHAVIOR_EVAL_MANIFEST
+  const origLog = console.log
+  const manifestPath = join(root, 'manifest.json')
+  writeFileSync(manifestPath, JSON.stringify({
+    concurrency: 2,
+    runs: Array.from({ length: 4 }, (_, index) => ({
+      runKey: `S1-t${index + 1}`,
+      scenarioId: 'S1',
+      trial: index + 1,
+      workspaceDir: root,
+      timeoutMs: 5000,
+      prompt: 'x',
+    })),
+  }), 'utf8')
+  process.env.DEALS_BEHAVIOR_EVAL_MANIFEST = manifestPath
+  const lines: string[] = []
+  let cleanup: (() => void) | undefined
+  let active = 0
+  let maxActive = 0
+  let created = 0
+  console.log = (msg?: unknown) => { lines.push(String(msg ?? '')) }
+  try {
+    probeMod.apply({
+      sessionController: {
+        async create() {
+          active += 1
+          maxActive = Math.max(maxActive, active)
+          created += 1
+          return { sessionId: `sess-${created}`, agentPreset: 'deals' }
+        },
+        async prompt() { return { accepted: true } },
+        async wait() {
+          await new Promise((resolve) => setTimeout(resolve, 80))
+          active -= 1
+          return { reason: 'idle', state: { pendingInput: [], cursor: 1 } }
+        },
+        cancel() { return { accepted: true } },
+      },
+      effect(fn: () => () => void) { cleanup = fn() },
+    })
+    await waitFor(() => lines.some((l) => l.startsWith('BEHAVIOR_EVAL_SESSION_DONE ')), { timeoutMs: 5000, intervalMs: 20, label: 'session-replay-probe concurrency' })
+    assert.equal(created, 4)
+    assert.equal(maxActive, 2, `expected bounded concurrency 2, saw ${maxActive}`)
+    const done = JSON.parse((lines.find((l) => l.startsWith('BEHAVIOR_EVAL_SESSION_DONE ')) ?? '').slice('BEHAVIOR_EVAL_SESSION_DONE '.length)) as { completed: number; failed: number }
+    assert.deepEqual(done, { completed: 4, failed: 0 })
+  } finally {
+    cleanup?.()
+    console.log = origLog
+    if (origManifest === undefined) delete process.env.DEALS_BEHAVIOR_EVAL_MANIFEST
+    else process.env.DEALS_BEHAVIOR_EVAL_MANIFEST = origManifest
+    rmSync(root, { recursive: true, force: true })
+  }
+})

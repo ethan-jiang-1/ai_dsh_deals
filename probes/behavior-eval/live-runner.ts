@@ -275,6 +275,7 @@ async function main(): Promise<number> {
 
     const manifestPath = join(hostRoot, 'manifest.json')
     writeFileSync(manifestPath, JSON.stringify({
+      concurrency: options.concurrency,
       runs: plannedRuns.map((r) => ({
         runKey: r.runKey,
         scenarioId: r.scenarioId,

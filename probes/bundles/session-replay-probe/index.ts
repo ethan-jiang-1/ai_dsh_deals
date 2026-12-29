@@ -31,6 +31,7 @@ interface ProbeTurnResult {
 
 interface ProbeManifest {
   readonly runs: readonly ProbeRunItem[]
+  readonly concurrency?: number
 }
 
 interface SessionControllerLike {
@@ -145,8 +146,8 @@ export function apply(ctx: ProbeContextLike): void {
 
       let completed = 0
       let failed = 0
-      for (const run of manifest.runs) {
-        if (cancelled) break
+      const runOne = async (run: ProbeRunItem): Promise<void> => {
+        if (cancelled) return
         const startedAt = Date.now()
         const ctrl = new AbortController()
         activeControllers.add(ctrl)
@@ -248,6 +249,19 @@ export function apply(ctx: ProbeContextLike): void {
           activeControllers.delete(ctrl)
         }
       }
+      const requestedConcurrency = typeof manifest.concurrency === 'number' && Number.isSafeInteger(manifest.concurrency) && manifest.concurrency > 0
+        ? manifest.concurrency
+        : 1
+      const concurrency = Math.max(1, Math.min(requestedConcurrency, manifest.runs.length || 1))
+      const queue = [...manifest.runs]
+      await Promise.all(Array.from({ length: concurrency }, async () => {
+        for (;;) {
+          if (cancelled) return
+          const next = queue.shift()
+          if (next === undefined) return
+          await runOne(next)
+        }
+      }))
       console.log(`BEHAVIOR_EVAL_SESSION_DONE ${JSON.stringify({ completed, failed })}`)
     })()
   }, 1500)
