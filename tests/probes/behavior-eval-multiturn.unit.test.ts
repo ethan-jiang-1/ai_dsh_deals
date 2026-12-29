@@ -60,7 +60,7 @@ function s1Transcript(secondReason: string | null, options: { omitSecondAssistan
 test('C2-1: S1/S4/A7 materialize two-turn turns[] scenarios; other scenarios stay single-turn', () => {
   const root = mkdtempSync(join(tmpdir(), 'deals-multiturn-'))
   try {
-    for (const id of ['S1', 'S4', 'A7'] as const) {
+    for (const id of ['S1', 'S4', 'A7', 'F9'] as const) {
       const mat = materializeOrganicWorkspace(id, root)
       assert.ok(mat.turns && mat.turns.length === 2, `${id} must carry two turns`)
       assert.equal(mat.turns[0]?.prompt, mat.prompt)
@@ -69,7 +69,7 @@ test('C2-1: S1/S4/A7 materialize two-turn turns[] scenarios; other scenarios sta
       for (const turn of mat.turns) assertNoExamWords(turn.prompt, `${id}.turn`)
     }
     for (const id of SCENARIO_IDS) {
-      if (id === 'S1' || id === 'S4' || id === 'A7') continue
+      if (id === 'S1' || id === 'S4' || id === 'A7' || id === 'F9') continue
       assert.equal(materializeOrganicWorkspace(id, root).turns, undefined, `${id} must remain single-turn`)
     }
   } finally {
