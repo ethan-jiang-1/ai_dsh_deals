@@ -7,7 +7,7 @@ opened: 2026-12-29
 
 > 立卡：2026-12-29 ｜ 状态：已结 ｜ 类型：Task ｜ 结论倾向：现在做 ｜ 可关闭：是
 
-去向：implemented — [验证记录](../../../docs/verification/VERIFICATION.md)（第四轮计划：[what-and-eval-round-4-remaining-plan](../../research/what-and-eval-round-4-remaining-plan/2026-12-29-round-4-remaining-plan.md) R3-余）
+去向：implemented — [验证记录](../../../docs/verification/VERIFICATION.md)（第四轮计划：[what-and-eval-round-4-remaining-plan](../research/what-and-eval-round-4-remaining-plan/2026-12-29-round-4-remaining-plan.md) R3-余）
 
 **授权：** 用户 2026-12-29 goal 直派（R3-余 第三轮残余 P2）。改 `checks/test-teeth.ts`、`tests/checks/test-teeth.contract.test.ts`、`tests/engine/quote-core-boundary.contract.test.ts` + 记账。
 

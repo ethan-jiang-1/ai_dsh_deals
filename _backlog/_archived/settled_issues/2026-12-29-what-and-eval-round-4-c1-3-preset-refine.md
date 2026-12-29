@@ -7,7 +7,7 @@ opened: 2026-12-29
 
 > 立卡：2026-12-29 ｜ 状态：已结 ｜ 类型：Task ｜ 结论倾向：现在做 ｜ 可关闭：是
 
-去向：implemented — [验证记录](../../../docs/verification/VERIFICATION.md)（第四轮计划：[what-and-eval-round-4-remaining-plan](../../research/what-and-eval-round-4-remaining-plan/2026-12-29-round-4-remaining-plan.md) C1）
+去向：implemented — [验证记录](../../../docs/verification/VERIFICATION.md)（第四轮计划：[what-and-eval-round-4-remaining-plan](../research/what-and-eval-round-4-remaining-plan/2026-12-29-round-4-remaining-plan.md) C1）
 
 **授权：** Round 2 Q4 用户答复「授权最小精炼 `presets/deals.patch.yml`」+ 2026-12-29 goal 的 C1。只改 `packages/dsh-deals-butler/presets/deals.patch.yml`、`packages/dsh-deals-butler/presets/deals/skills/deals-weekly/SKILL.md`、新增 `tests/checks/preset-persona.contract.test.ts`；不改其他 preset/persona、不改只读边界。
 

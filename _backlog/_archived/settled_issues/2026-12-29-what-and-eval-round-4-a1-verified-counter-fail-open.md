@@ -7,7 +7,7 @@ opened: 2026-12-29
 
 > 立卡：2026-12-29 ｜ 状态：已结 ｜ 类型：Task ｜ 结论倾向：现在做 ｜ 可关闭：是
 
-去向：implemented — [验证记录](../../../docs/verification/VERIFICATION.md)（第四轮计划：[what-and-eval-round-4-remaining-plan](../../research/what-and-eval-round-4-remaining-plan/2026-12-29-round-4-remaining-plan.md) A1-余）
+去向：implemented — [验证记录](../../../docs/verification/VERIFICATION.md)（第四轮计划：[what-and-eval-round-4-remaining-plan](../research/what-and-eval-round-4-remaining-plan/2026-12-29-round-4-remaining-plan.md) A1-余）
 
 **授权：** 用户 2026-12-29 goal 直派。Round 2 卷二 §3.2 的第 4 个活跃假绿洞；只改 `checks/rules/behavior-eval-evidence.ts` 的 verified 计数严格性与新增一格单测；不改产品源码/preset，零新依赖。
 

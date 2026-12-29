@@ -20,7 +20,7 @@
 
 - **当前防腐加固（2026-12-26）：** 围绕只读 15 维体检缺口完成 Waves 1–6（`src/engine/` 显式 `any` 清零、`schema: 2` 三锁棘轮 + 5 条零容忍 AST 门、闭集 `mistake-classes.json`、12 场景 `behavior-eval` 与 14 天过期制、探针 `waitFor`/`waitForDom`/`waitForFrames` 去 `sleep()`、20 例 DSH schema 差分矩阵与伴生模板安装校验）。在线双厂商 LLM `behavior-eval` 仍诚实标注为 `unverified`。
 
-- **下一步：** 阶段一执行卡与计划卡（`00a`/`01–08`）、V2、会话融合、V6–V9 及两轮 E2E 缺陷清扫（`BUG-001–542`）均已收口归档；当前阶段验证见 [VERIFICATION.md](../verification/VERIFICATION.md)，发布暂存 `_dist/README.md` 在 `pnpm build:dist` 后生成。仍保留为独立授权门的事项：L1 远程连接器真实来源授权与工具面评审、真实用户 `schedule` 创建、自动验收记录，以及在线双厂商 `behavior-eval` `pass^3`（`unverified`）。对照与 DSH 能力依据见 [_backlog/_archived/research/requirements-v01-review/](../../_backlog/_archived/research/requirements-v01-review/README.md)。
+- **下一步：** **Round 4 收口（2026-12-29）：** 12 ID 全部落地或放弃；追令切片 B2-6/B3-2/B4-2 已落；研究题已归档；当前 `待落地` 卡 0 张，唯一活跃卡为连接器 Layer B（等人拍板）。下一轮从 0 待落地开始，已放弃项见 [最终取舍](../../_backlog/_archived/settled_issues/2026-12-29-round-4-final-disposition.md)。 阶段一执行卡与计划卡（`00a`/`01–08`）、V2、会话融合、V6–V9 及两轮 E2E 缺陷清扫（`BUG-001–542`）均已收口归档；当前阶段验证见 [VERIFICATION.md](../verification/VERIFICATION.md)，发布暂存 `_dist/README.md` 在 `pnpm build:dist` 后生成。仍保留为独立授权门的事项：L1 远程连接器真实来源授权与工具面评审、真实用户 `schedule` 创建、自动验收记录，以及在线双厂商 `behavior-eval` `pass^3`（`unverified`）。对照与 DSH 能力依据见 [_backlog/_archived/research/requirements-v01-review/](../../_backlog/_archived/research/requirements-v01-review/README.md)。
 - **缺陷通道：** 发现 P1/P2 缺陷可以建 bug 卡；卡到 `修复就绪` 且不触碰 [AGENTS.md 操作权限矩阵](../../AGENTS.md#操作权限矩阵) 右侧、门禁/验收合同、公共行为等需用户决策的面时，可按矩阵自授权修复。P0 或需用户决策的触碰面转 `等人拍板`。
 - **不允许：** 没有用户授权时，不自行开始内容迭代、不自行改门禁或公共行为；只读查证可以随时做，但写仓库仍按上面两类授权。
 

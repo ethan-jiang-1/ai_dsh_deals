@@ -7,7 +7,7 @@ opened: 2026-12-29
 
 > 立卡：2026-12-29 ｜ 状态：已结 ｜ 类型：Task ｜ 结论倾向：现在做 ｜ 可关闭：是
 
-去向：implemented — [验证记录](../../../docs/verification/VERIFICATION.md)（第四轮计划：[what-and-eval-round-4-remaining-plan](../../research/what-and-eval-round-4-remaining-plan/2026-12-29-round-4-remaining-plan.md) A2）
+去向：implemented — [验证记录](../../../docs/verification/VERIFICATION.md)（第四轮计划：[what-and-eval-round-4-remaining-plan](../research/what-and-eval-round-4-remaining-plan/2026-12-29-round-4-remaining-plan.md) A2）
 
 **授权：** 用户 2026-12-29 goal 直派（A2：拆 `agent-notes` 排版锁）。改 `checks/rules/agent-notes.ts`、`tests/checks/agent-notes.contract.test.ts`、`notes/README.md`、`checks/README.md`；不改产品/preset/依赖。
 

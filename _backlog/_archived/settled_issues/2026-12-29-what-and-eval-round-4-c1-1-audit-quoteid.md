@@ -7,7 +7,7 @@ opened: 2026-12-29
 
 > 立卡：2026-12-29 ｜ 状态：已结 ｜ 类型：Task ｜ 结论倾向：现在做 ｜ 可关闭：是
 
-去向：implemented — [验证记录](../../../docs/verification/VERIFICATION.md)（第四轮计划：[what-and-eval-round-4-remaining-plan](../../research/what-and-eval-round-4-remaining-plan/2026-12-29-round-4-remaining-plan.md) C1）
+去向：implemented — [验证记录](../../../docs/verification/VERIFICATION.md)（第四轮计划：[what-and-eval-round-4-remaining-plan](../research/what-and-eval-round-4-remaining-plan/2026-12-29-round-4-remaining-plan.md) C1）
 
 **授权：** 用户 2026-12-29 goal 直派（C1 首片；本片不改 preset）。只改 `packages/dsh-deals-butler/src/tools/tooling.ts`、`packages/dsh-deals-butler/presets/deals/skills/deals-quote-negotiation/SKILL.md`、`tests/tools/deal-analyze.tooling.test.ts`；不改只读/防注入红线。
 

@@ -7,7 +7,7 @@ opened: 2026-12-29
 
 > 立卡：2026-12-29 ｜ 状态：已结 ｜ 类型：Task ｜ 结论倾向：现在做 ｜ 可关闭：是
 
-去向：implemented — [验证记录](../../../docs/verification/VERIFICATION.md)（第四轮计划：[what-and-eval-round-4-remaining-plan](../../research/what-and-eval-round-4-remaining-plan/2026-12-29-round-4-remaining-plan.md)）
+去向：implemented — [验证记录](../../../docs/verification/VERIFICATION.md)（第四轮计划：[what-and-eval-round-4-remaining-plan](../research/what-and-eval-round-4-remaining-plan/2026-12-29-round-4-remaining-plan.md)）
 
 **授权：** 用户 2026-12-29 goal 直派「按第四轮计划逐切片落地」（Round 2 卷五 E2：单源真接线；不改公开行为）。本卡只动 `home.ts` 与几个 `run*` 的可选 `ledger` 预载入口、`ledger/lib/tables.ts` 的 slice/audit 小工具与对应测试；不改 `packages/` 公开行为契约、不动 `presets/`、不碰 `~/.dsh`、不新增依赖。
 
@@ -21,7 +21,7 @@ opened: 2026-12-29
 
 ## 已知与未决
 
-- 研究依据：[Round 2 卷五 §四 E2](../research/what-and-eval-round-2-deep-reset/2026-12-28-vol5-confidence-audit-and-pre-landing-experiment.md) · [Round 4 计划](../../research/what-and-eval-round-4-remaining-plan/2026-12-29-round-4-remaining-plan.md) 第 1 节 E2。
+- 研究依据：[Round 2 卷五 §四 E2](../research/what-and-eval-round-2-deep-reset/2026-12-28-vol5-confidence-audit-and-pre-landing-experiment.md) · [Round 4 计划](../research/what-and-eval-round-4-remaining-plan/2026-12-29-round-4-remaining-plan.md) 第 1 节 E2。
 - 不重复：Round 1 只建了 `loadWorkspaceLedger` 门面未接线；本轮是它的第一次生产接线。
 - 负知识边界：不做全仓单源大改；本卡不接 `sessionStore.loadEvidence`（B1-余）。
 

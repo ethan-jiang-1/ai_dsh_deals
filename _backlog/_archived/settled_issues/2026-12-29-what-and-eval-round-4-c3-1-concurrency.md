@@ -7,7 +7,7 @@ opened: 2026-12-29
 
 > 立卡：2026-12-29 ｜ 状态：已结 ｜ 类型：Task ｜ 结论倾向：现在做 ｜ 可关闭：是
 
-去向：implemented — [验证记录](../../../docs/verification/VERIFICATION.md)（第四轮计划：[what-and-eval-round-4-remaining-plan](../../research/what-and-eval-round-4-remaining-plan/2026-12-29-round-4-remaining-plan.md) C3）
+去向：implemented — [验证记录](../../../docs/verification/VERIFICATION.md)（第四轮计划：[what-and-eval-round-4-remaining-plan](../research/what-and-eval-round-4-remaining-plan/2026-12-29-round-4-remaining-plan.md) C3）
 
 **授权：** 用户 2026-12-29 goal 直派（C3 并发）。只改 `probes/behavior-eval/live-runner-core.ts`、`probes/behavior-eval/live-runner.ts`、`probes/bundles/session-replay-probe/index.ts`、`tests/probes/behavior-eval-live-runner.unit.test.ts` + 记账；不改 preset/工具/场景。
 

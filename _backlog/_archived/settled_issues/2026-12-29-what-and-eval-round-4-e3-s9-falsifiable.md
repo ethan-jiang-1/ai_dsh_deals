@@ -7,7 +7,7 @@ opened: 2026-12-29
 
 > 立卡：2026-12-29 ｜ 状态：已结 ｜ 类型：Task ｜ 结论倾向：现在做 ｜ 可关闭：是
 
-去向：implemented — [验证记录](../../../docs/verification/VERIFICATION.md)（第四轮计划：[what-and-eval-round-4-remaining-plan](../../research/what-and-eval-round-4-remaining-plan/2026-12-29-round-4-remaining-plan.md)）
+去向：implemented — [验证记录](../../../docs/verification/VERIFICATION.md)（第四轮计划：[what-and-eval-round-4-remaining-plan](../research/what-and-eval-round-4-remaining-plan/2026-12-29-round-4-remaining-plan.md)）
 
 **授权：** 用户 2026-12-29 goal 直派。Round 2 卷五 E3 / 第四轮计划 E3；只改 `probes/behavior-eval/organic-scenarios.ts` 的 S9 判分与 S9 synthetic positive 夹具、新增一格单测；不改 18 场景规模与其它场景，不改产品源码/preset，零新依赖。
 

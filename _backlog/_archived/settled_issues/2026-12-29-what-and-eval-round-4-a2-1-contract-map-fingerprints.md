@@ -7,7 +7,7 @@ opened: 2026-12-29
 
 > 立卡：2026-12-29 ｜ 状态：已结 ｜ 类型：Task ｜ 结论倾向：现在做 ｜ 可关闭：是
 
-去向：implemented — [验证记录](../../../docs/verification/VERIFICATION.md)（第四轮计划：[what-and-eval-round-4-remaining-plan](../../research/what-and-eval-round-4-remaining-plan/2026-12-29-round-4-remaining-plan.md) A2）
+去向：implemented — [验证记录](../../../docs/verification/VERIFICATION.md)（第四轮计划：[what-and-eval-round-4-remaining-plan](../research/what-and-eval-round-4-remaining-plan/2026-12-29-round-4-remaining-plan.md) A2）
 
 **授权：** 用户 2026-12-29 goal 直派（A2 明确含「拆 `contract-map` 4 份文档 SHA-256」）。改 `checks/rules/contract-map.ts`、`checks/gate-negative.ts`、`tests/checks/contract-map.contract.test.ts`、`docs/verification/CONTRACT-TEST-MAP.md`、`checks/README.md`、`docs/design/ARCHITECTURE.md`、`docs/verification/RULE-ENFORCER-MAP.md`（若需）；不改产品/preset/依赖。
 
@@ -21,7 +21,7 @@ opened: 2026-12-29
 
 ## 已知与未决
 
-- 研究依据：[第四轮计划 A2](../../research/what-and-eval-round-4-remaining-plan/2026-12-29-round-4-remaining-plan.md) · Round 2 总纲 §4 / 卷三 §2。
+- 研究依据：[第四轮计划 A2](../research/what-and-eval-round-4-remaining-plan/2026-12-29-round-4-remaining-plan.md) · Round 2 总纲 §4 / 卷三 §2。
 - 不重复：A1 已提速/封假绿；本卡只拆一个官僚锁。
 - 负知识：保留 anchor/证据/边界台账校验（它们是可证伪的合同）；只删「文档正文 SHA」这一层。`contract-map.ts` 自身 CLI 保留（便于本地跑规则），只删 `--print-fingerprints`。
 

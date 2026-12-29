@@ -41,10 +41,9 @@ opened: YYYY-MM-DD
 
 | 研究题 | 一句话 |
 |---|---|
-| [what-and-eval-round-4-remaining-plan](what-and-eval-round-4-remaining-plan/README.md) | What & Eval 第四轮：第二轮 8 个未落切片 + E2/E3 + 第三轮残余 P2 的有序计划 |
 | [connector-data-intake-and-hybrid-ledger](connector-data-intake-and-hybrid-ledger/README.md) | 混合账本连接器与双视角配置舱（界面分家 + 隔离版 AI 代配 + 真 guard-policy）；Layer A / Phase B1 / B1.5 已结 |
 
-当前有 2 项活跃研究题；归档题名见 [_archived/research/README.md](../_archived/research/README.md)。
+当前有 1 项活跃研究题；归档题名见 [_archived/research/README.md](../_archived/research/README.md)。
 
 ## 收什么 / 不收什么
 

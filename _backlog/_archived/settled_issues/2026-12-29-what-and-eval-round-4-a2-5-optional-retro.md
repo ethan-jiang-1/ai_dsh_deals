@@ -7,7 +7,7 @@ opened: 2026-12-29
 
 > 立卡：2026-12-29 ｜ 状态：已结 ｜ 类型：Task ｜ 结论倾向：现在做 ｜ 可关闭：是
 
-去向：implemented — [验证记录](../../../docs/verification/VERIFICATION.md)（第四轮计划：[what-and-eval-round-4-remaining-plan](../../research/what-and-eval-round-4-remaining-plan/2026-12-29-round-4-remaining-plan.md) A2）
+去向：implemented — [验证记录](../../../docs/verification/VERIFICATION.md)（第四轮计划：[what-and-eval-round-4-remaining-plan](../research/what-and-eval-round-4-remaining-plan/2026-12-29-round-4-remaining-plan.md) A2）
 
 **授权：** 用户 2026-12-29 goal 直派（A2：取消每卡自动「经验内化」，改回人工勾选 Retro）。改 `.agents/skills/deals-issue-landing/SKILL.md`、`_backlog/methods/issue-to-landing.md`、`notes/implemented/architecture/2026-12-28-what-and-eval-engineering-reset.md`、`tests/checks/backlog-lifecycle.contract.test.ts`；不改产品/preset/依赖。
 

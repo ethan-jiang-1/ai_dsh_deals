@@ -7,7 +7,7 @@ opened: 2026-12-29
 
 > 立卡：2026-12-29 ｜ 状态：已结 ｜ 类型：Task ｜ 结论倾向：现在做 ｜ 可关闭：是
 
-去向：implemented — [验证记录](../../../docs/verification/VERIFICATION.md)（第四轮计划：[what-and-eval-round-4-remaining-plan](../../research/what-and-eval-round-4-remaining-plan/2026-12-29-round-4-remaining-plan.md) A2）
+去向：implemented — [验证记录](../../../docs/verification/VERIFICATION.md)（第四轮计划：[what-and-eval-round-4-remaining-plan](../research/what-and-eval-round-4-remaining-plan/2026-12-29-round-4-remaining-plan.md) A2）
 
 **授权：** 用户 2026-12-29 goal 直派（A2 明确含删 AGENTS 70/80L 行限与 ROADMAP 句式正则）。改 `checks/rules/docs-and-links.ts`、`checks/gate-negative.ts`、`tests/checks/docs-and-links-sync.contract.test.ts`、`checks/README.md`、`_backlog/methods/{backlog-sweep,issue-to-landing}.md`；不改产品/preset/依赖。
 
