@@ -29,7 +29,7 @@
  *      deep-module `lib/` subtree must stay <= 800 lines (split by Divergent
  *      Change into cohesive 200-600 line files).
  */
-import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { isBuiltin } from 'node:module'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -37,7 +37,14 @@ import ts from 'typescript'
 import { moduleSpecifiers } from '../lib/module-specifiers.ts'
 import { walkTsFiles } from '../lib/shared-fs.ts'
 
+interface RawParsedSpecifiers {
+  readonly specifiers: readonly { readonly spec: string; readonly typeOnly: boolean; readonly line: number }[]
+  readonly starBarrels: readonly { readonly spec: string; readonly line: number }[]
+}
+
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
+const RAW_PARSE_CACHE_MAX = 2048
+const rawParseCache = new Map<string, RawParsedSpecifiers>()
 const SCAN_ROOTS = [
   'packages/dsh-deals-butler/src',
   'packages/dsh-deals-companion-template/src',
@@ -86,48 +93,66 @@ interface ParsedModule {
   readonly starBarrels: readonly { readonly spec: string; readonly line: number }[]
 }
 
+export interface DomainExportMetrics {
+  readonly files: number
+  readonly slots: number
+  readonly unique: number
+  readonly duplicateExtraSlots: number
+}
+
 export interface ModuleBoundariesReport {
   readonly problems: string[]
   readonly cycleCount: number
   readonly clientRuntimeModules: number
   readonly entryExportWidths: Readonly<Record<string, number>>
+  readonly domainExports: Readonly<Record<string, DomainExportMetrics>>
 }
 
-/** B2 export-width ratchet: no entry may grow past its measured baseline (target <=15). */
-const ENTRY_EXPORT_BASELINES: Readonly<Record<string, number>> = {
-  'packages/dsh-deals-butler/src/engine/workflow/index.ts': 4,
-  'packages/dsh-deals-butler/src/engine/workflow/schema.ts': 2,
-  'packages/dsh-deals-butler/src/engine/workflow/waves.ts': 10,
-  'packages/dsh-deals-butler/src/engine/workflow/gates.ts': 2,
-  'packages/dsh-deals-butler/src/engine/workflow/override.ts': 2,
-  'packages/dsh-deals-butler/src/engine/workflow/runtime.ts': 3,
-  'packages/dsh-deals-butler/src/engine/policy/index.ts': 15,
-  'packages/dsh-deals-butler/src/engine/policy/values.ts': 14,
-  'packages/dsh-deals-butler/src/engine/policy/types.ts': 11,
-  'packages/dsh-deals-butler/src/engine/policy/effective.ts': 11,
-  'packages/dsh-deals-butler/src/engine/policy/evaluator.ts': 4,
-  'packages/dsh-deals-butler/src/engine/ledger/index.ts': 13,
-  'packages/dsh-deals-butler/src/engine/ledger/evidence.ts': 12,
-  'packages/dsh-deals-butler/src/engine/ledger/context.ts': 5,
-  'packages/dsh-deals-butler/src/engine/ledger/workspace.ts': 4,
+/**
+ * Domain-level public export ratchet covering ALL top-level `.ts` entrypoints
+ * inside each deep-module domain (blocks B2-6-style file-sharding Goodharting).
+ */
+const DOMAIN_EXPORT_BASELINES: Readonly<Record<string, { readonly maxUnique: number; readonly maxDupExtra: number }>> = {
+  'packages/dsh-deals-butler/src/engine/workflow': { maxUnique: 70, maxDupExtra: 4 },
+  'packages/dsh-deals-butler/src/engine/policy': { maxUnique: 54, maxDupExtra: 27 },
+  'packages/dsh-deals-butler/src/engine/ledger': { maxUnique: 69, maxDupExtra: 41 },
 }
 
-function countEntryExports(root: string, rel: string): number {
+function collectBindingNames(name: ts.BindingName, out: string[]): void {
+  if (ts.isIdentifier(name)) {
+    out.push(name.text)
+    return
+  }
+  for (const el of name.elements) {
+    if (ts.isOmittedExpression(el)) continue
+    collectBindingNames(el.name, out)
+  }
+}
+
+function collectExportedNames(root: string, rel: string): string[] {
   const abs = join(root, rel)
-  if (!existsSync(abs)) return 0
+  if (!existsSync(abs)) return []
   const sf = ts.createSourceFile(abs, readFileSync(abs, 'utf8'), ts.ScriptTarget.Latest, true)
-  let count = 0
+  const names: string[] = []
   for (const statement of sf.statements) {
     if (ts.isExportDeclaration(statement) && statement.exportClause && ts.isNamedExports(statement.exportClause)) {
-      count += statement.exportClause.elements.length
+      for (const el of statement.exportClause.elements) names.push(el.name.text)
     } else if (ts.isExportAssignment(statement)) {
-      count += 1
-    } else if ((ts.canHaveModifiers(statement) ? ts.getModifiers(statement) : undefined)?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)) {
-      if (ts.isVariableStatement(statement)) count += statement.declarationList.declarations.length
-      else count += 1
+      names.push('default')
+    } else {
+      const modifiers = ts.canHaveModifiers(statement) ? ts.getModifiers(statement) : undefined
+      if (!modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)) continue
+      if (modifiers.some((modifier) => modifier.kind === ts.SyntaxKind.DefaultKeyword)) {
+        names.push('default')
+      } else if (ts.isVariableStatement(statement)) {
+        for (const decl of statement.declarationList.declarations) collectBindingNames(decl.name, names)
+      } else if ('name' in statement) {
+        const nameNode = (statement as { readonly name?: unknown }).name
+        if (nameNode && ts.isIdentifier(nameNode as ts.Node)) names.push((nameNode as ts.Identifier).text)
+      }
     }
   }
-  return count
+  return names
 }
 
 function stripSpecQuery(spec: string): string {
@@ -207,32 +232,25 @@ function unwrap(expr: ts.Expression): ts.Expression {
   }
 }
 
-function parseModule(root: string, abs: string): ParsedModule {
-  const rel = relative(root, abs).replaceAll('\\', '/')
-  const source = readFileSync(abs, 'utf8')
-  const isJsx = /\.[cm]?tsx$/i.test(abs)
-  const sf = ts.createSourceFile(abs, source, ts.ScriptTarget.Latest, true, isJsx ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
-  const edges: ModuleEdge[] = []
+function parseRawSpecifiers(source: string, isJsx: boolean): RawParsedSpecifiers {
+  // Filesystem-independent cache keyed strictly by (source, isJsx); target resolution runs fresh.
+  const cacheKey = `${isJsx ? 1 : 0}\0${source}`
+  const cached = rawParseCache.get(cacheKey)
+  if (cached) return cached
+  const sf = ts.createSourceFile(isJsx ? 'mod.tsx' : 'mod.ts', source, ts.ScriptTarget.Latest, true, isJsx ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
+  const specifiers: { spec: string; typeOnly: boolean; line: number }[] = []
   const starBarrels: { spec: string; line: number }[] = []
-
-  const addEdge = (rawSpec: string, typeOnly: boolean, node: ts.Node): void => {
-    const target = resolveRelativeTarget(abs, rawSpec, root)
-    if (target === null) return
-    edges.push({ to: target, typeOnly, line: lineOf(sf, node) })
-  }
 
   const visit = (node: ts.Node): void => {
     if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
       const spec = node.moduleSpecifier.text
-      if (spec.startsWith('.')) addEdge(spec, isTypeOnlyImportDecl(node), node)
+      if (spec.startsWith('.')) specifiers.push({ spec, typeOnly: isTypeOnlyImportDecl(node), line: lineOf(sf, node) })
       return
     }
     if (ts.isExportDeclaration(node) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
       const spec = node.moduleSpecifier.text
-      if (!node.exportClause && rel.startsWith(SRC_PREFIX)) {
-        starBarrels.push({ spec, line: lineOf(sf, node) })
-      }
-      if (spec.startsWith('.')) addEdge(spec, isTypeOnlyExportDecl(node), node)
+      if (!node.exportClause) starBarrels.push({ spec, line: lineOf(sf, node) })
+      if (spec.startsWith('.')) specifiers.push({ spec, typeOnly: isTypeOnlyExportDecl(node), line: lineOf(sf, node) })
       return
     }
     if (
@@ -241,7 +259,7 @@ function parseModule(root: string, abs: string): ParsedModule {
       && ts.isStringLiteral(node.moduleReference.expression)
     ) {
       const spec = node.moduleReference.expression.text
-      if (spec.startsWith('.')) addEdge(spec, node.isTypeOnly, node)
+      if (spec.startsWith('.')) specifiers.push({ spec, typeOnly: node.isTypeOnly, line: lineOf(sf, node) })
       return
     }
     if (ts.isCallExpression(node) && node.arguments.length >= 1) {
@@ -251,13 +269,30 @@ function parseModule(root: string, abs: string): ParsedModule {
       if (isDynImport || isRequire) {
         const arg = unwrap(node.arguments[0])
         if (ts.isStringLiteral(arg) || ts.isNoSubstitutionTemplateLiteral(arg)) {
-          if (arg.text.startsWith('.')) addEdge(arg.text, false, node)
+          if (arg.text.startsWith('.')) specifiers.push({ spec: arg.text, typeOnly: false, line: lineOf(sf, node) })
         }
       }
     }
     ts.forEachChild(node, visit)
   }
   visit(sf)
+  const raw: RawParsedSpecifiers = { specifiers, starBarrels }
+  if (rawParseCache.size >= RAW_PARSE_CACHE_MAX) rawParseCache.clear()
+  rawParseCache.set(cacheKey, raw)
+  return raw
+}
+
+function parseModule(root: string, abs: string): ParsedModule {
+  const rel = relative(root, abs).replaceAll('\\', '/')
+  const source = readFileSync(abs, 'utf8')
+  const isJsx = /\.[cm]?tsx$/i.test(abs)
+  const raw = parseRawSpecifiers(source, isJsx)
+  const edges: ModuleEdge[] = []
+  for (const s of raw.specifiers) {
+    const target = resolveRelativeTarget(abs, s.spec, root)
+    if (target !== null) edges.push({ to: target, typeOnly: s.typeOnly, line: s.line })
+  }
+  const starBarrels = rel.startsWith(SRC_PREFIX) ? raw.starBarrels : []
   return { rel, abs, source, edges, starBarrels }
 }
 
@@ -420,9 +455,19 @@ export function verifyModuleBoundaries(root: string = REPO_ROOT): ModuleBoundari
     'packages/dsh-deals-butler/src/client/session-store/index.ts',
     'packages/dsh-deals-butler/src/engine/i18n-codes.ts',
     'packages/dsh-deals-butler/src/engine/ledger/contract.ts',
+    'packages/dsh-deals-butler/src/engine/ledger/index.ts',
     'packages/dsh-deals-butler/src/engine/policy/index.ts',
+    'packages/dsh-deals-butler/src/engine/policy/effective.ts',
+    'packages/dsh-deals-butler/src/engine/policy/evaluator.ts',
+    'packages/dsh-deals-butler/src/engine/policy/types.ts',
+    'packages/dsh-deals-butler/src/engine/policy/values.ts',
     'packages/dsh-deals-butler/src/engine/workflow/contract.ts',
+    'packages/dsh-deals-butler/src/engine/workflow/gates.ts',
     'packages/dsh-deals-butler/src/engine/workflow/index.ts',
+    'packages/dsh-deals-butler/src/engine/workflow/override.ts',
+    'packages/dsh-deals-butler/src/engine/workflow/runtime.ts',
+    'packages/dsh-deals-butler/src/engine/workflow/schema.ts',
+    'packages/dsh-deals-butler/src/engine/workflow/waves.ts',
     'packages/dsh-deals-butler/src/engine/deal-clause-text.ts',
   ]
   const visited = new Set<string>()
@@ -473,12 +518,34 @@ export function verifyModuleBoundaries(root: string = REPO_ROOT): ModuleBoundari
   }
 
   const entryExportWidths: Record<string, number> = {}
-  for (const [entry, baseline] of Object.entries(ENTRY_EXPORT_BASELINES)) {
-    const width = countEntryExports(root, entry)
-    entryExportWidths[entry] = width
-    if (width > baseline) {
+  const domainExports: Record<string, DomainExportMetrics> = {}
+  for (const [domainRel, baseline] of Object.entries(DOMAIN_EXPORT_BASELINES)) {
+    const absDir = join(root, domainRel)
+    if (!existsSync(absDir)) continue
+    const topLevelFiles = readdirSync(absDir, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.endsWith('.ts') && !entry.name.endsWith('.d.ts'))
+      .map((entry) => entry.name)
+      .sort()
+    const seen = new Map<string, number>()
+    let slots = 0
+    for (const fileName of topLevelFiles) {
+      const entryRel = `${domainRel}/${fileName}`
+      const names = collectExportedNames(root, entryRel)
+      entryExportWidths[entryRel] = names.length
+      slots += names.length
+      for (const name of names) seen.set(name, (seen.get(name) ?? 0) + 1)
+    }
+    const unique = seen.size
+    const duplicateExtraSlots = slots - unique
+    domainExports[domainRel] = { files: topLevelFiles.length, slots, unique, duplicateExtraSlots }
+    if (unique > baseline.maxUnique) {
       problems.push(
-        `${entry}: [export-width-ratchet] 入口导出 ${width} 槽超过 B2 基线 ${baseline}（目标 <=15；不得增长）`,
+        `${domainRel}: [export-width-ratchet] 域内全部 ${topLevelFiles.length} 个公开入口唯一导出 ${unique} 符号，超过基线 ${baseline.maxUnique}（按域收敛，不得靠拆分文件新增导出）`,
+      )
+    }
+    if (duplicateExtraSlots > baseline.maxDupExtra) {
+      problems.push(
+        `${domainRel}: [duplicate-domain-reexport] 域内同符号重复导出多出 ${duplicateExtraSlots} 槽（总槽 ${slots} vs 唯一 ${unique}），超过基线 ${baseline.maxDupExtra}（禁止跨兄弟子入口重复 re-export）`,
       )
     }
   }
@@ -488,6 +555,7 @@ export function verifyModuleBoundaries(root: string = REPO_ROOT): ModuleBoundari
     cycleCount: cycles.length,
     clientRuntimeModules,
     entryExportWidths,
+    domainExports,
   }
 }
 

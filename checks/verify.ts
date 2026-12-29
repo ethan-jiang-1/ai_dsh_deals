@@ -77,6 +77,7 @@ export interface VerifyRunResult {
 export interface VerifyRunOptions {
   readonly skipDynamicImports?: boolean
   readonly only?: readonly VerifyRuleId[]
+  readonly files?: readonly string[]
 }
 
 export async function runVerify(root: string = ROOT, options: VerifyRunOptions = {}): Promise<VerifyRunResult> {
@@ -111,9 +112,14 @@ export async function runVerify(root: string = ROOT, options: VerifyRunOptions =
   if (trace) problems.push(...trace.problems)
   const testArch = wants('test-architecture') ? verifyTestArchitecture(root) : null
   if (testArch) problems.push(...testArch.problems)
-  const codeInvariants = wants('code-invariants') ? verifyCodeInvariants(root) : null
+  const singleRule = options.only?.length === 1 ? options.only[0] : undefined
+  const codeInvariants = wants('code-invariants')
+    ? verifyCodeInvariants(root, singleRule === 'code-invariants' && options.files ? { files: options.files } : {})
+    : null
   if (codeInvariants) problems.push(...codeInvariants.problems)
-  const clientContracts = wants('client-contracts') ? verifyClientContracts(root) : null
+  const clientContracts = wants('client-contracts')
+    ? verifyClientContracts(root, singleRule === 'client-contracts' && options.files ? { files: options.files } : {})
+    : null
   if (clientContracts) problems.push(...clientContracts.problems)
   const moduleBoundaries = wants('module-boundaries') ? verifyModuleBoundaries(root) : null
   if (moduleBoundaries) problems.push(...moduleBoundaries.problems)

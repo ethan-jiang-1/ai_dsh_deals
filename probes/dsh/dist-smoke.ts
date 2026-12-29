@@ -30,7 +30,7 @@ const manifest = JSON.parse(readFileSync(join(distPackage, 'package.json'), 'utf
 const shortName = manifest.name.replace(/^@[^/]+\//, '')
 const tgzPath = join(distDir, `${shortName}-${manifest.version}.tgz`)
 const profile = 'business-butler-dist-smoke'
-const timeoutMs = Number(process.env.DIST_SMOKE_TIMEOUT_MS ?? 90000)
+const timeoutMs = Number(process.env.DIST_SMOKE_TIMEOUT_MS ?? 150_000)
 const root = mkdtempSync(join(tmpdir(), 'deals-dist-smoke-'))
 const home = join(root, 'home')
 const dataDir = join(repoRoot, 'deals-workspace', '生意管家')
@@ -128,7 +128,7 @@ async function stopServer() {
 
 async function main() {
   if (!existsSync(tgzPath)) throw new Error(`缺少发布暂存 TGZ：${tgzPath}；先运行 pnpm build:dist`)
-  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new Error('DIST_SMOKE_TIMEOUT_MS 必须是正数毫秒')
+  if (!Number.isFinite(timeoutMs) || timeoutMs < 10_000) throw new Error('DIST_SMOKE_TIMEOUT_MS 必须是 >= 10000 的有限正数毫秒')
 
   run('创建临时 dist profile', ['--profile', profile, '--from-default-profile', 'web', '--dump-default-config'])
   run('安装 TGZ 到临时 profile', ['plugin', '--profile', profile, 'add', `file:${tgzPath}`])
@@ -177,9 +177,15 @@ async function main() {
     throw error
   })
 
+  const pageProbeTimeoutMs = Math.max(1_000, timeoutMs - Math.min(10_000, Math.floor(timeoutMs * 0.2)))
   const pageProbe = spawnSync(process.execPath, ['probes/browser/page-smoke.ts', '--url', url], {
     cwd: repoRoot,
-    env: { ...process.env, ...compileCacheEnv(), DSH_HOME: home },
+    env: {
+      ...process.env,
+      ...compileCacheEnv(),
+      DSH_HOME: home,
+      PAGE_SMOKE_TIMEOUT_MS: String(pageProbeTimeoutMs),
+    },
     encoding: 'utf8',
     timeout: timeoutMs,
   })

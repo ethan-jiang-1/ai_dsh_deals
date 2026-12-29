@@ -93,13 +93,13 @@ test('behavior-eval evidence gate accepts four-state records without 14-day expi
       const digest = computeBehaviorEvalTriggerDigest(root)
       const rerunCommand = 'pnpm probe:behavior-eval:live --tier release --trials 3 --inherit-default-model'
 
-      // 1. unverified WITHOUT expires and with old verifiedAt passes (no 14-day expiry churn).
+      // 1. unverified WITHOUT expires, old verifiedAt, and even stale triggerDigest passes (no rubber-stamp churn).
       writeFileSync(join(root, 'docs/verification/behavior-eval-current.json'), JSON.stringify({
         schema: 1,
         status: 'unverified',
         verifiedAt: '2026-01-01',
         owner: '@deals-owner',
-        triggerDigest: digest,
+        triggerDigest: '0'.repeat(64),
         unverifiedReason: 'no model credential in this environment',
         rerunCommand,
       }))
@@ -336,15 +336,8 @@ test('behavior-eval triggerDigest invalidates when analyze-payload-schemas.ts or
       writeFileSync(schemaFile, 'export const ANALYZE_PAYLOAD_SCHEMAS = { v: 1 }\n')
       writeFileSync(scenariosFile, "export const SCENARIO_IDS = ['S1'] as const\n")
       const baseDigest = computeBehaviorEvalTriggerDigest(root)
-      writeFileSync(join(root, 'docs/verification/behavior-eval-current.json'), JSON.stringify({
-        schema: 1,
-        status: 'unverified',
-        verifiedAt: '2026-12-26',
-        owner: '@deals-owner',
-        triggerDigest: baseDigest,
-        unverifiedReason: 'no model credential in this environment',
-        rerunCommand: 'pnpm probe:behavior-eval:live --tier release --trials 3 --inherit-default-model',
-      }))
+      writeReport(root, baseDigest)
+      writeRecord(root, baseDigest)
       assert.deepEqual(verifyBehaviorEvalEvidence(root).problems, [])
 
       // Mutate analyze-payload-schemas.ts -> triggerDigest must change and fail verification.

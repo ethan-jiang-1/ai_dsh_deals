@@ -140,14 +140,16 @@ async function main() {
   const evaluate = pageHandle.evaluate
 
   try {
-  async function waitForText(needles: readonly string[], attempts = 20): Promise<string> {
+  const pageSmokeTotalMs = Math.max(30_000, Number(process.env.PAGE_SMOKE_TIMEOUT_MS ?? 90_000) || 90_000)
+  const capWait = (ms: number): number => Math.min(ms, Math.max(4_000, Math.floor(pageSmokeTotalMs * 0.5)))
+  async function waitForText(needles: readonly string[], attempts = 24): Promise<string> {
     let text = ''
     await waitFor(
       async () => {
         text = await evaluate<string>('document.body?.innerText ?? ""').catch(() => '')
         return needles.some((needle) => text.includes(needle))
       },
-      { timeoutMs: attempts * 250, intervalMs: 250, label: `text ${JSON.stringify(needles)}` },
+      { timeoutMs: capWait(attempts * 350), intervalMs: 250, label: `text ${JSON.stringify(needles)}` },
     )
     return text
   }
@@ -235,7 +237,7 @@ async function main() {
           || text.includes('Scheduled to collect')
         )
       },
-      { timeoutMs: 40_000, intervalMs: 300, label: 'cross-site landing' },
+      { timeoutMs: capWait(40_000), intervalMs: 300, label: 'cross-site landing' },
     ).catch((err) => {
       const msg = err instanceof Error ? err.message : String(err)
       if (!msg.startsWith('waitFor:')) throw err
@@ -266,7 +268,7 @@ async function main() {
         || body.includes('在谈待拍板') || body.includes('Negotiating')
         || body.includes('已排期应收') || body.includes('Scheduled to collect')
     },
-    { timeoutMs: 30_000, intervalMs: 300, label: 'initial page body' },
+    { timeoutMs: capWait(30_000), intervalMs: 300, label: 'initial page body' },
   )
   if (accessFailure !== undefined) throw new Error(accessFailure)
   await dismissWelcome()
@@ -283,7 +285,7 @@ async function main() {
         || panelText.includes('已排期应收')
         || panelText.includes('Scheduled to collect')
     },
-    { timeoutMs: 20_000, intervalMs: 300, label: 'landing brief cards' },
+    { timeoutMs: capWait(20_000), intervalMs: 300, label: 'landing brief cards' },
   )
   if (
     !panelText.includes('在谈待拍板')

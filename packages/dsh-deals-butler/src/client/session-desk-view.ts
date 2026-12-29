@@ -474,9 +474,11 @@ export function createSessionDeskView(
     readonly onClose: () => void
   }) {
     const evidenceId = item?.evidenceId
-    const state = typeof store.loadEvidence === 'function' && typeof sessionId === 'string' && sessionId !== ''
-      ? useStoreEvidenceLoad(sessionId, evidenceId, asOf, quarter, scope, version, owner)
-      : useEvidenceLoad(evidenceId, asOf, quarter, scope, version, owner)
+    const useStore = typeof store.loadEvidence === 'function' && typeof sessionId === 'string' && sessionId !== ''
+    // Call both hooks unconditionally to preserve React hook ordering until Issue 03 removes useEvidenceLoad.
+    const storeState = useStoreEvidenceLoad(useStore ? sessionId : undefined, useStore ? evidenceId : undefined, asOf, quarter, scope, version, owner)
+    const fallbackState = useEvidenceLoad(useStore ? undefined : evidenceId, asOf, quarter, scope, version, owner)
+    const state = useStore ? storeState : fallbackState
 
     useEffect(() => {
       if (!item || typeof document === 'undefined') return undefined

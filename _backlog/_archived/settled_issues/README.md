@@ -4,6 +4,7 @@
 
 | 卡 | 结论与去向 | 日期 |
 |---|---|---|
+| [Wave 0：快闭环、零 Flake 与反 Goodhart 门禁底座](2026-12-29-01-fast-honest-loop-and-anti-goodhart-gates.md) | 已结；文书解耦、`unverified` 免盖章、禁代码卡 `审查：跳过`（51 历史白名单）、域级导出/重复导出棘轮、`no-conditional-hook-call`、`tests/` `any`/AST `client-hooks` 棘轮、默认正常优先级 + `0.6` worker、`check:full` 单次 build、`BUG-347` 双层目录与 arming 复检、`connector-lifecycle-union` 单次 `ts.createProgram`（`1.21s`）；两轮 `Spec ∥ Standards` 双轴审查通过，`pnpm check:full` exit 0（`1385/1385`、`gate-negative` `112/112` `52.1s`） | 2026-12-29 |
 | [研发 backlog 工作流落地](2026-12-17-backlog-workflow-adoption.md) | backlog 工作流落地；持久决定按后续用户指示改为 DSH 原生 Agent Notes | 2026-12-17 |
 | [生意管家 V0.1 框架初始交付](2026-12-17-v01-framework-initial-delivery.md) | 框架 bundle、引擎、独立 harness 与 Agent Notes 门禁落地；见 [验证记录](../../../docs/verification/VERIFICATION.md) | 2026-12-17 |
 | [第一版 UX/UI 原型与界面方向](2026-12-17-ux-ui-v1-prototype.md) | 设计输入并入研究和 01；设计演进见 [UI/UX 设计演进](../research/ux-ui-v1-prototype/2026-12-17-ux-ui-design-evolution.md) | 2026-12-17 |

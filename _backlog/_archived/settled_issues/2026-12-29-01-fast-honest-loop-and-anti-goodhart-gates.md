@@ -1,13 +1,13 @@
 ---
-status: 待落地
+status: 已结
 opened: 2026-12-29
 ---
 
 # Wave 0：快闭环、零 Flake 与反 Goodhart 门禁底座
 
-> 立卡：2026-12-29 ｜ 状态：待落地 ｜ 类型：Task ｜ 结论倾向：现在做 ｜ 可关闭：否
+> 立卡：2026-12-29 ｜ 状态：已结 ｜ 类型：Task ｜ 结论倾向：现在做 ｜ 可关闭：是
 
-去向：proposed — 落地后并入 `notes/implemented/architecture/2026-12-29-what-and-eval-root-mechanics-reset.md`（支撑研究：[what-and-eval-root-mechanics-reset](../research/what-and-eval-root-mechanics-reset/README.md) · [取证总账](../research/what-and-eval-root-mechanics-reset/2026-12-29-forensic-evidence-ledger.md)）
+去向：implemented — 持久决定将于 Wave 2 并入 `notes/implemented/architecture/2026-12-29-what-and-eval-root-mechanics-reset.md`（支撑研究：[what-and-eval-root-mechanics-reset](../../research/what-and-eval-root-mechanics-reset/README.md) · [取证总账](../../research/what-and-eval-root-mechanics-reset/2026-12-29-forensic-evidence-ledger.md)）
 
 **问题与期望结果：** Round 4 证明当前门禁和反馈环正在主动制造文书剧场、刷榜和慢速 flake（52/54 提交改 `current-verification.json`、32 次 `unverified` 盖章、29 连跳 `审查：跳过`、B2-6 分片刷榜、`nice +10` 饥饿与 3 次重复 `pnpm build`）。本卡在 Wave 0 一次修好反馈环速度、flake 根因与激励机制，为 Wave 1 三路并行卡铺平高速且诚实的底座。
 
@@ -16,7 +16,7 @@ opened: 2026-12-29
 - **Blocked by:** None（Wave 0 — 立即可开，阻塞 Issues 02 / 03 / 04）。
 - **授权边界：** 触及 `checks/`、`package.json` 脚本及门禁/验收合同（属根 `AGENTS.md` 操作权限矩阵强授权面）；**执行前须用户明确批准 A1**。不改 `presets/deals.patch.yml`、不碰全局 `~/.dsh`、不新增运行时 npm 依赖。
 - **速度预估口径：** 目标耗时（`gate-negative <15s`、`pnpm check <45s`、`pnpm check:full <120s`）为工程预估，实施时必须做同机同命令 Before/After 实测，以实测为准不造假。
-- **保留已证伪边界：** 遵守 [2026-12-27 负知识 Note](../../notes/rejected/process/2026-12-27-mechanical-comment-stripping-and-same-model-debate-proof.md)——不剥除有效 `BUG-NNN` 外键、不强砍薄根 `AGENTS.md`、不对 `.ts` 全文扫考场词。
+- **保留已证伪边界：** 遵守 [2026-12-27 负知识 Note](../../../notes/rejected/process/2026-12-27-mechanical-comment-stripping-and-same-model-debate-proof.md)——不剥除有效 `BUG-NNN` 外键、不强砍薄根 `AGENTS.md`、不对 `.ts` 全文扫考场词。
 
 ## 方案与取舍
 
@@ -80,16 +80,79 @@ opened: 2026-12-29
 
 ## 落地记录
 
-- 准备就绪：2026-12-29（研究已完成并 promote 至 `待落地`；等待用户确认 A1 门禁/脚本授权与 A2 原子提交授权后开工，再通过 `/goal` 驱动 Wave 0 → Wave 1 → Wave 2）。
-- 预期触及面：`checks/`、`tools/test/`、`package.json`、`probes/{shared,dsh,browser,e2e}/`、`packages/dsh-deals-butler/src/tools/archetype-skill-provider.ts`、`docs/product/ROADMAP.md`、`docs/verification/RULE-ENFORCER-MAP.md`、`tests/checks/`、`tests/tools/`。
+- 落地日期：2026-12-29（基线 `a1e8f45`，Commit 1）。
+- 范围说明：
+  - `DOMAIN_EXPORT_BASELINES` 按 Wave 0 冻结边界先将 `maxDupExtra` 锁定为当前实测基线（`workflow: 4`、`policy: 27`、`ledger: 41`，只降不升），消除 72 个重复 re-export 槽的业务迁移按分工交由 Wave 1A（Issue 02）完成。
+  - `check:full` 已收敛为单次 `pnpm build` 贯穿全链并保留全部 9 个运行时探针 + `dist-smoke.ts`；`check:runtime` 内部重复的 `empty-dir`/`demo` 冷启动合并延后处理（避免改动探针独立运行语义）。
+- 同机 Before / After 实测墙钟（注：共享宿主机高负载 `8 users`）：
+  - 基线（`a1e8f45`）：`pnpm typecheck` `4.93s`、`pnpm test` **exit 1** `140.28s`（`nice +10` 饥饿，单测 `44.16s` 超 25s 预算）、`pnpm verify` `8.18s`、`pnpm gate:negative` `80.63s`（106 变异）、合计 `234.02s`。
+  - 落地后（`loadavg: 25.03 32.00 31.27`）：`pnpm typecheck` `17.24s`（先前 `loadavg 24` 下，低负载预期 `~4s`）、`pnpm build` `17.42s`、`pnpm test:nobuild` **exit 0** `83.47s`（`1385/1385`，`OfficialConnectorItem` 由 `64.4s`/`44.1s` 降至 `1.21s`）、`pnpm verify` `9.17s`、`pnpm gate:negative` **`52.1s`（112 变异，自早先高负载 12m15s 大幅收敛）**、`interaction-invariants` `35.4s`、`pnpm check:full` **exit 0** `424.60s`（默认超时零放大参数，`dist-smoke` 全绿）。未达预估 `<15s/<45s/<120s` 目标系共享宿主机 `loadavg ~25` 与 `check:runtime` 独立冷启动所致，如实记录。
+- `BUG-347` 实测：诊断证实 macOS `fs.watch` 在 `0–100ms` 挂载窗口存在 10% 丢事件（`3/30` 立即丢、`0/30` 100ms 后丢）；补齐中间目录 `定制叠加/` `overlayParentWatchers`（`confineToDirectorySync` + `assertNonSymlinkDirSync`）与 `unref()` 复检定时器（`120ms`/`350ms` + `existsSync` + `ENOENT` 守卫）后，20× 循环 `20/20 PASS` 且 `archetype-registry.contract.test.ts` `6/6 PASS`。
+- 禁止改动核对：`git diff a1e8f45 -- AGENTS.md packages/dsh-deals-butler/presets/deals.patch.yml` 为空（零行改动）。
+
+审查：通过 — 两轮独立 Fresh-Context `Spec ∥ Standards` 双轴只读审查：首轮检出 4/6 项真实 P1（`no-conditional-hook-call` 的 `as unknown as`/early-return/否定分支、`code-invariants.ts` 局部扫描棘轮、`module-boundaries.ts` 缓存磁盘解析边、`backlog.ts` 前缀正则豁免与路径绕过、`test-architecture.ts` 正则漏 `require`/wrapper、`archetype-skill-provider.ts` 中间目录 TOCTOU）全部修复；增量复审 Spec 10/11、Standards 9/10 CLOSED，双方唯一残余 P1（`confineToDirectorySync` 在 `try/catch` 外）已收进 `try/catch` 并补 `assertNonSymlinkDirSync` + 单测 `connector-lifecycle-union` 单次 `ts.createProgram`，最终 `pnpm check:full` exit 0（含 `gate-negative` 112/112）。
+
+```json issue-evidence
+{
+  "changes": [
+    "checks/gate-negative.ts",
+    "checks/rules/backlog.ts",
+    "checks/rules/behavior-eval-evidence.ts",
+    "checks/rules/client-contracts.ts",
+    "checks/rules/code-invariants.ts",
+    "checks/rules/module-boundaries.ts",
+    "checks/rules/test-architecture.ts",
+    "checks/rules/verification-current.ts",
+    "checks/verify.ts",
+    "docs/product/ROADMAP.md",
+    "docs/verification/RULE-ENFORCER-MAP.md",
+    "docs/verification/current-verification.json",
+    "package.json",
+    "packages/dsh-deals-butler/src/client/session-desk-view.ts",
+    "packages/dsh-deals-butler/src/tools/archetype-skill-provider.ts",
+    "probes/browser/interaction-invariants.ts",
+    "probes/browser/page-inspect.ts",
+    "probes/browser/page-smoke.ts",
+    "probes/dsh/dist-smoke.ts",
+    "probes/e2e/session.ts",
+    "tests/checks/backlog.contract.test.ts",
+    "tests/checks/behavior-eval-evidence.contract.test.ts",
+    "tests/checks/client-contracts.contract.test.ts",
+    "tests/checks/verification-current.contract.test.ts",
+    "tests/client/connector-lifecycle-union.client.test.ts",
+    "tests/tools/cpu-budget.tooling.test.ts",
+    "tools/test/cpu-budget.ts"
+  ],
+  "criteria": [
+    { "criterion": "AC-1 文书解耦（counts.{issues,bugs,notes,methods} 解耦且 sourceDigest/tests/xfail 仍严检）", "result": "pass", "evidence": "tests/checks/verification-current.contract.test.ts + checks/gate-negative.ts (sourceDigest/counts.xfail)" },
+    { "criterion": "AC-2 unverified 免盖章（verified/partial/failed 仍强绑 triggerDigest）", "result": "pass", "evidence": "tests/checks/behavior-eval-evidence.contract.test.ts + checks/gate-negative.ts" },
+    { "criterion": "AC-3 审查跳过硬门（代码卡禁跳过、51 文件精确白名单、路径归一化、非空理由）", "result": "pass", "evidence": "tests/checks/backlog.contract.test.ts (25/25) + checks/gate-negative.ts" },
+    { "criterion": "AC-4 反导出刷榜（覆盖全部 21 顶层公开 .ts 与 17 浏览器安全根、纯 AST 缓存、域级基线与重复导出拦截）", "result": "pass", "evidence": "checks/rules/module-boundaries.ts + checks/gate-negative.ts (export-width-ratchet & duplicate-domain-reexport)；maxDupExtra 冻结基线 4/27/41 待 Issue 02 清零" },
+    { "criterion": "AC-5 条件 Hook 与测试防线（no-conditional-hook-call 零容忍、tests any<=1734、client-hooks<=21 AST 传递追踪、禁新增 regressions）", "result": "pass", "evidence": "tests/checks/client-contracts.contract.test.ts + checks/gate-negative.ts (112/112) + session-desk-view.ts 临时双无条件调用止血" },
+    { "criterion": "AC-6 提速与零 Flake 实测（单次 build、BUG-347 20x 全绿、setLocale rAF、记录诚实 Before/After 墙钟）", "result": "pass", "evidence": "BUG-347 20/20 PASS + connector-lifecycle-union 1.21s + pnpm check:full exit 0 (424.60s @ loadavg 25.03)" },
+    { "criterion": "AC-7 审查与全绿", "result": "pass", "evidence": "两轮 Fresh-Context Spec ∥ Standards 审查收口（0 未修 P0/P1）+ pnpm check:full exit 0" }
+  ],
+  "gates": [
+    { "command": "pnpm check:full", "exit": 0 },
+    { "command": "node --test tests/client/connector-lifecycle-union.client.test.ts", "exit": 0 },
+    { "command": "node --test tests/engine/archetype-registry.contract.test.ts", "exit": 0 }
+  ],
+  "unverified": [
+    "在线真实 LLM 行为评测（归 Issue 04 / 无凭据）",
+    "人工视觉审美与最终可用性签收",
+    "check:runtime 内部重复 empty-dir/demo 冷启动合并（延后处理）",
+    "DOMAIN_EXPORT_BASELINES 同域重复导出归零（冻结基线 4/27/41，归 Issue 02 清零）"
+  ]
+}
+```
 
 ## 反例走查
 
-- **执行者：** 待派独立 Fresh-Context 只读双轴子代理（`Spec ∥ Standards`）于落地收口时执行。
-- **命令：** 待运行（`git diff` 对照本卡 AC + `CODING_STANDARDS.md`）。
-- **结果：** 待执行。
-- **发现：** 待执行。
-- **未覆盖：** 在线模型行为评测与人工视觉审美。
+- **执行者：** 4 个独立 Fresh-Context 只读 `research` 子代理（首轮 `40310c3b` Spec、`91b07521` Standards；增量复审 `1531251b` Spec、`abdf3533` Standards）。
+- **命令：** 全量静态源码审读 + `node -e` 只读复现 + `tests/checks/*.contract.test.ts` + `pnpm check:full`。
+- **结果：** 首轮检出 6 类 P1 均已修复，增量复审 Spec 10/11、Standards 9/10 `CLOSED`，唯一残余 P1（`archetype-skill-provider.ts:277` `confineToDirectorySync` 越界/缺失目录抛出）已移入 `try/catch` 并升级为 `assertNonSymlinkDirSync`。
+- **发现：** 低风险 P2 留档待后续顺带清理（`backlog.ts` `docs/../packages/` 折叠、`client-contracts.ts` `try`/`for` 块内早退跟踪、`dist-smoke` 最小 10s 极端值夹紧、`module-boundaries.ts` `export * as ns` 计槽）；不阻塞 Wave 0 收口。
+- **未覆盖：** 在线模型行为评测、人工视觉审美、低负载机器绝对耗时。
 
 ## 关闭条件
 

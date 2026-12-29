@@ -15,11 +15,14 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
+import { moduleSpecifiers } from '../lib/module-specifiers.ts'
 import { GENERATED_LIB_RE, isGeneratedLibPath, walkTsFiles } from '../lib/shared-fs.ts'
 
 export { GENERATED_LIB_RE, isGeneratedLibPath }
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
+const ANY_CACHE_MAX = 2048
+const anyCountCache = new Map<string, { readonly source: string; readonly count: number }>()
 
 export const FORBIDDEN_REPRO_DIRS = Object.freeze([
   'tests/repro',
@@ -44,7 +47,29 @@ function todayLocalIso(): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
 }
 
-export const BATCH_TEST_NAME_RE = /(?:^|-)(?:bugfix|hunt\d*|repro|v\d+|wave\d+|w\d+|phase\d+|hardening|seven-gaps)(?:-|\.)/
+export const BATCH_TEST_NAME_RE = /(?:^|-)(?:bugfix|hunt\d*|repro|v\d+|wave\d+|w\d+|phase\d+|hardening|seven-gaps|regressions?)(?:-|\.)/
+
+export const LEGACY_REGRESSION_TEST_FILES: ReadonlySet<string> = new Set([
+  'tests/checks/backlog-and-gate-regressions.contract.test.ts',
+  'tests/checks/doc-and-link-regressions.contract.test.ts',
+  'tests/client/browser-state-regressions.client.test.ts',
+  'tests/client/locale-and-focus-regressions.client.test.ts',
+  'tests/client/panel-and-drawer-regressions.client.test.ts',
+  'tests/engine/archetype-audit-regressions.contract.test.ts',
+  'tests/engine/board-and-quote-regressions.contract.test.ts',
+  'tests/engine/deal-core-regressions.contract.test.ts',
+  'tests/engine/ledger-edge-regressions.contract.test.ts',
+  'tests/engine/parser-edge-regressions.contract.test.ts',
+  'tests/host/host-boundary-regressions.host.test.ts',
+  'tests/host/host-route-regressions.host.test.ts',
+  'tests/tools/deal-tools-regressions.tooling.test.ts',
+  'tests/tools/readonly-guard-regressions.tooling.test.ts',
+  'tests/tools/tool-guard-regressions.tooling.test.ts',
+])
+
+/** Downward-only ratchet baselines captured at HEAD 4943dd6 (Wave 0). */
+export const MAX_TESTS_EXPLICIT_ANY = 1734
+export const MAX_CLIENT_HOOKS_TEST_FILES = 21
 
 const ACTIVE_BUG_FILE_RE = /^BUG-(\d{3,5})-[a-z0-9]+(?:-[a-z0-9]+)*\.md$/
 const BUG_ID_RE = /^BUG-\d{3,5}$/
@@ -703,14 +728,66 @@ export function verifyTestArchitecture(root: string = REPO_ROOT): TestArchitectu
     }
   }
 
+  let testsExplicitAny = 0
+  const clientHooksRel = 'tests/helpers/client-hooks.ts'
+  const testImportGraph = new Map<string, readonly string[]>()
+  const testRels: string[] = []
   for (const file of walkTsFiles(root, join(root, 'tests'))) {
     const rel = relative(root, file).replaceAll('\\', '/')
+    const source = readFileSync(file, 'utf8')
+    if (/\bany\b/.test(source)) {
+      const cached = anyCountCache.get(file)
+      if (cached && cached.source === source) {
+        testsExplicitAny += cached.count
+      } else {
+        const scriptKind = /\.(?:tsx|jsx)$/i.test(file) ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+        const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, scriptKind)
+        let fileAnyCount = 0
+        const countAny = (node: ts.Node) => {
+          if (node.kind === ts.SyntaxKind.AnyKeyword) fileAnyCount += 1
+          ts.forEachChild(node, countAny)
+        }
+        countAny(sf)
+        if (anyCountCache.size >= ANY_CACHE_MAX) anyCountCache.clear()
+        anyCountCache.set(file, { source, count: fileAnyCount })
+        testsExplicitAny += fileAnyCount
+      }
+    }
+    const deps: string[] = []
+    if (source.includes('client-hooks') || rel.startsWith('tests/helpers/') || rel.endsWith('.test.ts')) {
+      for (const spec of moduleSpecifiers(source, file)) {
+        const resolved = resolveRelativeModule(file, spec, root)
+        if (resolved !== null && resolved.startsWith('tests/')) deps.push(resolved)
+      }
+    }
+    testImportGraph.set(rel, deps)
     if (!rel.endsWith('.test.ts')) continue
-    if (Object.hasOwn(LEGACY_BATCH_NAMED_TEST_FILES, rel)) continue
+    testRels.push(rel)
+    if (Object.hasOwn(LEGACY_BATCH_NAMED_TEST_FILES, rel) || LEGACY_REGRESSION_TEST_FILES.has(rel)) continue
     const name = basename(rel)
     if (BATCH_TEST_NAME_RE.test(name)) {
-      problems.push(`新测试文件禁止按历史批次命名（bugfix/hunt/repro/vN），请归入被测模块或不变量族：${rel}`)
+      problems.push(`新测试文件禁止按历史批次命名（bugfix/hunt/repro/vN/regressions），请归入被测模块或不变量族：${rel}`)
     }
+  }
+  // Propagate client-hooks.ts dependency transitively across tests/helpers/* wrappers.
+  const tainted = new Set<string>([clientHooksRel])
+  let taintedChanged = true
+  while (taintedChanged) {
+    taintedChanged = false
+    for (const [rel, deps] of testImportGraph) {
+      if (tainted.has(rel)) continue
+      if (deps.some((d) => tainted.has(d))) {
+        tainted.add(rel)
+        taintedChanged = true
+      }
+    }
+  }
+  const clientHooksTestFiles = testRels.filter((rel) => tainted.has(rel)).length
+  if (testsExplicitAny > MAX_TESTS_EXPLICIT_ANY) {
+    problems.push(`tests/: [tests-explicit-any-ratchet] tests/ 显式 any 计数 ${testsExplicitAny} 超过冻结基线 ${MAX_TESTS_EXPLICIT_ANY}（只降不升）`)
+  }
+  if (clientHooksTestFiles > MAX_CLIENT_HOOKS_TEST_FILES) {
+    problems.push(`tests/: [client-hooks-ratchet] 引用假 Hook client-hooks.ts 的测试文件数 ${clientHooksTestFiles} 超过冻结基线 ${MAX_CLIENT_HOOKS_TEST_FILES}（禁止新增，改用真 React SSR 或纯 store Seam）`)
   }
 
   // no-raw-sleep-in-probes: ban timers/promises, sleep(), and delay Promises in probes/ except probes/shared/wait-for.ts.

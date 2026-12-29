@@ -11,8 +11,8 @@
  * - Tracks Layer 1 mtime/ino/size stamps and invokes `control.invalidate()`
  *   whenever `定制叠加/archetypes/` or `规则.json` changes.
  */
-import { watch, type FSWatcher } from 'node:fs'
-import { isAbsolute, resolve } from 'node:path'
+import { existsSync, watch, type FSWatcher } from 'node:fs'
+import { isAbsolute, join, resolve } from 'node:path'
 import type { DealsArchetypeRegistry } from '../engine/archetype-registry.ts'
 import {
   computeArchetypeOverlayStamp,
@@ -22,7 +22,7 @@ import {
 import { resolveDefaultDataDir } from '../engine/data-dir.ts'
 import { sanitizeShortLabel } from '../engine/policy/values.ts'
 import { type DealArchetypeBlueprintRecord, type WorkflowSpec } from '../engine/policy/types.ts'
-import { confineToDirectorySync } from '../engine/safe-path.ts'
+import { assertNonSymlinkDirSync, confineToDirectorySync } from '../engine/safe-path.ts'
 
 export const ARCHETYPE_SKILL_PROVIDER_NAME = 'deals-archetypes'
 const BUNDLED_RANK = 600
@@ -179,7 +179,9 @@ function buildWorkflowContent(wf: WorkflowSpec): string {
 export function createArchetypeSkillProvider(config: ArchetypeSkillProviderConfig = {}): ArchetypeSkillProvider {
   const stampByDir = new Map<string, string>()
   const dirWatchers = new Map<string, FSWatcher>()
+  const overlayParentWatchers = new Map<string, { readonly dir: string; readonly watcher: FSWatcher }>()
   const overlayWatchers = new Map<string, { readonly dir: string; readonly watcher: FSWatcher }>()
+  const pendingTimers = new Set<ReturnType<typeof setTimeout>>()
   let subscribedRegistry: DealsArchetypeRegistry | undefined
   let unsubscribeRegistry: (() => void) | undefined
   const warnProvider = (context: string, err: unknown) => {
@@ -215,6 +217,7 @@ export function createArchetypeSkillProvider(config: ArchetypeSkillProviderConfi
     subscribedRegistry = undefined
     const allWatchers = [
       ...dirWatchers.values(),
+      ...[...overlayParentWatchers.values()].map((entry) => entry.watcher),
       ...[...overlayWatchers.values()].map((entry) => entry.watcher),
     ]
     for (const watcher of allWatchers) {
@@ -225,7 +228,24 @@ export function createArchetypeSkillProvider(config: ArchetypeSkillProviderConfi
       }
     }
     dirWatchers.clear()
+    overlayParentWatchers.clear()
     overlayWatchers.clear()
+    for (const timer of pendingTimers) clearTimeout(timer)
+    pendingTimers.clear()
+  }
+
+  // macOS fs.watch drops writes landing during the ~0-100ms FSEvents arming window (BUG-347).
+  const scheduleArmingRechecks = (dataDir: string) => {
+    for (const delayMs of [120, 350]) {
+      const timer = setTimeout(() => {
+        pendingTimers.delete(timer)
+        // Guard against callers that rmSync a temp dataDir before aborting signal.
+        if (config.signal?.aborted || !existsSync(dataDir)) return
+        syncStamp(dataDir)
+      }, delayMs)
+      timer.unref?.()
+      pendingTimers.add(timer)
+    }
   }
 
   if (config.signal) {
@@ -233,8 +253,8 @@ export function createArchetypeSkillProvider(config: ArchetypeSkillProviderConfi
   }
   activeRegistry()
 
-  function ensureWatcher(dataDir: string) {
-    if (config.signal?.aborted) return
+  function ensureWatcher(dataDir: string): string | undefined {
+    if (config.signal?.aborted) return undefined
     if (!dirWatchers.has(dataDir)) {
       try {
         // Non-recursive on the data dir catches 规则.json writes and a later
@@ -245,15 +265,42 @@ export function createArchetypeSkillProvider(config: ArchetypeSkillProviderConfi
           if (dirWatchers.get(dataDir) === watcher) dirWatchers.delete(dataDir)
         })
         dirWatchers.set(dataDir, watcher)
+        scheduleArmingRechecks(dataDir)
       } catch (err) {
         const code = err && typeof err === 'object' ? (err as NodeJS.ErrnoException).code : undefined
         if (code !== 'ENOENT') warnProvider('data watcher setup failed', err)
       }
     }
     const overlayDir = resolveSafeOverlayDirSync(dataDir)
-    if (overlayDir === null) return
+    if (overlayDir === null) {
+      // BUG-347: close the intermediate 定制叠加/ -> 定制叠加/archetypes/ TOCTOU gap
+      // when 定制叠加 exists before its archetypes/ child directory is created.
+      if (!overlayParentWatchers.has(dataDir)) {
+        try {
+          confineToDirectorySync(dataDir, '定制叠加')
+          const parentDir = assertNonSymlinkDirSync(join(dataDir, '定制叠加'))
+          const parentWatcher = watch(parentDir, { persistent: false }, () => handleFsEvent(dataDir))
+          parentWatcher.on('error', () => {
+            try { parentWatcher.close() } catch (err) { warnProvider('overlay parent watcher close failed', err) }
+            if (overlayParentWatchers.get(dataDir)?.watcher === parentWatcher) overlayParentWatchers.delete(dataDir)
+          })
+          overlayParentWatchers.set(dataDir, { dir: parentDir, watcher: parentWatcher })
+          scheduleArmingRechecks(dataDir)
+          return computeArchetypeOverlayStamp(dataDir)
+        } catch (err) {
+          const code = err && typeof err === 'object' ? (err as NodeJS.ErrnoException).code : undefined
+          if (code !== 'ENOENT') warnProvider('overlay parent watcher setup failed', err)
+        }
+      }
+      return undefined
+    }
+    const parentExisting = overlayParentWatchers.get(dataDir)
+    if (parentExisting) {
+      try { parentExisting.watcher.close() } catch (err) { warnProvider('overlay parent watcher close failed', err) }
+      overlayParentWatchers.delete(dataDir)
+    }
     const existing = overlayWatchers.get(dataDir)
-    if (existing?.dir === overlayDir) return
+    if (existing?.dir === overlayDir) return undefined
     if (existing) {
       try { existing.watcher.close() } catch (err) { warnProvider('stale overlay watcher close failed', err) }
       overlayWatchers.delete(dataDir)
@@ -265,27 +312,27 @@ export function createArchetypeSkillProvider(config: ArchetypeSkillProviderConfi
         if (overlayWatchers.get(dataDir)?.watcher === watcher) overlayWatchers.delete(dataDir)
       })
       overlayWatchers.set(dataDir, { dir: overlayDir, watcher })
+      scheduleArmingRechecks(dataDir)
+      // BUG-347: close the TOCTOU window where files written right after mkdir
+      // land before the newly attached recursive overlay watcher arms on macOS.
+      return computeArchetypeOverlayStamp(dataDir)
     } catch (err) {
       const code = err && typeof err === 'object' ? (err as NodeJS.ErrnoException).code : undefined
       if (code !== 'ENOENT') warnProvider('overlay watcher setup failed', err)
+      return undefined
     }
   }
 
-  const handleFsEvent = (dataDir: string) => {
-    const nextStamp = computeArchetypeOverlayStamp(dataDir)
+  const syncStamp = (dataDir: string) => {
+    const attachedStamp = ensureWatcher(dataDir)
+    const nextStamp = attachedStamp ?? computeArchetypeOverlayStamp(dataDir)
     const prev = stampByDir.get(dataDir)
     stampByDir.set(dataDir, nextStamp)
-    ensureWatcher(dataDir)
     if (prev !== undefined && prev !== nextStamp) invalidate()
   }
 
-  const observeStamp = (dataDir: string) => {
-    const nextStamp = computeArchetypeOverlayStamp(dataDir)
-    const prev = stampByDir.get(dataDir)
-    stampByDir.set(dataDir, nextStamp)
-    ensureWatcher(dataDir)
-    if (prev !== undefined && prev !== nextStamp) invalidate()
-  }
+  const handleFsEvent = syncStamp
+  const observeStamp = syncStamp
 
   return {
     name: ARCHETYPE_SKILL_PROVIDER_NAME,

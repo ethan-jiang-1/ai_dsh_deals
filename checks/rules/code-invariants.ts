@@ -1734,7 +1734,7 @@ function collectTargetFiles(root: string): string[] {
 
 export function verifyCodeInvariants(
   root: string = REPO_ROOT,
-  options: { today?: string; ignoreRatchet?: boolean } = {},
+  options: { today?: string; ignoreRatchet?: boolean; readonly files?: readonly string[] } = {},
 ): CodeInvariantsReport {
   const today = options.today ?? todayIso()
   const problems: string[] = []
@@ -1755,7 +1755,13 @@ export function verifyCodeInvariants(
   }
 
   const validBugIds = collectValidBugIds(root)
-  for (const file of collectTargetFiles(root)) {
+  const targetFiles = options.files !== undefined
+    ? [...new Set(options.files.map((rel) => resolve(root, rel)).filter((abs) => existsSync(abs)))].sort()
+    : collectTargetFiles(root)
+  const scannedRelSet = options.files !== undefined
+    ? new Set(targetFiles.map((file) => relative(root, file).replaceAll('\\', '/')))
+    : null
+  for (const file of targetFiles) {
     const rel = relative(root, file).replaceAll('\\', '/')
     const source = readFileSync(file, 'utf8')
     const scriptKind = /\.(?:tsx|jsx)$/i.test(rel) ? ts.ScriptKind.TSX : ts.ScriptKind.TS
@@ -1787,6 +1793,7 @@ export function verifyCodeInvariants(
       }
       const actualMap = byFile[ruleId]
       for (const [file, entry] of Object.entries(ceilings)) {
+        if (scannedRelSet !== null && !scannedRelSet.has(file)) continue
         if (entry.expires < today) {
           problems.push(`${file}: [${ruleId}] 棘轮条目已过期（expires: ${entry.expires} < ${today}，owner: ${entry.owner}） — 请清零或重审`)
         }

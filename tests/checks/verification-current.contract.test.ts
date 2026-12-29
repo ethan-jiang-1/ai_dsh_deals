@@ -59,9 +59,12 @@ test('current verification digest covers code, config and contract docs but igno
     writeFileSync(join(root, '.gitignore'), 'node_modules/\nchanged\n')
     assert.ok(verifyCurrentVerification(root, actualCounts).problems.some((problem) => problem.includes('sourceDigest')))
     writeFileSync(join(root, '.gitignore'), 'node_modules/\n')
-    writeRecord({ bugs: 7 })
+    writeRecord({ xfail: 7 })
     const wrongCounts = verifyCurrentVerification(root, actualCounts)
-    assert.ok(wrongCounts.problems.some((problem) => problem.includes('counts.bugs')))
+    assert.ok(wrongCounts.problems.some((problem) => problem.includes('counts.xfail')))
+    // Archived card total counts are decoupled so adding/archiving prose cards does not fail verify.
+    writeRecord({ bugs: 999, notes: 999, issues: 999, methods: 999 })
+    assert.deepEqual(verifyCurrentVerification(root, actualCounts).problems, [])
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

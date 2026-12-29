@@ -66,6 +66,39 @@ test('opened >= 2026-12-25 issues need a ## 真实面 section', () => {
   }
 })
 
+test('已结 code-changing issue (opened >= 2026-12-29) forbids 审查：跳过 while pure doc or legacy round-4 cards allow it', () => {
+  const { root } = makeBacklog()
+  try {
+    const codeCard = ISSUE_ARCHIVED
+      .replaceAll('2026-12-17', '2026-12-29')
+      .replace('审查：通过 — fixture review', '审查：跳过 — 匆忙跳过')
+      .replace('"changes": ["fixture.txt"]', '"changes": ["packages/dsh-deals-butler/src/engine/money.ts"]')
+    const withRealSurface = `${codeCard}\n\n## 真实面\n\n- 真实面：unit test\n`
+    addCard(root, 'settled_issues', '2026-12-29-code-skip.md', withRealSurface)
+    assert.ok(hasProblem(verify(root), '禁止写 `审查：跳过`'))
+
+    const docOnly = withRealSurface.replaceAll('packages/dsh-deals-butler/src/engine/money.ts', 'docs/README.md')
+    addCard(root, 'settled_issues', '2026-12-29-doc-skip.md', docOnly)
+    assert.equal(verify(root).problems.some((p: string) => p.includes('2026-12-29-doc-skip.md') && p.includes('禁止写 `审查：跳过`')), false)
+
+    const bareSkip = docOnly.replace('审查：跳过 — 匆忙跳过', '审查：跳过')
+    addCard(root, 'settled_issues', '2026-12-29-doc-bare-skip.md', bareSkip)
+    assert.ok(verify(root).problems.some((p: string) => p.includes('2026-12-29-doc-bare-skip.md') && p.includes('必须附非空理由')))
+
+    const obfuscatedCode = withRealSurface.replaceAll('packages/dsh-deals-butler/src/engine/money.ts', '././PACKAGES/dsh-deals-butler/src/engine/money.ts')
+    addCard(root, 'settled_issues', '2026-12-29-obfuscated-code-skip.md', obfuscatedCode)
+    assert.ok(verify(root).problems.some((p: string) => p.includes('2026-12-29-obfuscated-code-skip.md') && p.includes('禁止写 `审查：跳过`')))
+
+    addCard(root, 'settled_issues', '2026-12-29-what-and-eval-round-4-legacy.md', withRealSurface)
+    assert.ok(verify(root).problems.some((p: string) => p.includes('2026-12-29-what-and-eval-round-4-legacy.md') && p.includes('禁止写 `审查：跳过`')))
+
+    addCard(root, 'settled_issues', '2026-12-29-what-and-eval-round-4-b2-6-subentries.md', withRealSurface)
+    assert.equal(verify(root).problems.some((p: string) => p.includes('2026-12-29-what-and-eval-round-4-b2-6-subentries.md') && p.includes('禁止写 `审查：跳过`')), false)
+  } finally {
+    cleanup(root)
+  }
+})
+
 test('已结 with a landing record requires issue-evidence and a review line', () => {
   const { root } = makeBacklog()
   try {

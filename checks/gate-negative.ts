@@ -73,13 +73,13 @@ function formatProblemsResult(problems: readonly string[], stdout = ''): { statu
 function inferVerifyRules(expected: string): readonly VerifyRuleId[] | undefined {
   if (expected.includes('no-private-host-path')) return ['private-paths']
   if (expected.includes('棘轮') || expected.includes('零容忍规则禁止保留非空棘轮条目') || expected.includes('no-new-explicit-any') || expected.includes('no-json-stringify-equality') || expected.includes('no-nullable-money-coercion') || expected.includes('no-raw-fs-without-containment') || expected.includes('三锁豁免已过期') || expected.includes('no-plain-object-untrusted-dict') || expected.includes('no-raw-arg-in-error')) return ['code-invariants']
-  if (expected.includes('no-circular-imports') || expected.includes('layer-direction-boundary') || expected.includes('no-star-reexport-barrel') || expected.includes('client-transitive-browser-safety') || expected.includes('tools-no-probe-import') || expected.includes('package-src-containment') || expected.includes('tests-folder-is-private') || expected.includes('deep-module-') || expected.includes('ai-first-file-length-budget')) return ['module-boundaries']
-  if (expected.includes('对应的缺陷卡不在活跃区') || expected.includes('no-raw-sleep-in-probes') || expected.includes('禁止按历史批次命名') || expected.includes('禁止保留临时复现目录')) return ['test-architecture']
-  if (expected.includes('二次熔断') || expected.includes('需要非空的 ##') || expected.includes('mistake-classes.json')) return ['backlog']
+  if (expected.includes('no-circular-imports') || expected.includes('layer-direction-boundary') || expected.includes('no-star-reexport-barrel') || expected.includes('client-transitive-browser-safety') || expected.includes('tools-no-probe-import') || expected.includes('package-src-containment') || expected.includes('tests-folder-is-private') || expected.includes('deep-module-') || expected.includes('ai-first-file-length-budget') || expected.includes('export-width-ratchet') || expected.includes('duplicate-domain-reexport')) return ['module-boundaries']
+  if (expected.includes('对应的缺陷卡不在活跃区') || expected.includes('no-raw-sleep-in-probes') || expected.includes('禁止按历史批次命名') || expected.includes('禁止保留临时复现目录') || expected.includes('tests-explicit-any-ratchet') || expected.includes('client-hooks-ratchet')) return ['test-architecture']
+  if (expected.includes('二次熔断') || expected.includes('需要非空的 ##') || expected.includes('mistake-classes.json') || expected.includes('禁止写 `审查：跳过`')) return ['backlog']
   if (expected.includes('status grammar')) return ['agent-notes']
   if (expected.includes('triggerDigest 与当前 model-visible') || expected.includes('status 必须是 verified') || expected.includes('14 天过期制')) return ['behavior-eval-evidence']
-  if (expected.includes('no-client-chinese-reverse-translator')) return ['client-contracts']
-  if (expected.includes('sourceDigest 与当前源码不一致') || expected.includes('counts.bugs')) return ['verification-current']
+  if (expected.includes('no-client-chinese-reverse-translator') || expected.includes('no-conditional-hook-call')) return ['client-contracts']
+  if (expected.includes('sourceDigest 与当前源码不一致') || expected.includes('counts.xfail')) return ['verification-current']
   if (expected.includes('找不到标题') || expected.includes('断言链接') || expected.includes('「必须成立的行为」不能为空') || expected.includes('不存在的 pnpm script')) return ['contract-map']
   if (expected.includes('archetypes/registry.json') || expected.includes('expectedNetProfitCents 漂移') || expected.includes('billingAlertDays=90 与内核默认 60 漂移') || expected.includes('promptRef 指向缺失') || expected.includes('unsupported exitGate check kind') || expected === 'cycle' || expected === 'minLength' || expected === 'maxTotalAgents') return ['archetypes']
   if (expected.includes('AGENTS.md') || expected.includes('本地链接不存在') || expected.includes('RULE-ENFORCER-MAP') || expected.includes('缺少 code-invariants 规则') || expected.includes('缺少 client-contracts 规则') || expected.includes('引用了已搬迁的旧扁平路径')) return ['docs-and-links']
@@ -99,14 +99,22 @@ function scopedVerifyRules(expected: string, file: string): readonly VerifyRuleI
 async function runInProcess(args: readonly string[], expected?: string, file = ''): Promise<{ status: number | null; stdout: string; stderr: string }> {
   if (args.length === 1 && args[0] === 'checks/verify.ts') {
     const only = expected ? scopedVerifyRules(expected, file) : undefined
-    const res = await runVerify(copy, only ? { only } : {})
+    const singleFileScope = only?.length === 1
+      && (only[0] === 'code-invariants' || only[0] === 'client-contracts')
+      && /\.tsx?$/.test(file)
+      && !file.endsWith('/styles.ts')
+      ? { files: [file] }
+      : {}
+    const res = await runVerify(copy, only ? { only, ...singleFileScope } : {})
     return formatProblemsResult(res.problems, res.summaryLine)
   }
   if (args.length === 1 && args[0] === 'checks/rules/code-invariants.ts') {
-    return formatProblemsResult(verifyCodeInvariants(copy).problems)
+    const filter = file ? { files: [file] } : {}
+    return formatProblemsResult(verifyCodeInvariants(copy, filter).problems)
   }
   if (args.length === 1 && args[0] === 'checks/rules/client-contracts.ts') {
-    return formatProblemsResult(verifyClientContracts(copy).problems)
+    const filter = file ? { files: [file] } : {}
+    return formatProblemsResult(verifyClientContracts(copy, filter).problems)
   }
   if (args.length === 2 && args[0] === 'checks/rules/backlog.ts' && args[1] === 'verify') {
     return formatProblemsResult(verifyBacklog({ root: copy }).problems)
@@ -129,9 +137,13 @@ async function expectFailure(
   const target = join(copy, file)
   const original = readFileSync(target, 'utf8')
   const normalizedFile = String(file).replaceAll('\\', '/')
+  const scopedRules = Array.isArray(args) && args.length === 1 && args[0] === 'checks/verify.ts'
+    ? scopedVerifyRules(String(expected), normalizedFile)
+    : undefined
   const mustSpawn = Array.isArray(args)
     && args.length === 1
     && args[0] === 'checks/verify.ts'
+    && (scopedRules === undefined || scopedRules.includes('archetypes'))
     && (ARCHETYPE_DYNAMIC_ENGINE_FILES.has(normalizedFile)
       || normalizedFile.startsWith('packages/dsh-deals-butler/src/engine/policy/')
       || normalizedFile.startsWith('packages/dsh-deals-butler/src/engine/workflow/')
@@ -142,7 +154,6 @@ async function expectFailure(
     if (changed === original) throw new Error(`${label}: mutation did not change ${file}`)
     writeFileSync(target, changed)
     if (mustSpawn) {
-      const scopedRules = scopedVerifyRules(String(expected), normalizedFile)
       if (scopedRules === undefined) throw new Error(`mustSpawn mutation has no scoped verify rule mapping: ${label}`)
       result = run([...args, `--only=${scopedRules.join(',')}`])
     } else {
@@ -167,7 +178,6 @@ try {
   symlinkSync(join(repoRoot, 'node_modules'), join(copy, 'node_modules'), 'dir')
 
   runGate(['checks/verify.ts'])
-  runGate(['checks/rules/backlog.ts', 'verify'])
 
   await expectFailure(
     '根 AGENTS.md 没有路由到开发宪章',
@@ -496,9 +506,9 @@ try {
   await expectFailure(
     '当前验证记录的 counts 过期',
     'docs/verification/current-verification.json',
-    (text: string) => text.replace(/"bugs":\s*\d+/, '"bugs": 999999'),
+    (text: string) => text.replace(/"xfail":\s*\d+/, '"xfail": 99'),
     ['checks/verify.ts'],
-    'counts.bugs',
+    'counts.xfail',
   )
   await expectFailure(
     'AST module-specifiers 拦截解构 process.getBuiltinModule',
@@ -577,9 +587,16 @@ try {
     'status grammar',
   )
   await expectFailure(
-    'behavior-eval-evidence 拦截 triggerDigest 过期或漂移',
+    'behavior-eval-evidence 拦截 verified 记录的 triggerDigest 过期或漂移',
     'docs/verification/behavior-eval-current.json',
-    (text: string) => text.replace(/"triggerDigest":\s*"[0-9a-f]{64}"/, `"triggerDigest": "${'0'.repeat(64)}"`),
+    () => JSON.stringify({
+      schema: 1,
+      status: 'verified',
+      verifiedAt: '2026-12-29',
+      triggerDigest: '0'.repeat(64),
+      report: 'docs/verification/behavior-eval-current.json',
+      rawTranscriptAudit: 'fixture audit',
+    }),
     ['checks/verify.ts'],
     'triggerDigest 与当前 model-visible 触发面不一致',
   )
@@ -1104,6 +1121,51 @@ try {
     '[no-unscoped-standalone-brand]',
   )
   await expectFailure(
+    '条件分支内调用 Hook 会被 client-contracts no-conditional-hook-call 拦截',
+    'packages/dsh-deals-butler/src/client/cockpit-dock.ts',
+    (text: string) => `${text}\nexport const _negCondHook = (ok: boolean, fn: () => number) => { if (ok) return useBadHook(fn); return 0 }\nfunction useBadHook(fn: () => number) { return fn() }\n`,
+    ['checks/rules/client-contracts.ts'],
+    '[no-conditional-hook-call]',
+  )
+  await expectFailure(
+    '改动代码的新已结 issue 禁止写 审查：跳过',
+    '_backlog/_archived/settled_issues/2026-12-28-01-what-and-eval-wave-1-gates-speed-and-review-spine.md',
+    (text: string) => text
+      .replace('opened: 2026-12-28', 'opened: 2026-12-29')
+      .replace(/立卡：2026-12-28/, '立卡：2026-12-29')
+      .replace(/审查：通过[^\n]*/, '审查：跳过 — 匆忙跳过'),
+    ['checks/verify.ts'],
+    '禁止写 `审查：跳过`',
+  )
+  await expectFailure(
+    'tests/ 新增显式 any 会被 tests-explicit-any-ratchet 拦截',
+    'tests/engine/money.unit.test.ts',
+    (text: string) => `${text}\nexport const _negTestAny: any = 1\n`,
+    ['checks/verify.ts'],
+    'tests-explicit-any-ratchet',
+  )
+  await expectFailure(
+    '新增引用 client-hooks.ts 的测试文件会被 client-hooks-ratchet 拦截',
+    'tests/engine/money.unit.test.ts',
+    (text: string) => `${text}\nimport '../helpers/client-hooks.ts'\n`,
+    ['checks/verify.ts'],
+    'client-hooks-ratchet',
+  )
+  await expectFailure(
+    '深模块域内新增公开导出会被 export-width-ratchet 拦截',
+    'packages/dsh-deals-butler/src/engine/workflow/gates.ts',
+    (text: string) => `${text}\nexport const _negDup = 1\n`,
+    ['checks/verify.ts'],
+    'export-width-ratchet',
+  )
+  await expectFailure(
+    '深模块域内跨兄弟子入口重复导出会被 duplicate-domain-reexport 拦截',
+    'packages/dsh-deals-butler/src/engine/workflow/waves.ts',
+    (text: string) => `${text}\nexport { evaluateEntryGate } from './lib/gates.ts'\n`,
+    ['checks/verify.ts'],
+    'duplicate-domain-reexport',
+  )
+  await expectFailure(
     'RULE-ENFORCER-MAP.md 漏列 client-contracts 规则会被 docs-and-links 拦截',
     'docs/verification/RULE-ENFORCER-MAP.md',
     (text: string) => text.replaceAll('no-unscoped-standalone-brand', 'removed-client-rule-placeholder'),
@@ -1113,7 +1175,7 @@ try {
   const rogueRootDir = join(copy, '$SCRATCH')
   mkdirSync(rogueRootDir, { recursive: true })
   try {
-    const result = run(['checks/verify.ts', '--only=repo-layout'])
+    const result = await runInProcess(['checks/verify.ts'], '未经人工批准的新增目录')
     const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`
     if (result.status === 0) throw new Error('unapproved root dir: gate still passed')
     if (!output.includes('未经人工批准的新增目录')) {

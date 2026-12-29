@@ -146,7 +146,7 @@ export function verifyCurrentVerification(root: string = REPO_ROOT, counts?: Ver
     problems.push('current-verification.json 缺少 counts 对象')
     return { problems, record }
   }
-  const requiredCounts = ['tests', 'pass', 'fail', 'xfail', 'bugs', 'activeBugs', 'notes', 'issues', 'methods', 'contractRows', 'gateNegative', 'testFiles']
+  const requiredCounts = ['tests', 'pass', 'fail', 'xfail', 'activeBugs', 'contractRows', 'gateNegative', 'testFiles']
   for (const field of requiredCounts) {
     if (!Number.isInteger(recordCounts[field]) || (recordCounts[field] as number) < 0) {
       problems.push(`current-verification.json 的 counts.${field} 必须是非负整数`)
@@ -172,7 +172,7 @@ export function verifyCurrentVerification(root: string = REPO_ROOT, counts?: Ver
   if (asNumber('gateNegative') < 0) problems.push('current-verification.json 缺少有效的 counts.gateNegative')
 
   const actualCounts = counts ?? collectVerificationCounts(root)
-  for (const field of ['bugs', 'notes', 'issues', 'methods', 'contractRows', 'xfail'] as const) {
+  for (const field of ['contractRows', 'xfail'] as const) {
     const recorded = asNumber(field)
     const actual = actualCounts[field]
     if (recorded !== actual) {

@@ -13,7 +13,7 @@ opened: 2026-12-29
 
 ## 已知与未决
 
-- **Blocked by:** [01 快速诚实闭环与反剧场门禁](2026-12-29-01-fast-honest-loop-and-anti-goodhart-gates.md)（Wave 1B — **与 Issues 02 / 04 文件归属互斥，可并行**）。
+- **Blocked by:** [01 快速诚实闭环与反剧场门禁](../_archived/settled_issues/2026-12-29-01-fast-honest-loop-and-anti-goodhart-gates.md)（Wave 1B — **与 Issues 02 / 04 文件归属互斥，可并行**）。
 - **文件归属（与 02/04 零重叠）：** `packages/dsh-deals-butler/src/client/**`、`packages/dsh-deals-butler/src/host/**`、`packages/dsh-deals-butler/src/engine/home.ts`（仅导出规范浏览器安全类型 `export type HomeSnapshot`，避免与 Issue 02 撞车）、`tests/client/**`、`tests/host/**`。
 - **与 Issue 04 的细微衔接：** L3「AI 代配顾问」假桩（`connector-model.ts` 硬编码 `09:45` 用友假提案与假连接状态）位于 `src/client/`，归本卡诚实重标为「配置向导预览（演示样例）」并去除伪造实时聊天/远程试跑假象，避免与 Issue 04 抢改 `src/client/`。
 - **授权边界：** 常规源码与测试修改；严守零外部运行时 npm 依赖、client 从 `window.__ModuleLoader__` 取 `react`、禁写全局 `~/.dsh`、禁改 `presets/deals.patch.yml`。

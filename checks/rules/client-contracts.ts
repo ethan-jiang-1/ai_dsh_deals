@@ -3,7 +3,7 @@
  * Zero-dependency TypeScript AST static contract gate for `src/client/`,
  * `tests/client/`, and `probes/` (Stage 3 L2 client parity with `code-invariants.ts`).
  *
- * Enforces 8 client contract rules:
+ * Enforces 9 client contract rules:
  *   1. `no-phantom-dsh-client-api`: ban invented `setExpanded`, `sidebarRight.expanded`,
  *      `initializeDefault().value`, boolean `sidebarRight.openTab(..., { replaceTab })`,
  *      and `openResource` passing both `preferNewPane` and `destination`.
@@ -25,6 +25,9 @@
  *      verdict/risk/health/label string comparisons, switch cases, and map keys in
  *      `src/client/` (recursive) outside `locales.ts`, `handoff-prompts.ts`, and `styles.ts`
  *      (allowing `connector-model.ts` `DEFAULT_SAMPLE_ROWS` CSV headers narrowly).
+ *   9. `no-conditional-hook-call`: ban calling React/custom hooks inside conditionals,
+ *      loops, `switch`, `try/catch`, or after conditional early `return`/`throw`
+ *      (allowing only positive self-capability guards like `typeof X === 'function' ? X(...) : fallback`).
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
@@ -41,6 +44,7 @@ export const CLIENT_CONTRACT_RULE_IDS = [
   'no-unguarded-enter-submit',
   'no-unscoped-standalone-brand',
   'no-client-chinese-reverse-translator',
+  'no-conditional-hook-call',
 ] as const
 
 export type ClientContractRuleId = (typeof CLIENT_CONTRACT_RULE_IDS)[number]
@@ -588,7 +592,227 @@ function isInsideDefaultSampleRows(node: ts.Node): boolean {
   return false
 }
 
-export function verifyClientContracts(root: string = REPO_ROOT): ClientContractsReport {
+function stripExprParens(expr: ts.Expression): ts.Expression {
+  let cur = expr
+  while (ts.isParenthesizedExpression(cur) || ts.isAsExpression(cur) || ts.isNonNullExpression(cur)) cur = cur.expression
+  return cur
+}
+
+const HOOK_RECEIVERS: ReadonlySet<string> = new Set(['React', 'hookReact', 'props', 'hooks', 'react'])
+
+function hookCalleeSignature(node: ts.CallExpression): string | null {
+  const expr = stripExprParens(node.expression)
+  if (ts.isIdentifier(expr) && /^use[A-Z]\w*$/.test(expr.text)) return expr.text
+  if (ts.isPropertyAccessExpression(expr) && /^use[A-Z]\w*$/.test(expr.name.text)) {
+    const obj = stripExprParens(expr.expression)
+    if (ts.isIdentifier(obj) && HOOK_RECEIVERS.has(obj.text)) {
+      return `${obj.text}.${expr.name.text}`
+    }
+  }
+  return null
+}
+
+function normalizedCalleeChain(expr: ts.Expression): string | null {
+  const clean = stripExprParens(expr)
+  if (ts.isIdentifier(clean)) return clean.text
+  if (ts.isPropertyAccessExpression(clean)) {
+    const base = normalizedCalleeChain(clean.expression)
+    return base ? `${base}.${clean.name.text}` : null
+  }
+  return null
+}
+
+function isPositiveSelfCapabilityGuard(cond: ts.Expression, calleeText: string): boolean {
+  const clean = stripExprParens(cond)
+  if (normalizedCalleeChain(clean) === calleeText) return true
+  if (
+    ts.isBinaryExpression(clean)
+    && (clean.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken || clean.operatorToken.kind === ts.SyntaxKind.EqualsEqualsToken)
+  ) {
+    const checkTypeof = (a: ts.Expression, b: ts.Expression): boolean => {
+      const lhs = stripExprParens(a)
+      const rhs = stripExprParens(b)
+      return ts.isTypeOfExpression(lhs)
+        && ts.isStringLiteral(rhs)
+        && rhs.text === 'function'
+        && normalizedCalleeChain(lhs.expression) === calleeText
+    }
+    if (checkTypeof(clean.left, clean.right) || checkTypeof(clean.right, clean.left)) return true
+  }
+  return false
+}
+
+function isNegativeSelfCapabilityGuard(cond: ts.Expression, calleeText: string): boolean {
+  const clean = stripExprParens(cond)
+  if (ts.isPrefixUnaryExpression(clean) && clean.operator === ts.SyntaxKind.ExclamationToken) {
+    return normalizedCalleeChain(clean.operand) === calleeText
+  }
+  if (
+    ts.isBinaryExpression(clean)
+    && (clean.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsEqualsToken || clean.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsToken)
+  ) {
+    const checkTypeof = (a: ts.Expression, b: ts.Expression): boolean => {
+      const lhs = stripExprParens(a)
+      const rhs = stripExprParens(b)
+      return ts.isTypeOfExpression(lhs)
+        && ts.isStringLiteral(rhs)
+        && rhs.text === 'function'
+        && normalizedCalleeChain(lhs.expression) === calleeText
+    }
+    if (checkTypeof(clean.left, clean.right) || checkTypeof(clean.right, clean.left)) return true
+  }
+  return false
+}
+
+type BranchGuard =
+  | { readonly kind: 'capability'; readonly expr: ts.Expression; readonly negated: boolean }
+  | { readonly kind: 'negated-exit'; readonly expr: ts.Expression }
+  | { readonly kind: 'unconditional-ban' }
+
+function statementHasEarlyExit(node: ts.Node): boolean {
+  let found = false
+  const walk = (n: ts.Node): void => {
+    if (found) return
+    if (
+      ts.isFunctionDeclaration(n)
+      || ts.isFunctionExpression(n)
+      || ts.isArrowFunction(n)
+      || ts.isMethodDeclaration(n)
+      || ts.isClassDeclaration(n)
+    ) {
+      return
+    }
+    if (
+      ts.isReturnStatement(n)
+      || ts.isThrowStatement(n)
+      || ts.isContinueStatement(n)
+      || ts.isBreakStatement(n)
+    ) {
+      found = true
+      return
+    }
+    ts.forEachChild(n, walk)
+  }
+  walk(node)
+  return found
+}
+
+function isUnconditionalExitStmt(stmt: ts.Statement): boolean {
+  if (ts.isReturnStatement(stmt) || ts.isThrowStatement(stmt)) return true
+  if (ts.isBlock(stmt) && stmt.statements.length > 0) {
+    const last = stmt.statements[stmt.statements.length - 1]
+    return ts.isReturnStatement(last) || ts.isThrowStatement(last)
+  }
+  return false
+}
+
+function checkConditionalHookCalls(rel: string, sf: ts.SourceFile, fail: (ruleId: ClientContractRuleId, rel: string, line: number, message: string) => void): void {
+  const banGuard: BranchGuard = { kind: 'unconditional-ban' }
+
+  const visit = (node: ts.Node, branchGuards: readonly BranchGuard[]): void => {
+    if (ts.isCallExpression(node)) {
+      const sig = hookCalleeSignature(node)
+      if (sig !== null && branchGuards.length > 0) {
+        const allPositiveSelfGuards = branchGuards.every((g) => {
+          if (g.kind === 'capability') return !g.negated && isPositiveSelfCapabilityGuard(g.expr, sig)
+          if (g.kind === 'negated-exit') return isNegativeSelfCapabilityGuard(g.expr, sig)
+          return false
+        })
+        if (!allPositiveSelfGuards) {
+          fail(
+            'no-conditional-hook-call',
+            rel,
+            lineOf(sf, node.getStart(sf)),
+            `禁止在条件、循环、try/catch 或提前 return 之后调用 Hook \`${sig}()\`（违反 React Rules of Hooks，请提升到组件顶层无条件调用）`,
+          )
+        }
+      }
+    }
+    if (ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node) || ts.isArrowFunction(node) || ts.isMethodDeclaration(node)) {
+      if (ts.isFunctionDeclaration(node) && node.body) visit(node.body, [])
+      else if (ts.isFunctionExpression(node) && node.body) visit(node.body, [])
+      else if (ts.isArrowFunction(node)) visit(node.body, [])
+      else if (ts.isMethodDeclaration(node) && node.body) visit(node.body, [])
+      return
+    }
+    if (ts.isBlock(node)) {
+      let guards: readonly BranchGuard[] = branchGuards
+      for (const stmt of node.statements) {
+        visit(stmt, guards)
+        if ((ts.isIfStatement(stmt) || ts.isSwitchStatement(stmt)) && statementHasEarlyExit(stmt)) {
+          if (ts.isIfStatement(stmt) && !stmt.elseStatement && isUnconditionalExitStmt(stmt.thenStatement)) {
+            guards = [...guards, { kind: 'negated-exit', expr: stmt.expression }]
+          } else {
+            guards = [...guards, banGuard]
+          }
+        }
+      }
+      return
+    }
+    if (ts.isConditionalExpression(node)) {
+      visit(node.condition, branchGuards)
+      visit(node.whenTrue, [...branchGuards, { kind: 'capability', expr: node.condition, negated: false }])
+      visit(node.whenFalse, [...branchGuards, { kind: 'capability', expr: node.condition, negated: true }])
+      return
+    }
+    if (ts.isIfStatement(node)) {
+      visit(node.expression, branchGuards)
+      visit(node.thenStatement, [...branchGuards, { kind: 'capability', expr: node.expression, negated: false }])
+      if (node.elseStatement) {
+        visit(node.elseStatement, [...branchGuards, { kind: 'capability', expr: node.expression, negated: true }])
+      }
+      return
+    }
+    if (ts.isBinaryExpression(node)) {
+      const kind = node.operatorToken.kind
+      if (kind === ts.SyntaxKind.AmpersandAmpersandToken) {
+        visit(node.left, branchGuards)
+        visit(node.right, [...branchGuards, { kind: 'capability', expr: node.left, negated: false }])
+        return
+      }
+      if (kind === ts.SyntaxKind.BarBarToken || kind === ts.SyntaxKind.QuestionQuestionToken) {
+        visit(node.left, branchGuards)
+        visit(node.right, [...branchGuards, { kind: 'capability', expr: node.left, negated: true }])
+        return
+      }
+    }
+    if (ts.isForStatement(node)) {
+      if (node.initializer) visit(node.initializer, branchGuards)
+      if (node.condition) visit(node.condition, branchGuards)
+      if (node.incrementor) visit(node.incrementor, [...branchGuards, banGuard])
+      visit(node.statement, [...branchGuards, banGuard])
+      return
+    }
+    if (ts.isForInStatement(node) || ts.isForOfStatement(node)) {
+      visit(node.expression, branchGuards)
+      visit(node.statement, [...branchGuards, banGuard])
+      return
+    }
+    if (ts.isWhileStatement(node) || ts.isDoStatement(node)) {
+      visit(node.expression, branchGuards)
+      visit(node.statement, [...branchGuards, banGuard])
+      return
+    }
+    if (ts.isSwitchStatement(node)) {
+      visit(node.expression, branchGuards)
+      visit(node.caseBlock, [...branchGuards, banGuard])
+      return
+    }
+    if (ts.isTryStatement(node)) {
+      visit(node.tryBlock, [...branchGuards, banGuard])
+      if (node.catchClause) visit(node.catchClause, [...branchGuards, banGuard])
+      if (node.finallyBlock) visit(node.finallyBlock, [...branchGuards, banGuard])
+      return
+    }
+    ts.forEachChild(node, (child) => visit(child, branchGuards))
+  }
+  visit(sf, [])
+}
+
+export function verifyClientContracts(
+  root: string = REPO_ROOT,
+  options: { readonly files?: readonly string[] } = {},
+): ClientContractsReport {
   const problems: string[] = []
   const fail = (ruleId: ClientContractRuleId, rel: string, line: number, message: string): void => {
     problems.push(`${rel}:${line}: [${ruleId}] ${message}`)
@@ -602,11 +826,15 @@ export function verifyClientContracts(root: string = REPO_ROOT): ClientContracts
     ? collectDefinedDbtClasses(readFileSync(stylesAbs, 'utf8'))
     : new Set<string>()
 
-  const clientFiles = existsSync(clientAbs) ? walkTsFiles(root, clientAbs) : []
-  const testClientFiles = existsSync(testClientAbs) ? walkTsFiles(root, testClientAbs) : []
-  const probeFiles = existsSync(probesAbs) ? walkTsFiles(root, probesAbs) : []
-
-  const allFiles = [...new Set([...clientFiles, ...testClientFiles, ...probeFiles])].sort()
+  const allFiles = options.files !== undefined
+    ? [...new Set(options.files.map((rel) => resolve(root, rel)).filter((abs) => existsSync(abs)))].sort()
+    : [
+        ...new Set([
+          ...(existsSync(clientAbs) ? walkTsFiles(root, clientAbs) : []),
+          ...(existsSync(testClientAbs) ? walkTsFiles(root, testClientAbs) : []),
+          ...(existsSync(probesAbs) ? walkTsFiles(root, probesAbs) : []),
+        ]),
+      ].sort()
   for (const abs of allFiles) {
     const rel = relative(root, abs).replaceAll('\\', '/')
     const text = readFileSync(abs, 'utf8')
@@ -622,6 +850,7 @@ export function verifyClientContracts(root: string = REPO_ROOT): ClientContracts
 
     if (isClient) {
       checkRootDbtTokenFreeze(rel, sf, fail)
+      checkConditionalHookCalls(rel, sf, fail)
     }
 
     interface LexicalScope {

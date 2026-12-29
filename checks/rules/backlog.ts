@@ -225,6 +225,81 @@ function reviewRecorded(text: string): boolean {
   return /^审查[：:]\s*(通过|跳过)(?:\s|—|-|$)/m.test(stripFencedCode(text))
 }
 
+function reviewSkipped(text: string): boolean {
+  return /^审查[：:]\s*跳过(?:\s|—|-|$)/m.test(stripFencedCode(text))
+}
+
+function reviewSkippedHasReason(text: string): boolean {
+  const match = /^审查[：:]\s*跳过(.*)$/m.exec(stripFencedCode(text))
+  if (match === null) return false
+  return match[1].replace(/^[\s—–-]+/, '').trim().length > 0
+}
+
+const CODE_CHANGE_DIRS = ['packages', 'checks', 'probes', 'tools'] as const
+// Exact frozen allowlist of the 51 pre-existing 2026-12-29 Round 4 archived cards.
+const LEGACY_ROUND4_SKIP_FILES: ReadonlySet<string> = new Set([
+  '2026-12-29-round-4-final-disposition.md',
+  '2026-12-29-what-and-eval-round-4-a1-2-gate-invariants-inprocess.md',
+  '2026-12-29-what-and-eval-round-4-a1-3-swallowed-waits.md',
+  '2026-12-29-what-and-eval-round-4-a1-4-record-cli-counters.md',
+  '2026-12-29-what-and-eval-round-4-a1-verified-counter-fail-open.md',
+  '2026-12-29-what-and-eval-round-4-a2-1-contract-map-fingerprints.md',
+  '2026-12-29-what-and-eval-round-4-a2-2-digest-prose-scope.md',
+  '2026-12-29-what-and-eval-round-4-a2-3-agents-roadmap-locks.md',
+  '2026-12-29-what-and-eval-round-4-a2-4-agent-notes-typography.md',
+  '2026-12-29-what-and-eval-round-4-a2-5-optional-retro.md',
+  '2026-12-29-what-and-eval-round-4-a2-6-index-archive-recap.md',
+  '2026-12-29-what-and-eval-round-4-a2-7-operations-condense.md',
+  '2026-12-29-what-and-eval-round-4-a2-8-control-plane-35pct.md',
+  '2026-12-29-what-and-eval-round-4-b1-1-store-hook.md',
+  '2026-12-29-what-and-eval-round-4-b1-2-pending-seed.md',
+  '2026-12-29-what-and-eval-round-4-b1-3-evidence-store.md',
+  '2026-12-29-what-and-eval-round-4-b1-4-close.md',
+  '2026-12-29-what-and-eval-round-4-b2-1-workflow-exports.md',
+  '2026-12-29-what-and-eval-round-4-b2-2-policy-exports.md',
+  '2026-12-29-what-and-eval-round-4-b2-3-ledger-exports.md',
+  '2026-12-29-what-and-eval-round-4-b2-4-ratchet.md',
+  '2026-12-29-what-and-eval-round-4-b2-5-veto.md',
+  '2026-12-29-what-and-eval-round-4-b2-6-subentries.md',
+  '2026-12-29-what-and-eval-round-4-b3-1-veto.md',
+  '2026-12-29-what-and-eval-round-4-b3-2-deal-canvas-ssr.md',
+  '2026-12-29-what-and-eval-round-4-b4-1-veto.md',
+  '2026-12-29-what-and-eval-round-4-b4-2-styles-dead.md',
+  '2026-12-29-what-and-eval-round-4-c1-1-audit-quoteid.md',
+  '2026-12-29-what-and-eval-round-4-c1-2-schema-budget.md',
+  '2026-12-29-what-and-eval-round-4-c1-3-preset-refine.md',
+  '2026-12-29-what-and-eval-round-4-c2-1-multiturn.md',
+  '2026-12-29-what-and-eval-round-4-c2-10-dirty-data.md',
+  '2026-12-29-what-and-eval-round-4-c2-11-multi-quote.md',
+  '2026-12-29-what-and-eval-round-4-c2-12-whatif.md',
+  '2026-12-29-what-and-eval-round-4-c2-13-analyze-res-text.md',
+  '2026-12-29-what-and-eval-round-4-c2-14-remaining-res-text.md',
+  '2026-12-29-what-and-eval-round-4-c2-2-res-text.md',
+  '2026-12-29-what-and-eval-round-4-c2-3-live-report-compare.md',
+  '2026-12-29-what-and-eval-round-4-c2-4-boss-pressure.md',
+  '2026-12-29-what-and-eval-round-4-c2-5-conflict.md',
+  '2026-12-29-what-and-eval-round-4-c2-6-outline-boundary.md',
+  '2026-12-29-what-and-eval-round-4-c2-7-ambiguous.md',
+  '2026-12-29-what-and-eval-round-4-c2-8-citation.md',
+  '2026-12-29-what-and-eval-round-4-c2-9-subtle-injection.md',
+  '2026-12-29-what-and-eval-round-4-c3-1-concurrency.md',
+  '2026-12-29-what-and-eval-round-4-c3-2-smoke-blocked.md',
+  '2026-12-29-what-and-eval-round-4-c3-3-v02-seam.md',
+  '2026-12-29-what-and-eval-round-4-e2-home-single-source.md',
+  '2026-12-29-what-and-eval-round-4-e3-s9-falsifiable.md',
+  '2026-12-29-what-and-eval-round-4-followup-close.md',
+  '2026-12-29-what-and-eval-round-4-r3-residual.md',
+])
+
+function hasCodeChanges(changes: readonly string[]): boolean {
+  return changes.some((raw) => {
+    let normalized = raw.trim().replace(/^[`'"]+|[`'"]+$/g, '').replaceAll('\\', '/')
+    while (normalized.startsWith('./')) normalized = normalized.slice(2)
+    const lower = normalized.toLowerCase()
+    return CODE_CHANGE_DIRS.some((dir) => lower === dir || lower.startsWith(`${dir}/`))
+  })
+}
+
 function authorizationRecorded(text: string): boolean {
   return /(^|\n)\s*(?:[-*]\s*)?(?:\*\*)?授权[：:]\s*\S/.test(stripFencedCode(text))
 }
@@ -485,6 +560,17 @@ function verifyIssueCard(
       problem('已结 issue 的 issue-evidence 不能有 fail/blocked 判据')
     }
     if (!reviewRecorded(text)) problem('已结 issue 需要 `审查：通过 — …` 或 `审查：跳过 — 理由`')
+    else {
+      const fileName = relativePath.split('/').at(-1) ?? ''
+      const enforceNoCodeSkip = opened !== undefined && opened >= '2026-12-29' && !LEGACY_ROUND4_SKIP_FILES.has(fileName)
+      if (enforceNoCodeSkip && reviewSkipped(text)) {
+        if (!evidence.error && hasCodeChanges(evidence.value.changes)) {
+          problem('已结 issue 改动了 packages/checks/probes/tools，禁止写 `审查：跳过`；必须执行 Fresh-Context Spec ∥ Standards 双轴审查并记为 `审查：通过 — …`')
+        } else if (!reviewSkippedHasReason(text)) {
+          problem('已结 issue 写 `审查：跳过` 时必须附非空理由（`审查：跳过 — 理由`）')
+        }
+      }
+    }
   }
 }
 

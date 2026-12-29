@@ -161,6 +161,8 @@ export async function inspectPage(options: InspectPageOptions): Promise<InspectP
         throw new Error(`打开 URL 失败：${navError}`)
       }
       let text = ''
+      const pageWaitMs = Math.max(15_000, Math.min(timeoutMs, 60_000))
+      const settleWaitMs = Math.max(15_000, Math.min(timeoutMs, 45_000))
       try {
         await waitFor(
           async () => {
@@ -169,7 +171,7 @@ export async function inspectPage(options: InspectPageOptions): Promise<InspectP
             if (diagnosis !== undefined) throw new Error(diagnosis)
             return text.includes('Business butler') || text.includes("This week's three questions") || text.includes('生意管家')
           },
-          { timeoutMs: 30_000, intervalMs: 250, label: '生意管家 page load' },
+          { timeoutMs: pageWaitMs, intervalMs: 250, label: '生意管家 page load' },
         )
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err)
@@ -189,7 +191,7 @@ export async function inspectPage(options: InspectPageOptions): Promise<InspectP
           return mounted && !body.includes('正在读取本地数据') && !body.includes('Reading local data')
             && !body.includes('读取中…') && !body.includes('Loading…');
         })()`,
-        { timeoutMs: 20_000, intervalMs: 250, label: 'page-inspect loading settle' },
+        { timeoutMs: settleWaitMs, intervalMs: 250, label: 'page-inspect loading settle' },
       )
       const EXPAND_ALL_EXPR = `(() => {
         for (const button of document.querySelectorAll('button.dbt-expand-btn[aria-expanded="false"]')) button.click();

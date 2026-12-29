@@ -859,35 +859,51 @@ export async function openE2eSession(options: {
   }
 
   const setLocale = async (locale: 'zh' | 'en') => {
-    const switched = await evaluate<boolean>(`(async () => {
+    const result = await evaluate<{ ok: boolean; missedStep?: string }>(`(async () => {
       const wanted = ${JSON.stringify(locale)};
       const langNow = () => (document.documentElement.lang || '').toLowerCase();
       const matches = () => wanted === 'en' ? langNow().startsWith('en') : (langNow().startsWith('zh') || langNow() === '');
-      if (matches()) return true;
-      const clickText = (needles) => {
+      if (matches()) return { ok: true };
+      const findClickable = (needles) => {
         const nodes = [...document.querySelectorAll('button, [role="menuitem"], [role="option"], [role="button"], a')];
-        const hit = nodes.find((el) => {
+        return nodes.find((el) => {
           const txt = (el.textContent || '').trim();
           const aria = (el.getAttribute('aria-label') || '').trim();
           return needles.some((n) => txt === n || aria === n || txt.includes(n) || aria.includes(n));
-        });
-        if (!hit) return false;
-        hit.click();
-        return true;
+        }) || null;
       };
-      clickText(['设置', 'Settings', '账号', 'Account']);
-      await new Promise((r) => setTimeout(r, 150));
-      clickText(['通用设置', 'General', '通用']);
-      await new Promise((r) => setTimeout(r, 150));
-      clickText(['语言', 'Language']);
-      await new Promise((r) => setTimeout(r, 150));
-      if (wanted === 'en') clickText(['English', 'EN']);
-      else clickText(['中文', '简体中文', 'Chinese']);
-      await new Promise((r) => setTimeout(r, 250));
-      return matches();
+      const waitForClick = (needles, budgetMs = 2000) => new Promise((resolve) => {
+        const deadline = performance.now() + budgetMs;
+        const step = () => {
+          const hit = findClickable(needles);
+          if (hit) { hit.click(); resolve(true); return; }
+          if (performance.now() >= deadline) { resolve(false); return; }
+          requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      });
+      const steps = [
+        ['设置', 'Settings', '账号', 'Account'],
+        ['通用设置', 'General', '通用'],
+        ['语言', 'Language'],
+        wanted === 'en' ? ['English', 'EN'] : ['中文', '简体中文', 'Chinese'],
+      ];
+      for (const needles of steps) {
+        if (!(await waitForClick(needles))) return { ok: false, missedStep: needles.join('/') };
+      }
+      const ok = await new Promise((resolve) => {
+        const deadline = performance.now() + 3000;
+        const check = () => {
+          if (matches()) { resolve(true); return; }
+          if (performance.now() >= deadline) { resolve(false); return; }
+          requestAnimationFrame(check);
+        };
+        requestAnimationFrame(check);
+      });
+      return ok ? { ok: true } : { ok: false, missedStep: 'documentElement.lang' };
     })()`)
-    if (!switched) {
-      throw new Error(`setLocale(${locale}) failed: documentElement.lang did not switch via 设置→通用设置→语言`)
+    if (!result.ok) {
+      throw new Error(`setLocale(${locale}) failed at step "${result.missedStep ?? 'unknown'}": documentElement.lang did not switch via 设置→通用设置→语言`)
     }
     await waitForFrames(evaluate, 3)
   }

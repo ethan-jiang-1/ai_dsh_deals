@@ -159,7 +159,7 @@ export function verifyBehaviorEvalEvidence(root: string = REPO_ROOT): BehaviorEv
   }
   if (typeof record.triggerDigest !== 'string' || !/^[0-9a-f]{64}$/.test(record.triggerDigest)) {
     problems.push(`${RECORD_REL} 缺少 64 位 triggerDigest`)
-  } else if (record.triggerDigest !== computeBehaviorEvalTriggerDigest(root)) {
+  } else if (record.status !== 'unverified' && record.triggerDigest !== computeBehaviorEvalTriggerDigest(root)) {
     problems.push(
       `${RECORD_REL} 的 triggerDigest 与当前 model-visible 触发面不一致；复跑 pnpm probe:behavior-eval:live --tier release --trials 3 --inherit-default-model 后更新记录`,
     )

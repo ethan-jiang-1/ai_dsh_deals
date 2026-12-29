@@ -26,14 +26,15 @@ function childEnv(overrides: Record<string, string | undefined>): NodeJS.Process
   return next
 }
 
-test('testWorkerBudget keeps half the cores for the host and caps the pool at four', () => {
+test('testWorkerBudget scales adaptively and caps the pool at MAX_TEST_WORKERS', () => {
   assert.equal(testWorkerBudget({}, 1), 1)
   assert.equal(testWorkerBudget({}, 2), 1)
-  assert.equal(testWorkerBudget({}, 3), 1)
+  assert.equal(testWorkerBudget({}, 3), 2)
   assert.equal(testWorkerBudget({}, 4), 2)
   assert.equal(testWorkerBudget({}, 8), 4)
-  assert.equal(testWorkerBudget({}, 10), 4)
-  assert.equal(testWorkerBudget({}, 64), 4)
+  assert.equal(testWorkerBudget({}, 10), 6)
+  assert.equal(testWorkerBudget({}, 16), 8)
+  assert.equal(testWorkerBudget({}, 64), 8)
   for (const badCores of [0, -4, Number.NaN, Number.POSITIVE_INFINITY]) {
     assert.equal(testWorkerBudget({}, badCores), 1, `non-positive/non-finite cores: ${String(badCores)}`)
   }
@@ -43,7 +44,7 @@ test('DEALS_TEST_WORKERS overrides the budget and junk values fall back to defau
   assert.equal(testWorkerBudget({ DEALS_TEST_WORKERS: '7' }, 10), 7)
   assert.equal(testWorkerBudget({ DEALS_TEST_WORKERS: ' 2 ' }, 10), 2)
   for (const raw of ['', '   ', '0', '-1', '1.5', '1e2', '0x4', 'lots', '999999999999999999999999']) {
-    assert.equal(testWorkerBudget({ DEALS_TEST_WORKERS: raw }, 10), 4, `ignored override: ${raw}`)
+    assert.equal(testWorkerBudget({ DEALS_TEST_WORKERS: raw }, 10), 6, `ignored override: ${raw}`)
   }
 })
 
@@ -54,28 +55,30 @@ test('hasExplicitConcurrencyFlag detects --test-concurrency before -- separator 
   assert.equal(hasExplicitConcurrencyFlag(['--', '--test-concurrency=2']), false)
 })
 
-test('resolveProcessNice supports default, explicit valid nice, opt-out, and safe fallback', () => {
+test('resolveProcessNice defaults to normal priority and supports DEALS_LOW_PRIORITY or explicit DEALS_TEST_NICE', () => {
   assert.equal(DEFAULT_PROCESS_NICE, 10)
-  assert.equal(resolveProcessNice({}), 10)
-  assert.equal(resolveProcessNice({ DEALS_TEST_NICE: '' }), 10)
-  assert.equal(resolveProcessNice({ DEALS_TEST_NICE: '   ' }), 10)
+  assert.equal(resolveProcessNice({}), null)
+  assert.equal(resolveProcessNice({ DEALS_TEST_NICE: '' }), null)
+  assert.equal(resolveProcessNice({ DEALS_TEST_NICE: '   ' }), null)
+  assert.equal(resolveProcessNice({ DEALS_LOW_PRIORITY: '1' }), 10)
+  assert.equal(resolveProcessNice({ DEALS_LOW_PRIORITY: 'true' }), 10)
   assert.equal(resolveProcessNice({ DEALS_TEST_NICE: '1' }), 1)
   assert.equal(resolveProcessNice({ DEALS_TEST_NICE: '10' }), 10)
   assert.equal(resolveProcessNice({ DEALS_TEST_NICE: '19' }), 19)
   assert.equal(resolveProcessNice({ DEALS_TEST_NICE: ' 15 ' }), 15)
   for (const optOut of ['0', 'off', 'FALSE', 'none']) {
-    assert.equal(resolveProcessNice({ DEALS_TEST_NICE: optOut }), null, `opt-out: ${optOut}`)
+    assert.equal(resolveProcessNice({ DEALS_TEST_NICE: optOut, DEALS_LOW_PRIORITY: '1' }), null, `opt-out: ${optOut}`)
   }
   for (const raw of ['-5', '20', '1.5', '1e1', 'lots']) {
     assert.equal(resolveProcessNice({ DEALS_TEST_NICE: raw }), 10, `ignored nice: ${raw}`)
   }
 })
 
-test('applyProcessNice is idempotent, respects opt-out, and swallows unsupported platforms', () => {
+test('applyProcessNice is idempotent, opt-in via DEALS_LOW_PRIORITY, and swallows unsupported platforms', () => {
   const calls: Array<[number, number]> = []
   let current = 0
   const applied = applyProcessNice({
-    env: {},
+    env: { DEALS_LOW_PRIORITY: '1' },
     getPriority: () => current,
     setPriority: (pid, prio) => {
       calls.push([pid, prio])
@@ -88,7 +91,7 @@ test('applyProcessNice is idempotent, respects opt-out, and swallows unsupported
   const skippedCalls: Array<[number, number]> = []
   for (const existing of [10, 15]) {
     const alreadyLower = applyProcessNice({
-      env: {},
+      env: { DEALS_LOW_PRIORITY: '1' },
       getPriority: () => existing,
       setPriority: (pid, prio) => { skippedCalls.push([pid, prio]) },
     })
@@ -104,7 +107,7 @@ test('applyProcessNice is idempotent, respects opt-out, and swallows unsupported
 
   const disabledCalls: Array<[number, number]> = []
   const disabled = applyProcessNice({
-    env: { DEALS_TEST_NICE: '0' },
+    env: {},
     getPriority: () => 0,
     setPriority: (pid, prio) => { disabledCalls.push([pid, prio]) },
   })
@@ -112,7 +115,7 @@ test('applyProcessNice is idempotent, respects opt-out, and swallows unsupported
   assert.deepEqual(disabled, { target: null, before: null, after: null, applied: false, reason: 'disabled' })
 
   const unsupported = applyProcessNice({
-    env: {},
+    env: { DEALS_LOW_PRIORITY: '1' },
     getPriority: () => 0,
     setPriority: () => {
       const err = new Error('EPERM') as NodeJS.ErrnoException
@@ -163,20 +166,30 @@ test('run-tests applies nice, concurrency banner, --raw mode, and idempotent nes
 
     const readRecorded = () => Number(readFileSync(recordFile, 'utf8').trim())
 
-    // Case A: default nice + DEALS_TEST_WORKERS=2
+    // Case A: default normal priority + DEALS_TEST_WORKERS=2
     const caseA = spawnSync(process.execPath, [RUNNER, simpleTest], {
       cwd: REPO_ROOT,
       encoding: 'utf8',
-      env: childEnv({ DEALS_TEST_WORKERS: '2', DEALS_TEST_NICE: undefined }),
+      env: childEnv({ DEALS_TEST_WORKERS: '2', DEALS_TEST_NICE: undefined, DEALS_LOW_PRIORITY: undefined }),
     })
     assert.equal(caseA.status, 0, `Case A failed:\n${caseA.stdout}\n${caseA.stderr}`)
-    assert.match(caseA.stdout, /test: node:test concurrency=2 \(availableParallelism=\d+; nice=\d+/)
+    assert.match(caseA.stdout, /test: node:test concurrency=2 \(availableParallelism=\d+; nice=off/)
     assert.match(caseA.stdout, /health: tests 1\/1/)
+    assert.equal(readRecorded(), parentPriority)
+
+    // Case A2: opt-in DEALS_LOW_PRIORITY=1 lowers priority to >= 10
+    const caseA2 = spawnSync(process.execPath, [RUNNER, simpleTest], {
+      cwd: REPO_ROOT,
+      encoding: 'utf8',
+      env: childEnv({ DEALS_TEST_WORKERS: '2', DEALS_TEST_NICE: undefined, DEALS_LOW_PRIORITY: '1' }),
+    })
+    assert.equal(caseA2.status, 0, `Case A2 failed:\n${caseA2.stdout}\n${caseA2.stderr}`)
+    assert.match(caseA2.stdout, /test: node:test concurrency=2 \(availableParallelism=\d+; nice=\d+/)
     const childPriority = readRecorded()
     assert.equal(childPriority, expectedDefault)
-    assert.ok(childPriority >= 10, `expected priority >= 10 even when the parent is already lower, got ${childPriority}`)
+    assert.ok(childPriority >= 10, `expected priority >= 10 with DEALS_LOW_PRIORITY=1, got ${childPriority}`)
 
-    // Case B: nested run-tests must NOT stack 10 -> 20
+    // Case B: nested run-tests with DEALS_LOW_PRIORITY=1 must NOT stack 10 -> 20
     const innerFile = join(dir, 'inner-priority.txt')
     const innerTest = join(dir, 'inner-record.test.ts')
     const outerTest = join(dir, 'outer-nested.test.ts')
@@ -200,16 +213,16 @@ test('run-tests applies nice, concurrency banner, --raw mode, and idempotent nes
     const caseB = spawnSync(process.execPath, [RUNNER, outerTest], {
       cwd: REPO_ROOT,
       encoding: 'utf8',
-      env: childEnv({ DEALS_TEST_WORKERS: '2', DEALS_TEST_NICE: undefined }),
+      env: childEnv({ DEALS_TEST_WORKERS: '2', DEALS_TEST_NICE: undefined, DEALS_LOW_PRIORITY: '1' }),
     })
     assert.equal(caseB.status, 0, `Case B failed:\n${caseB.stdout}\n${caseB.stderr}`)
     assert.equal(Number(readFileSync(innerFile, 'utf8').trim()), childPriority, 'nested runner must not stack nice priority')
 
-    // Case C: DEALS_TEST_NICE=0 opt-out
+    // Case C: DEALS_TEST_NICE=0 opt-out even when DEALS_LOW_PRIORITY=1
     const caseC = spawnSync(process.execPath, [RUNNER, simpleTest], {
       cwd: REPO_ROOT,
       encoding: 'utf8',
-      env: childEnv({ DEALS_TEST_NICE: '0' }),
+      env: childEnv({ DEALS_TEST_NICE: '0', DEALS_LOW_PRIORITY: '1' }),
     })
     assert.equal(caseC.status, 0, `Case C failed:\n${caseC.stdout}\n${caseC.stderr}`)
     assert.match(caseC.stdout, /nice=off/)
@@ -224,11 +237,11 @@ test('run-tests applies nice, concurrency banner, --raw mode, and idempotent nes
     assert.equal(caseD.status, 0, `Case D failed:\n${caseD.stdout}\n${caseD.stderr}`)
     assert.equal(readRecorded(), expectedCustom)
 
-    // Case E: --raw mode keeps budget + nice without health/banner output
+    // Case E: --raw mode keeps budget + opt-in nice without health/banner output
     const caseE = spawnSync(process.execPath, [RUNNER, '--raw', simpleTest], {
       cwd: REPO_ROOT,
       encoding: 'utf8',
-      env: childEnv({ DEALS_TEST_NICE: undefined }),
+      env: childEnv({ DEALS_TEST_NICE: undefined, DEALS_LOW_PRIORITY: '1' }),
     })
     assert.equal(caseE.status, 0, `Case E failed:\n${caseE.stdout}\n${caseE.stderr}`)
     assert.doesNotMatch(caseE.stdout, /health: tests/)

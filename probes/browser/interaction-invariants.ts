@@ -248,9 +248,12 @@ function makeTempRecorder(runBase: string, id: string, fixtureId: FixtureId): E2
   })
 }
 
+const PROBE_TIMEOUT_SCALE = Math.max(1, Number(process.env.DEALS_PROBE_TIMEOUT_SCALE ?? 1) || 1)
+const scaledTimeout = (baseMs: number): number => Math.round(baseMs * PROBE_TIMEOUT_SCALE)
+
 async function waitForMainDealsLoaded(session: E2eSession): Promise<void> {
   await session.waitForReady()
-  await session.waitForSelector('[data-testid="v8-deal-board"], [data-testid="v8-day0-coldstart"]', 15_000)
+  await session.waitForSelector('[data-testid="v8-deal-board"], [data-testid="v8-day0-coldstart"]', scaledTimeout(25_000))
   await waitForFrames(session.evaluate, 3)
 }
 
@@ -353,7 +356,7 @@ async function runStandaloneMatrix(runBase: string, templateProfile: ReusablePro
     })()`)
     const beforeIds = new Set(beforeSessions.map((s) => s.id))
     await session.realClick('button[aria-label="新建会话"], button[aria-label="New session"]')
-    await session.waitForSelector('[data-testid="deals-intent-launcher"], [data-testid="deals-composer-dock"]', 10_000)
+    await session.waitForSelector('[data-testid="deals-intent-launcher"], [data-testid="deals-composer-dock"]', scaledTimeout(20_000))
     await auditSurfaceInvariants(session, 'blank-hero@1346x779', {
       keySelectors: ['textarea, [contenteditable="true"]'],
       contrastSelectors: ['.dbt-hero-title, .dbt-starter-eyebrow, .dbt-btn'],
@@ -383,7 +386,7 @@ async function runStandaloneMatrix(runBase: string, templateProfile: ReusablePro
     await session.reload()
     await waitFor(
       async () => await session!.evaluate<boolean>(`(document.body?.innerText || '').includes('第 12 轮只读复核结论')`),
-      { timeoutMs: 15_000, intervalMs: 200, label: 'reloaded 12-turn conversation visible' },
+      { timeoutMs: scaledTimeout(25_000), intervalMs: 200, label: 'reloaded 12-turn conversation visible' },
     )
     const kickedHome = await session.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="v8-deal-board"]'))`)
     if (kickedHome) throw new Error('Inv7(reload): active 12-turn conversation was hijacked back to Home on reload')

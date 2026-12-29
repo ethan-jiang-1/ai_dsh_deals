@@ -54,7 +54,7 @@ function makeCleanFixture(): string {
   return dir
 }
 
-test('client-contracts exposes all 8 rule IDs and passes on clean synthetic repo', () => {
+test('client-contracts exposes all 9 rule IDs and passes on clean synthetic repo', () => {
   assert.deepEqual([...CLIENT_CONTRACT_RULE_IDS], [
     'no-phantom-dsh-client-api',
     'no-fake-dark-theme-selector',
@@ -64,6 +64,7 @@ test('client-contracts exposes all 8 rule IDs and passes on clean synthetic repo
     'no-unguarded-enter-submit',
     'no-unscoped-standalone-brand',
     'no-client-chinese-reverse-translator',
+    'no-conditional-hook-call',
   ])
   const dir = makeCleanFixture()
   try {
@@ -75,7 +76,7 @@ test('client-contracts exposes all 8 rule IDs and passes on clean synthetic repo
   }
 })
 
-test('client-contracts catches each of the 8 contract violations cleanly', () => {
+test('client-contracts catches each of the 9 contract violations cleanly', () => {
   const cases: ReadonlyArray<{ readonly ruleId: string; readonly files: Readonly<Record<string, string>> }> = [
     {
       ruleId: 'no-phantom-dsh-client-api',
@@ -125,6 +126,30 @@ test('client-contracts catches each of the 8 contract violations cleanly', () =>
         'packages/dsh-deals-butler/src/client/bad.ts': 'export const isReject = (v: string) => RegExp("不能接").test(v)',
       },
     },
+    {
+      ruleId: 'no-conditional-hook-call',
+      files: {
+        'packages/dsh-deals-butler/src/client/bad.ts': 'export const View = (flag: boolean, a: () => number, b: () => number) => flag ? useAlpha(a) : useBeta(b)\nfunction useAlpha(fn: () => number) { return fn() }\nfunction useBeta(fn: () => number) { return fn() }',
+      },
+    },
+    {
+      ruleId: 'no-conditional-hook-call',
+      files: {
+        'packages/dsh-deals-butler/src/client/bad.ts': 'export const View = (ready: boolean) => { if (!ready) return null; return useState(0) }\nfunction useState(n: number) { return n }',
+      },
+    },
+    {
+      ruleId: 'no-conditional-hook-call',
+      files: {
+        'packages/dsh-deals-butler/src/client/bad.ts': 'export const View = (React: { useRef?: (v: number) => number }) => React.useRef ? 0 : React.useRef(1)',
+      },
+    },
+    {
+      ruleId: 'no-conditional-hook-call',
+      files: {
+        'packages/dsh-deals-butler/src/client/bad.ts': 'export const View = (hooks: { useFoo: () => number }, ok: boolean) => { try { return ok ? 1 : hooks.useFoo() } catch { return 0 } }',
+      },
+    },
   ]
   for (const tc of cases) {
     const dir = makeCleanFixture()
@@ -138,6 +163,22 @@ test('client-contracts catches each of the 8 contract violations cleanly', () =>
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
+  }
+  const positiveDir = makeCleanFixture()
+  try {
+    writeFixture(positiveDir, {
+      'packages/dsh-deals-butler/src/client/ok.ts': [
+        'export const Safe = (React: { useRef?: (v: null) => null }) => {',
+        "  const ref = typeof React.useRef === 'function' ? React.useRef(null) : null",
+        '  const Child = () => useLocal(ref)',
+        '  return Child',
+        '}',
+        'function useLocal(v: null) { return v }',
+      ].join('\n'),
+    })
+    assert.deepEqual(verifyClientContracts(positiveDir).problems, [])
+  } finally {
+    rmSync(positiveDir, { recursive: true, force: true })
   }
 })
 

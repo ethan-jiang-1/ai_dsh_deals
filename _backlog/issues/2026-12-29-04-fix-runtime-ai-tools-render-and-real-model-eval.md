@@ -13,7 +13,7 @@ opened: 2026-12-29
 
 ## 已知与未决
 
-- **Blocked by:** [01 快速诚实闭环与反剧场门禁](2026-12-29-01-fast-honest-loop-and-anti-goodhart-gates.md)（Wave 1C — **与 Issues 02 / 03 文件归属互斥，可并行**）。
+- **Blocked by:** [01 快速诚实闭环与反剧场门禁](../_archived/settled_issues/2026-12-29-01-fast-honest-loop-and-anti-goodhart-gates.md)（Wave 1C — **与 Issues 02 / 03 文件归属互斥，可并行**）。
 - **文件归属（与 02/03 零重叠）：** `packages/dsh-deals-butler/src/tools/**`、`packages/dsh-deals-butler/archetypes/**/roles/**`、`packages/dsh-deals-butler/presets/deals/skills/**`（仅修死引用/矛盾，**不碰 `presets/deals.patch.yml`**）、`probes/behavior-eval/**`、`tools/harness/**`、`tests/tools/**`、`tests/probes/**`。
 - **授权边界：** **默认不修改 `presets/deals.patch.yml`**（如用户 A3 明确授权精炼可再另行处理）；**绝不写入或读取 `~/.dsh` 以外私密凭据**；真模型 Smoke 需用户在运行环境提供 API Key（如 `DEEPSEEK_API_KEY`/`OPENAI_API_KEY`/`ANTHROPIC_API_KEY`）或显式 `--provider/--model`；无凭据时交付一键可复跑命令并诚实记录 `blocked`/`unverified`。
 

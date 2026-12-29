@@ -13,7 +13,7 @@ opened: 2026-12-29
 
 ## 已知与未决
 
-- **Blocked by:** [01 快速诚实闭环与反剧场门禁](2026-12-29-01-fast-honest-loop-and-anti-goodhart-gates.md)（Wave 1A — **与 Issues 03 / 04 文件归属互斥，可并行**）。
+- **Blocked by:** [01 快速诚实闭环与反剧场门禁](../_archived/settled_issues/2026-12-29-01-fast-honest-loop-and-anti-goodhart-gates.md)（Wave 1A — **与 Issues 03 / 04 文件归属互斥，可并行**）。
 - **文件归属（与 03/04 零重叠）：** `packages/dsh-deals-butler/src/engine/**`（不动 `src/engine/home.ts` 仅导出类型协同面）、`tests/engine/**`。若修复 `money.ts` 统一格式化牵动 `src/tools/` 或 `src/client/` 的 14 处浮点格式化调用点，仅通过保持兼容或交由 Issue 03/04 在收口前对齐调用，避免并行冲突；`no-float-money-math` 显示层扩展在 Issue 05 或本卡确认全仓清零后启用。
 - **授权边界：** 常规源码修改；严守零外部运行时 npm 依赖、纯 BigInt/整数分/基点运算（硬约束 #1）、不改 `presets/deals.patch.yml`。
 - **公共行为注意：** `blockingUnknowns => 待核实` 属将叶子原型修回文档/多角色核查一致行为；若某现有测试预期「含阻塞 `unknowns` 却判 `能接`」，须先核对是否违背证据与降级硬约束 #3 并记录原因。
