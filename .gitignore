@@ -18,6 +18,11 @@ Thumbs.db
 .idea/
 .vscode/
 
+# Images: screenshots/prototype shots stay local, never enter git.
+# Whitelist only the README facade assets under assets/ (owner-approved).
+*.png
+!assets/*.png
+
 # Generated outputs and local caches
 _dist/
 packages/dsh-deals-butler/lib/
