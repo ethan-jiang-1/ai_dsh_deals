@@ -227,13 +227,11 @@ test('draft tray and pending seed prompt transactions work atomically across ses
   assert.equal(store.getSnapshot().drafts.length, 1)
 
   store.setPendingSeedPrompt('sA', 'carry me', note.id)
-  assert.equal(store.getSnapshot().sessions.sA?.pendingSeedPrompt, 'carry me')
   assert.equal(store.getSnapshot().pendingSeedPrompts.sA, 'carry me')
   assert.equal(store.getSnapshot().sessions.sB, undefined)
 
   // Cancel preserves the parked draft
   store.cancelPendingSeedPrompt('sA')
-  assert.equal(store.getSnapshot().sessions.sA?.pendingSeedPrompt, null)
   assert.equal(store.getSnapshot().pendingSeedPrompts.sA, undefined)
   assert.equal(store.getSnapshot().drafts.length, 1)
 

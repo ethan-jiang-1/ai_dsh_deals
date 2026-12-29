@@ -22,7 +22,6 @@ const emptySessionSlice = (snapshotVersion: string): SessionScopedState => ({
   focusAnchorId: null,
   focusAnchorVersion: snapshotVersion,
   rightbarSubView: 'ledger',
-  pendingSeedPrompt: null,
   pendingSeedDraftId: null,
   evidenceByKey: {},
 })
@@ -110,7 +109,7 @@ export function createSessionSlices(access: StoreAccess) {
       ? { ...state.pendingSeedDraftIds, [sid]: autoParkedDraftId }
       : state.pendingSeedDraftIds
     access.updateState({
-      ...withSlice(state, sid, { ...prev, pendingSeedPrompt: text, pendingSeedDraftId: autoParkedDraftId ?? prev.pendingSeedDraftId }),
+      ...withSlice(state, sid, { ...prev, pendingSeedDraftId: autoParkedDraftId ?? prev.pendingSeedDraftId }),
       pendingSeedPrompts: { ...state.pendingSeedPrompts, [sid]: text },
       pendingSeedDraftIds: nextDraftIds,
     })
@@ -121,7 +120,7 @@ export function createSessionSlices(access: StoreAccess) {
     if (!sid) return null
     const state = access.getState()
     const slice = readSlice(state, sid)
-    const existing = slice.pendingSeedPrompt ?? state.pendingSeedPrompts[sid] ?? null
+    const existing = state.pendingSeedPrompts[sid] ?? null
     if (!existing) return null
     const nextPrompts = { ...state.pendingSeedPrompts }
     delete nextPrompts[sid]
@@ -130,7 +129,7 @@ export function createSessionSlices(access: StoreAccess) {
     if (draftId) delete nextDraftIds[sid]
     const nextDrafts = draftId ? state.drafts.filter((d) => d.id !== draftId) : state.drafts
     access.updateState({
-      ...withSlice(state, sid, { ...slice, pendingSeedPrompt: null, pendingSeedDraftId: null }),
+      ...withSlice(state, sid, { ...slice, pendingSeedDraftId: null }),
       pendingSeedPrompts: nextPrompts,
       pendingSeedDraftIds: nextDraftIds,
       drafts: nextDrafts,
@@ -144,14 +143,14 @@ export function createSessionSlices(access: StoreAccess) {
     const state = access.getState()
     const hasSlice = Object.prototype.hasOwnProperty.call(state.sessions, sid)
     const slice = readSlice(state, sid)
-    const hasPrompt = slice.pendingSeedPrompt !== null || Object.prototype.hasOwnProperty.call(state.pendingSeedPrompts, sid)
+    const hasPrompt = Object.prototype.hasOwnProperty.call(state.pendingSeedPrompts, sid)
     const hasDraftId = slice.pendingSeedDraftId !== null || Object.prototype.hasOwnProperty.call(state.pendingSeedDraftIds, sid)
     if (!hasPrompt && !hasDraftId) return
     const nextPrompts = { ...state.pendingSeedPrompts }
     const nextDraftIds = { ...state.pendingSeedDraftIds }
     delete nextPrompts[sid]
     delete nextDraftIds[sid]
-    const base = hasSlice ? withSlice(state, sid, { ...slice, pendingSeedPrompt: null, pendingSeedDraftId: null }) : state
+    const base = hasSlice ? withSlice(state, sid, { ...slice, pendingSeedDraftId: null }) : state
     access.updateState({ ...base, pendingSeedPrompts: nextPrompts, pendingSeedDraftIds: nextDraftIds })
   }
 

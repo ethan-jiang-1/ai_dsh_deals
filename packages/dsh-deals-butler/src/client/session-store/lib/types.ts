@@ -86,7 +86,6 @@ export interface SessionScopedState {
   readonly focusAnchorId: string | null
   readonly focusAnchorVersion: string
   readonly rightbarSubView: 'ledger' | 'files'
-  readonly pendingSeedPrompt: string | null
   readonly pendingSeedDraftId: string | null
   readonly evidenceByKey: Readonly<Record<string, EvidenceCacheEntry>>
 }
