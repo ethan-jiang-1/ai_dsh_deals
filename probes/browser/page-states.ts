@@ -24,7 +24,7 @@ const cases: ReadonlyArray<{
   {
     fixture: 'imperfect-reality',
     expandAll: true,
-    expect: ['L1 原始资料同步滞后', '金蝶云星空', '2,450,000'],
+    expect: ['沟通纪要同步滞后', '金蝶云星空', '2,450,000'],
     reject: ['演示数据'],
   },
 ]

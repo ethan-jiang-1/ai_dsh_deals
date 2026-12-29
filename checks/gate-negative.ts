@@ -77,7 +77,7 @@ function inferVerifyRules(expected: string): readonly VerifyRuleId[] | undefined
   if (expected.includes('二次熔断') || expected.includes('需要非空的 ##') || expected.includes('mistake-classes.json') || expected.includes('禁止写 `审查：跳过`')) return ['backlog']
   if (expected.includes('status grammar')) return ['agent-notes']
   if (expected.includes('triggerDigest 与当前 model-visible') || expected.includes('status 必须是 verified') || expected.includes('14 天过期制')) return ['behavior-eval-evidence']
-  if (expected.includes('no-client-chinese-reverse-translator') || expected.includes('no-conditional-hook-call')) return ['client-contracts']
+  if (expected.includes('no-client-chinese-reverse-translator') || expected.includes('no-conditional-hook-call') || expected.includes('no-unknown-icon-name') || expected.includes('no-unlabeled-icon-button')) return ['client-contracts']
   if (expected.includes('sourceDigest 与当前源码不一致') || expected.includes('counts.xfail')) return ['verification-current']
   if (expected.includes('找不到标题') || expected.includes('断言链接') || expected.includes('「必须成立的行为」不能为空') || expected.includes('不存在的 pnpm script')) return ['contract-map']
   if (expected.includes('archetypes/registry.json') || expected.includes('expectedNetProfitCents 漂移') || expected.includes('billingAlertDays=90 与内核默认 60 漂移') || expected.includes('promptRef 指向缺失') || expected.includes('unsupported exitGate check kind') || expected === 'cycle' || expected === 'minLength' || expected === 'maxTotalAgents') return ['archetypes']
@@ -1125,6 +1125,20 @@ try {
     (text: string) => `${text}\nexport const _negCondHook = (ok: boolean, fn: () => number) => { if (ok) return useBadHook(fn); return 0 }\nfunction useBadHook(fn: () => number) { return fn() }\n`,
     ['checks/rules/client-contracts.ts'],
     '[no-conditional-hook-call]',
+  )
+  await expectFailure(
+    '未注册 Icon name 会被 client-contracts no-unknown-icon-name 拦截',
+    'packages/dsh-deals-butler/src/client/cockpit-dock.ts',
+    (text: string) => `${text}\nexport const _negBadIcon = (h: (...a: unknown[]) => unknown, Icon: unknown) => h(Icon, { name: 'totally-missing-icon' })\n`,
+    ['checks/rules/client-contracts.ts'],
+    '[no-unknown-icon-name]',
+  )
+  await expectFailure(
+    '缺少 aria-label/title 的纯图标 button 会被 client-contracts no-unlabeled-icon-button 拦截',
+    'packages/dsh-deals-butler/src/client/cockpit-dock.ts',
+    (text: string) => `${text}\nexport const _negBareIconBtn = (h: (...a: unknown[]) => unknown, Icon: unknown) => h('button', { type: 'button' }, h(Icon, { name: 'x' }))\n`,
+    ['checks/rules/client-contracts.ts'],
+    '[no-unlabeled-icon-button]',
   )
   await expectFailure(
     '改动代码的新已结 issue 禁止写 审查：跳过',

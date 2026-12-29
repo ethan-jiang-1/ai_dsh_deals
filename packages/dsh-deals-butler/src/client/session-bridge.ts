@@ -141,7 +141,7 @@ interface DealHandoff {
 }
 
 export function buildQuoteHandoffPrompt(quote: QuoteHandoff | null | undefined, evalResult: QuoteEvalResult | null | undefined, freshness?: FreshnessRef | null): string {
-  const lag = typeof freshness?.lagDays === 'number' && freshness.lagDays > 0 ? `\n[数据滞后提示：L1 原始资料距今已滞后 ${freshness.lagDays} 天]\n` : ''
+  const lag = typeof freshness?.lagDays === 'number' && freshness.lagDays > 0 ? `\n[数据滞后提示：沟通纪要距今已滞后 ${freshness.lagDays} 天]\n` : ''
   const sim = evalResult?.sim
   const base = evalResult?.base
   const baseMarginBps = base?.costs?.grossMarginBps ?? base?.trueMarginBps
@@ -157,7 +157,7 @@ export function buildQuoteHandoffPrompt(quote: QuoteHandoff | null | undefined, 
 }
 
 export function buildDealHandoffPrompt(deal: DealHandoff | null | undefined, freshness?: FreshnessRef | null): string {
-  const lag = typeof freshness?.lagDays === 'number' && freshness.lagDays > 0 ? `（注意：L1 资料已滞后 ${freshness.lagDays} 天）` : ''
+  const lag = typeof freshness?.lagDays === 'number' && freshness.lagDays > 0 ? `（注意：沟通纪要已滞后 ${freshness.lagDays} 天）` : ''
   const titlePrefix = deal?.name
     ? `${deal.name}（${deal?.opportunityId ?? ''}）`
     : `${deal?.opportunityId ?? ''}`
@@ -188,7 +188,7 @@ export function createSessionBridge(_React: ReactLike, ui: UiPrimitives) {
         title: t('rhythmWednesdayTitle'),
         desc: t('rhythmWednesdayDesc'),
         checks: t('rhythmWednesdayChecks'),
-        prompt: '/deals-weekly 请按周中复核口径检查红黄灯商机与最新 L1 资料变化，标注所有待核实项。',
+        prompt: '/deals-weekly 请按周中复核口径检查红黄灯商机与最新沟通纪要变化，标注所有待核实项。',
       },
       {
         id: 'friday',

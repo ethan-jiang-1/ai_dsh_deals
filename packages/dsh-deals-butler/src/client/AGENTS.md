@@ -19,4 +19,4 @@
 ## 测试与验收
 
 - `tests/client/`：view-model、ReactDOMServer 渲染、`t()` 双语字典检查、沙盒脏输入/无解/冷启动与有状态组件 `mount()` 行为测试。
-- `pnpm probe:page`、`node probes/browser/page-states.ts`、`node probes/browser/v2-page-e2e.ts` 与 `pnpm probe:invariants`（第 5 支柱物理不变量）验证隔离 harness 真页面；L2 契约由 `checks/rules/client-contracts.ts`（8 规则）与 `pnpm probe:dsh-contract`（真 DSH `--dsw-*`/`SlotMap`/`ISidebarRight`）把关；视觉/人工可用性仍按 [首页浏览器检查单](../../../../docs/verification/VERIFICATION.md#首页浏览器检查单) 单列。
+- `pnpm probe:page`、`node probes/browser/page-states.ts`、`node probes/browser/v2-page-e2e.ts` 与 `pnpm probe:invariants`（第 5 支柱物理不变量）验证隔离 harness 真页面；L2 契约由 `checks/rules/client-contracts.ts`（11 规则，含 `no-unknown-icon-name` 与 `no-unlabeled-icon-button`）与 `pnpm probe:dsh-contract`（真 DSH `--dsw-*`/`SlotMap`/`ISidebarRight`）把关；视觉/人工可用性仍按 [首页浏览器检查单](../../../../docs/verification/VERIFICATION.md#首页浏览器检查单) 单列。

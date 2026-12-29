@@ -35,6 +35,8 @@
 | `no-unscoped-standalone-brand` | standalone 品牌槽位/title/favicon/selectPanel 须守卫 |
 | `no-client-chinese-reverse-translator` | 非 locale 客户端禁中文正则反译（用 i18n-codes） |
 | `no-conditional-hook-call` | 禁条件/循环分支内调用 React/自定义 Hook（Rules of Hooks） |
+| `no-unknown-icon-name` | `Icon` 的字面量/三元 `name` 必须在 `helpers.ts` `paths` 注册（防空白 SVG） |
+| `no-unlabeled-icon-button` | 纯图标 `<button>` 必带 `aria-label`/`aria-labelledby`/`title` |
 
 ## 其他确定性/活体门
 

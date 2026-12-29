@@ -375,8 +375,16 @@ async function main() {
   await screenshot('01-home.png')
 
   const expectedDataDir = snapshotProbe.dataDir ?? dataDir
+  const shortDataDir = expectedDataDir.replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop() || expectedDataDir
   const openedData = await clickButton(['Data & basis', '数据与口径'])
   if (!openedData) throw new Error('没有找到数据与口径入口')
+  await waitForText([shortDataDir])
+  const hasCopyDirBtn = await evaluate<boolean>(`Boolean(document.querySelector('[data-testid="copy-data-dir-btn"]'))`)
+  if (!hasCopyDirBtn) throw new Error('数据与口径抽屉缺少 copy-data-dir-btn 复制按钮')
+  await evaluate(`(() => {
+    const det = document.querySelector('.dbt-data-dir-details');
+    if (det && !det.hasAttribute('open')) det.querySelector('summary')?.click();
+  })()`)
   const dataText = await waitForText([expectedDataDir])
   if (!dataText.includes(expectedDataDir)) throw new Error('数据与口径抽屉没有显示当前数据目录')
   if (!dataText.includes('Read information') && !dataText.includes('读取信息')) throw new Error('数据与口径抽屉没有读取信息')

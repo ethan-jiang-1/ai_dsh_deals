@@ -5,6 +5,7 @@ import type {
   StructuredMessage,
 } from '../engine/i18n-codes.ts'
 import type { EvidenceLocator } from '../engine/ledger/contract.ts'
+import { formatCentsBig } from '../engine/money.ts'
 
 export const en = {
   panel: 'Business butler',
@@ -179,7 +180,7 @@ export const en = {
   rhythmFridayWhen: 'Fri 16:30',
   rhythmFridayTitle: 'Friday snapshot & review',
   rhythmFridayDesc: 'Pre-fill the Friday wrap-up draft; deals_snapshot only runs after your explicit confirmation.',
-  lagBannerPrefix: 'L1 source data lag:',
+  lagBannerPrefix: 'Meeting notes lag:',
   lagBannerCoveredUntil: 'covered through',
   lagBannerDays: 'days lag',
   reconTitle: 'Accounting AR reconciliation (separate book — excluded from gap/outstanding)',
@@ -345,9 +346,18 @@ export const en = {
   dockNoData: 'No ledger connected yet',
   dockNoDataHint: 'Attach a folder or check Settings',
   dockRefreshFailed: 'Refresh failed · keeping prior ledger',
-  dockTablesUnit: 'table(s)',
-  dockDocsUnit: 'note(s)',
-  dockConfigGear: 'Open data configuration',
+  dockRefreshTip: 'Re-read local business tables and meeting notes right now',
+  dockRefreshLastAt: 'Last read:',
+  dockReadonlyTip: 'Read-only: never writes back to ERP/CRM/mail or sends messages',
+  dockBoundaryTip: 'Business tables stay read-only; review rules can be customized safely',
+  dockPlusTip: 'Quick commands and deal anchors',
+  dockCompanionTip: 'Open or close the deal dossier and sandbox sidebar',
+  dockQuickLaunchTip: 'Quick-start a review or continue saved drafts',
+  dockDriftTip: 'Source tables changed since this thread was last read',
+  dockTablesUnit: 'tables',
+  dockTablesUnitOne: 'table',
+  dockDocsUnit: 'notes',
+  dockDocsUnitOne: 'note',
   dockCovTables: 'Ledger tables',
   dockCovL1: 'Notes & docs',
   dockCovSnap: 'Snapshots',
@@ -467,7 +477,7 @@ export const en = {
   intakeBridgeTag: 'More systems',
   intakeBridgeTitle: 'Other company systems',
   intakeBridgeDesc: 'Need ERP, finance books, mail, or unsure how to set up? Let the setup assistant guide you.',
-  intakeOpenAiBtn: 'Let AI help connect →',
+  intakeOpenAiBtn: 'Open setup guide →',
   intakeFootPrompt: 'Need custom company systems, field mapping, or safety checks?',
   intakeOpenItBtn: 'Advanced config bay →',
   bayTitle: 'Config bay',
@@ -577,6 +587,24 @@ export const en = {
   guideCardCountDeals: 'flagged',
   guideCardCountQuotes: 'quotes',
   guideCardCountDocs: 'files',
+  kpiSubTables: 'Core ledger CSV/XLSX tables',
+  kpiSubDocs: 'Meeting notes & signal docs',
+  kpiSubSnapshots: 'Weekly snapshots & rules file',
+  kpiSubSkipped: 'Skipped or unreadable items',
+  kpiSubSources: 'Local folder & connected apps',
+  rowsUnit: 'rows',
+  studioTrialNoChanges: 'Matches current rules (drag sliders to preview impact)',
+  coldstartDiagSummary: 'View missing file details',
+  dataDirCopyBtn: 'Copy path',
+  dataDirCopied: 'Copied',
+  dataDirDetailsLabel: 'Full local path',
+  exactFloorPriceNote: 'Exact tax-included floor',
+  sandboxPresetTip: 'Apply this value to preview margin and verdict live',
+  archParamKeyTip: 'Internal parameter key (for rule file export)',
+  archCheckInvariantTip: 'Hard floor rule (cannot be weakened)',
+  archCheckPolicyTip: 'Company rule (configurable action on fail)',
+  archInvariantCountLabel: 'Hard floors',
+  archPolicyCountLabel: 'Checks',
   lineageTablesTitle: 'Business tables',
   lineageDocsTitle: 'Notes & originals',
   lineageSnapshotsTitle: 'Snapshots & rules',
@@ -703,7 +731,7 @@ export const en = {
   hubTabSources: 'Sources',
   hubTabLineage: 'Read Files',
   hubTabRules: 'Deal Rules',
-  hubTabAdvanced: 'AI Setup & Advanced',
+  hubTabAdvanced: 'Advanced & Preview',
   hubReturnHome: '← Back to Deals',
   hubReturnSession: '← Back to Session',
   hubColdLineageDesc: 'Add your business tables to the local folder or connect office tools in Sources to inspect the read files here.',
@@ -715,7 +743,7 @@ export const en = {
   settingsOpenHubBtn: 'Open Data & Rules →',
   settingsQuickLineage: 'Read Files',
   settingsQuickRules: 'Deal Rules',
-  settingsQuickAdvanced: 'AI Setup & Advanced',
+  settingsQuickAdvanced: 'Advanced & Preview',
   intakeLocalCountsPrefix: 'Currently reading',
   intakeCloudHeading: 'Optional cloud office connectors',
   intakeCloudHint: 'Your local folder already covers full deal reviews. Install a cloud connector below only when you want direct read-only sync.',
@@ -987,7 +1015,7 @@ export const en = {
     riskPromiseBubbleLabel: 'Promise bubble',
     riskDecisionChainLabel: 'Decision chain gap',
     moneyStyle: 'en',
-    openStudioBtn: 'My standards & rules',
+    openStudioBtn: 'Data & Rules',
     calmPrefix: 'Running deals:',
     calmFocusPrefix: 'First check',
     calmRestPrefix: 'Remaining on track:',
@@ -1370,6 +1398,7 @@ export const en = {
           invalidStage: 'Current or previous snapshot stage is missing from rules.',
           overflow: 'Amount increase exceeded safe integer range.',
           change: 'Amount changed from {fromAmount} to {toAmount} ({rate}), stage from "{fromStage}" to "{toStage}".',
+          sameStage: 'Amount changed from {fromAmount} to {toAmount} ({rate}), stage stayed at "{fromStage}" with no progress.',
         },
         decision: {
           missing: 'Not yet seen: {missing}.',
@@ -1390,7 +1419,7 @@ export const en = {
         competitor: 'Competitor signals: signals table mentions competitor or price comparison in the last {days} days.',
         keyContact: 'Key contact lost: signals table shows key contact lost in the last {days} days.',
         promiseBubble: 'Promise bubble: no factual progress after the latest sales promise, and {days} days have passed.',
-        pipelineInflation: 'Pipeline inflation: amount rose ≥ {bps} bps with no stage progress vs the previous snapshot.',
+        pipelineInflation: 'Amount rose, stage flat: amount rose ≥ {pct} with no stage progress vs the previous snapshot.',
         decisionChain: 'Decision chain gap: decision maker seen or budget seen is "No".',
         healthRule: 'Health: {minRisks} flagged risks = Danger; fewer = Watch; no flagged risks but pending verification = Pending verification; otherwise Healthy.',
         evidenceOnly: 'Risk conclusions use only evidence verified against the original excerpt; risks without evidence are downgraded to pending verification.',
@@ -1549,7 +1578,7 @@ export const zh = {
   fusionQuickAskPlaceholder: '看简报顺手开口，或贴一段客户报价/纪要…',
   fusionQuickAskBtn: '问管家',
   fusionBadgeLinked: '条核查',
-  fusionBadgeDrifted: '底表变',
+  fusionBadgeDrifted: '底表变更',
   fusionBadgePending: '待拍板',
   fusionDigestAsOf: '口径',
   fusionDigestClosedHint: '底表显示该单已结案，建议手动归档收纳。',
@@ -1580,7 +1609,7 @@ export const zh = {
   rhythmFridayWhen: '周五 16:30',
   rhythmFridayTitle: '周五快照与复盘',
   rhythmFridayDesc: '预填复盘草稿，由你确认后再调用 deals_snapshot 写入本地周快照。',
-  lagBannerPrefix: 'L1 原始资料同步滞后：',
+  lagBannerPrefix: '沟通纪要同步滞后：',
   lagBannerCoveredUntil: '覆盖至',
   lagBannerDays: '天滞后',
   reconTitle: '财务会计应收对账（独立账本，不计入缺口或回款未回）',
@@ -1746,9 +1775,18 @@ export const zh = {
   dockNoData: '待连账本',
   dockNoDataHint: '放入文件夹或打开设置核对',
   dockRefreshFailed: '刷新失败 · 沿用旧账',
+  dockRefreshTip: '立即重新读取本机经营账表与沟通纪要',
+  dockRefreshLastAt: '上次读取：',
+  dockReadonlyTip: '只读边界：绝不写回业务系统、不发消息、不运行命令',
+  dockBoundaryTip: '业务账本保持只读；审单规矩与门槛可安全定制',
+  dockPlusTip: '插入快捷指令或商机锚点',
+  dockCompanionTip: '展开或收起右侧单据卷宗与试算台',
+  dockQuickLaunchTip: '快捷开启审单会话或继续未发送草稿',
+  dockDriftTip: '上次会话后底表已变更，建议重新核对',
   dockTablesUnit: '表已验',
+  dockTablesUnitOne: '表已验',
   dockDocsUnit: '纪要',
-  dockConfigGear: '进入高级配置',
+  dockDocsUnitOne: '纪要',
   dockCovTables: '经营账表',
   dockCovL1: '沟通纪要',
   dockCovSnap: '周快照',
@@ -1868,7 +1906,7 @@ export const zh = {
   intakeBridgeTag: '更多系统',
   intakeBridgeTitle: '接其他公司系统',
   intakeBridgeDesc: '要接自建客户系统、财务账套、企业邮箱，或不清楚怎么配？让助手一步步帮你接。',
-  intakeOpenAiBtn: '让 AI 帮我接 →',
+  intakeOpenAiBtn: '查看接入向导 →',
   intakeFootPrompt: '还要接自建系统、核对字段单位，或查看安全防线？',
   intakeOpenItBtn: '进入高级配置舱 →',
   bayTitle: '高级配置舱',
@@ -1978,6 +2016,24 @@ export const zh = {
   guideCardCountDeals: '单风险',
   guideCardCountQuotes: '笔报价',
   guideCardCountDocs: '份资料',
+  kpiSubTables: '已校验经营账表',
+  kpiSubDocs: '沟通纪要与文档',
+  kpiSubSnapshots: '周快照与口径规则文件',
+  kpiSubSkipped: '跳过或未读异常项',
+  kpiSubSources: '本机文件夹与已连应用',
+  rowsUnit: '行',
+  studioTrialNoChanges: '当前与默认规矩一致（拖动滑块实时对照）',
+  coldstartDiagSummary: '查看缺表详情',
+  dataDirCopyBtn: '复制路径',
+  dataDirCopied: '已复制',
+  dataDirDetailsLabel: '查看完整本机路径',
+  exactFloorPriceNote: '精确含税底线',
+  sandboxPresetTip: '点击填入该预设值，实时试算毛利与结论',
+  archParamKeyTip: '内部参数键（导出规则文件时使用）',
+  archCheckInvariantTip: '硬红线校验（禁止放宽或停用）',
+  archCheckPolicyTip: '公司规矩校验（可配置未通过时的处理）',
+  archInvariantCountLabel: '硬红线',
+  archPolicyCountLabel: '核查项',
   lineageTablesTitle: '经营账表',
   lineageDocsTitle: '沟通纪要与原件',
   lineageSnapshotsTitle: '周快照与口径规则',
@@ -2104,7 +2160,7 @@ export const zh = {
   hubTabSources: '资料接入',
   hubTabLineage: '已读资料',
   hubTabRules: '生意规矩',
-  hubTabAdvanced: 'AI 代配与高级',
+  hubTabAdvanced: '高级接入与预览',
   hubReturnHome: '← 返回眼前生意',
   hubReturnSession: '← 返回上次会话',
   hubColdLineageDesc: '将经营表格放入本机「生意管家」文件夹，或在「资料接入」连接办公资料后，即可在此核对全部已读文件与原件。',
@@ -2116,7 +2172,7 @@ export const zh = {
   settingsOpenHubBtn: '打开「资料与规程」 →',
   settingsQuickLineage: '已读资料',
   settingsQuickRules: '生意规矩',
-  settingsQuickAdvanced: 'AI 代配与高级',
+  settingsQuickAdvanced: '高级接入与预览',
   intakeLocalCountsPrefix: '当前已读',
   intakeCloudHeading: '更多可扩展办公来源（暂未启用）',
   intakeCloudHint: '目前仅靠本机资料文件夹就能完成全部审单；需要直连云端办公软件时，再按需安装启用对应连接器。',
@@ -2166,7 +2222,7 @@ export const zh = {
   bayBundleFailed: '连接失败',
   archLocale: 'zh',
   archHubTitle: '生意模型与口径',
-  archHubSubtitle: '显性呈现 6 类商业形态与通用兜底：怎么算账、公司红线、必谈条款与各阶段轻流程挂点一目了然。',
+  archHubSubtitle: '整理 6 类商业形态与通用兜底：怎么算账、公司红线、必谈条款与各阶段轻流程挂点一目了然。',
   archModelCountUnit: '类模型',
   archStageCountUnit: '个阶段',
   archOverlayDefault: '随包默认',
@@ -2388,7 +2444,7 @@ export const zh = {
     riskPromiseBubbleLabel: '承诺泡沫',
     riskDecisionChainLabel: '决策链缺口',
     moneyStyle: 'zh',
-    openStudioBtn: '我的标准与规程',
+    openStudioBtn: '资料与规程',
     calmPrefix: '眼下在跑',
     calmFocusPrefix: '先盯这几件',
     calmRestPrefix: '其余按节奏推进：',
@@ -2699,7 +2755,7 @@ export const zh = {
     remoteRow: '{provider} · 第 {row} 行',
     remoteParagraph: '{provider} · 第 {paragraph} 段',
     remoteDoc: '{provider} · 远端缓存原文',
-    snapshot: 'opportunities.{opportunityId}',
+    snapshot: '周快照 · {opportunityId}',
   },
   signalType: {
     'competitor-mention': '竞品提及',
@@ -2769,8 +2825,9 @@ export const zh = {
           missingInSnapshot: '上一份快照没有这单商机，无法比较。',
           invalidAmount: '当前金额或上一份快照金额无效，无法计算涨幅。',
           invalidStage: '当前或上一份快照的阶段不在规则中，无法判断阶段是否推进。',
-          overflow: '金额涨幅超出安全整数范围，无法判断 Pipeline 是否虚高。',
+          overflow: '金额涨幅超出安全整数范围，无法判断在谈金额是否虚高。',
           change: '金额从 {fromAmount} 变为 {toAmount}（{rate}），阶段从「{fromStage}」到「{toStage}」。',
+          sameStage: '金额从 {fromAmount} 变为 {toAmount}（{rate}），阶段仍停留在「{fromStage}」未推进。',
         },
         decision: {
           missing: '尚未见到：{missing}。',
@@ -2782,16 +2839,16 @@ export const zh = {
     assumption: {
       overview: {
         quarter: '季度：{quarter}；已签按签约日在本季的合同统计。',
-        highConfidence: '高置信在途：预计签约日在本季且阶段概率 ≥ {thresholdBps} bps 的在途商机金额，属于推断。',
+        highConfidence: '高置信在途：预计签约日在本季且阶段概率 ≥ {thresholdPct} 的在途商机金额，属于推断。',
         gapFormula: '缺口 = 本季目标 - 已签 - 高置信在途。',
-        stageProbabilities: '阶段概率（bps）：{entries}',
+        stageProbabilities: '阶段概率：{entries}',
       },
       health: {
         stagnation: '进度停滞：最近一次实质接触距 {asOf} 超过 {days} 天。',
         competitor: '竞品渗透：最近 {days} 天内信号表出现「竞品提及」或「比价」。',
         keyContact: '关键人失联：最近 {days} 天内信号表出现「关键人失联」。',
         promiseBubble: '承诺泡沫：最新「销售承诺」之后没有「事实进展」，且已过 {days} 天。',
-        pipelineInflation: 'Pipeline 虚高：对比上一份快照，金额涨幅 ≥ {bps} bps 且阶段未推进。',
+        pipelineInflation: '金额涨了但阶段没动：对比上一份快照，金额涨幅 ≥ {pct} 且阶段未推进。',
         decisionChain: '决策链缺口：已见决策人或已见预算口为「否」。',
         healthRule: '健康度：已发现风险达到 {minRisks} 项为危险，少于该数为观察；无任何已发现风险但有待核实为待核实，否则为健康。',
         evidenceOnly: '风险结论只采用通过原文摘录校验的证据；给不出证据的风险降至待核实。',
@@ -2842,7 +2899,7 @@ function formatTenthsBpsPct(bps: number): string {
 function formatBpsRate(bps: number, belowThreshold: boolean, thresholdBps: number | null, isEn: boolean): string {
   if (belowThreshold) {
     if (thresholdBps === null) return isEn ? 'just below threshold' : '略低于阈值'
-    return isEn ? `just below ${formatTenthsBpsPct(thresholdBps)}` : `略低于 ${thresholdBps} bps`
+    return isEn ? `just below ${formatTenthsBpsPct(thresholdBps)}` : `略低于 ${formatTenthsBpsPct(thresholdBps)}`
   }
   const prefix = bps > 0 ? '+' : ''
   return `${prefix}${formatTenthsBpsPct(bps)}`
@@ -2885,7 +2942,9 @@ export function formatStructuredMessage(
       resolved[k] = v
         .map((entry) => {
           const rec = entry as Readonly<Record<string, string | number | boolean | null>>
-          return `${formatStageLabel(String(rec.stage ?? ''), t)}=${String(rec.bps ?? '')}`
+          const bpsNum = typeof rec.bps === 'number' && Number.isSafeInteger(rec.bps) ? rec.bps : Number(rec.bps)
+          const pctText = Number.isSafeInteger(bpsNum) ? formatTenthsBpsPct(bpsNum) : String(rec.bps ?? '')
+          return `${formatStageLabel(String(rec.stage ?? ''), t)}=${isEn ? String(rec.bps ?? '') : pctText}`
         })
         .join(sep)
     } else if (k === 'items' && Array.isArray(v)) {
@@ -2927,6 +2986,12 @@ export function formatStructuredMessage(
       typeof params.thresholdBps === 'number' ? params.thresholdBps : null,
       isEn,
     )
+  }
+  if (typeof params.bps === 'number') {
+    resolved.pct = formatTenthsBpsPct(params.bps)
+  }
+  if (typeof params.thresholdBps === 'number') {
+    resolved.thresholdPct = formatTenthsBpsPct(params.thresholdBps)
   }
   if (Array.isArray(params.missing) && Array.isArray(params.unknown) && params.unknown.length > 0 && msg.code === 'risk.detail.decision.missing') {
     const base = interpolateTemplate(template, resolved)
@@ -3030,4 +3095,18 @@ export function formatRiskLabelById(riskId: string | undefined, fallback: string
     if (label && label !== RISK_LABEL_KEYS[riskId]) return label
   }
   return fallback
+}
+
+/** Formats an integer-cent raw string (e.g. "1200000000") in snapshot evidence tables. */
+export function formatRawCentsCell(raw: string, header: string, isSnapshot: boolean): string | null {
+  if (!isSnapshot || !/^-?\d+$/.test(raw.trim())) return null
+  const hLower = header.toLowerCase()
+  const isMoneyHeader = hLower.includes('amount') || hLower.includes('cents')
+    || hLower.includes('金额') || hLower.includes('应回') || hLower.includes('已回') || hLower.includes('未回')
+  if (!isMoneyHeader) return null
+  try {
+    return formatCentsBig(BigInt(raw.trim()), false)
+  } catch {
+    return null
+  }
 }

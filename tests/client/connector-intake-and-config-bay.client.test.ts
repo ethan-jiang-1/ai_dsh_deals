@@ -166,7 +166,7 @@ test('Issue 02 Layer A: Layer 1 seams and Layer 2 common intake pass 21-term zer
   }
   assert.equal(layer2Html.includes('Notion'), false, 'Layer 2 must omit Notion')
   assert.equal(layer2Html.includes('Linear'), false, 'Layer 2 must omit Linear')
-  assert.match(layer2Html, /让 AI 帮我接/)
+  assert.match(layer2Html, /查看接入向导/)
   assert.match(layer2Html, /高级配置舱/)
 
   // English mode Layer 2 has zero CJK UI chrome leaks (aside from literal filenames)

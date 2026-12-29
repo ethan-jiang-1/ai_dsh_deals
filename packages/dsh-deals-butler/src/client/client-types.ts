@@ -342,6 +342,8 @@ export type ClientStateSetter<S> = (value: S | ((prev: S) => S)) => void
 
 export interface ReactLike {
   createElement(type: unknown, props?: UnknownRecord | null, ...children: ClientChild[]): ClientElement
+  cloneElement?(element: ClientElement, props?: UnknownRecord | null, ...children: ClientChild[]): ClientElement
+  isValidElement?(value: unknown): boolean
   Fragment?: unknown
   useState<S>(initial: S | (() => S)): [S, ClientStateSetter<S>]
   useEffect(effect: () => void | (() => void), deps?: readonly unknown[]): void

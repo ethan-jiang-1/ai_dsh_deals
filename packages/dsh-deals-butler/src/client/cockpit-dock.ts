@@ -35,7 +35,8 @@ import {
   buildWeeklyCheckinPrompt,
   formatAnchorMention,
 } from './handoff-prompts.ts'
-import { formatCollectionRatio, formatMoney, formatPct, formatWanOrMissing, friendlyFileTitle, safeIntOrNull } from './helpers.ts'
+import { countPhrase, formatCollectionRatio, formatCompactMoney, formatDateTime, formatMoney, formatPct, friendlyFileTitle, safeIntOrNull } from './helpers.ts'
+import { formatRiskLabelById, formatStructuredMessage } from './locales.ts'
 import { collectSnapshotSources, type SnapshotSourceEntry } from './snapshot-summary.ts'
 import {
   SESSION_DESK_VIEW_ID,
@@ -172,7 +173,7 @@ export function createCockpitDock(
     launchDealsSession?: unknown
   },
 ) {
-  const { h, Badge, ConfidenceBadge, HealthBadge, VerdictBadge, Icon } = ui
+  const { h, Badge, ConfidenceBadge, HealthBadge, VerdictBadge, Icon, Tooltip } = ui
   const { useEffect, useState } = React
   const PortalPopover = createPortalPopover(React)
   const useRef: <T>(initial: T) => { current: T } = React.useRef
@@ -279,7 +280,7 @@ export function createCockpitDock(
         : isRealRefreshError
           ? t('dockRefreshFailed')
           : fusion.snapshot?.ok
-            ? `${coverage.tables} ${t('dockTablesUnit')} · ${coverage.l1} ${t('dockDocsUnit')}`
+            ? `${countPhrase(t, coverage.tables, 'dockTablesUnit', 'dockTablesUnitOne')} · ${countPhrase(t, coverage.l1, 'dockDocsUnit', 'dockDocsUnitOne')}`
             : t('dockNoDataHint')
 
       const isHubActive = activePanelId === CONFIG_HUB_PANEL_ID
@@ -305,6 +306,48 @@ export function createCockpitDock(
           .finally(() => setRefreshing(false))
       }
 
+      const dockTriggerTip = `${t('dockBoundaryTip')} · ${subLine}`
+      const lastReadText = fusion.snapshot?.generatedAt ? ` · ${t('dockRefreshLastAt')} ${formatDateTime(fusion.snapshot.generatedAt)}` : ''
+      const refreshTip = `${refreshDone ? t('refreshDone') : t('dockRefreshTip')}${lastReadText}`
+      const dockTriggerBtn = h('button', {
+        type: 'button',
+        className: `dbt-ledger-dock-trigger${isHubActive ? ' is-active' : ''}`,
+        'aria-current': isHubActive ? 'page' : undefined,
+        'aria-label': `${t('hubNavTitle')} · ${subLine}`,
+        onClick: () => openConfigHub('sources'),
+      },
+        wide
+          ? h('span', { className: 'dbt-ledger-dock-main' },
+            h('span', { className: 'dbt-ledger-dock-line1' },
+              h('span', { className: `dbt-ledger-icon-badge${isHubActive ? ' is-active' : ''}`, 'aria-hidden': true },
+                h(Icon, { name: 'sliders', size: 14 }),
+              ),
+              h('span', { className: 'dbt-ledger-dock-title' }, t('dockOpenStudio')),
+              h('span', { className: 'dbt-ledger-ro-chip' },
+                h(Icon, { name: 'lock', size: 10 }),
+                t('readonly'),
+              ),
+            ),
+            h('span', { className: 'dbt-ledger-dock-line2 dbt-tabular' },
+              h('span', { className: `dbt-ledger-dot is-${tone}`, 'aria-hidden': true }),
+              h('span', { className: 'dbt-ledger-dock-subtext' }, subLine),
+            ),
+          )
+          : h('span', { className: 'dbt-ledger-rail-icon' },
+            h(Icon, { name: 'sliders', size: 16 }),
+            h('span', { className: `dbt-ledger-rail-dot is-${tone}`, 'aria-hidden': true }),
+          ),
+      )
+
+      const refreshBtn = h('button', {
+        type: 'button',
+        className: `dbt-ledger-dock-action${refreshing ? ' is-spinning' : ''}${refreshDone ? ' is-done' : ''}`,
+        'data-testid': 'deals-ledger-quick-refresh',
+        'aria-label': refreshDone ? t('refreshDone') : t('refresh'),
+        disabled: refreshing,
+        onClick: handleRefresh,
+      }, h(Icon, { name: refreshDone ? 'check' : 'refresh', size: 13 }))
+
       return h('div', {
         className: `dbt-ledger-dock${wide ? '' : ' is-rail'}${isHubActive ? ' is-active' : ''}`,
         'data-testid': 'deals-ledger-dock',
@@ -312,56 +355,11 @@ export function createCockpitDock(
         'data-rail': wide ? 'false' : 'true',
       },
         h('div', { className: 'dbt-ledger-dock-row' },
-          h('button', {
-            type: 'button',
-            className: `dbt-ledger-dock-trigger${isHubActive ? ' is-active' : ''}`,
-            'aria-current': isHubActive ? 'page' : undefined,
-            'aria-label': `${t('hubNavTitle')} · ${subLine}`,
-            title: `${t('hubNavTitle')} · ${t('dockBoundaryHint')} · ${subLine}`,
-            onClick: () => openConfigHub('sources'),
-          },
-            wide
-              ? h('span', { className: 'dbt-ledger-dock-main' },
-                h('span', { className: 'dbt-ledger-dock-line1' },
-                  h('span', { className: `dbt-ledger-icon-badge${isHubActive ? ' is-active' : ''}`, 'aria-hidden': true },
-                    h(Icon, { name: 'sliders', size: 14 }),
-                  ),
-                  h('span', { className: 'dbt-ledger-dock-title' }, t('dockOpenStudio')),
-                  h('span', { className: 'dbt-ledger-ro-chip' },
-                    h(Icon, { name: 'lock', size: 10 }),
-                    t('readonly'),
-                  ),
-                ),
-                h('span', { className: 'dbt-ledger-dock-line2 dbt-tabular' },
-                  h('span', { className: `dbt-ledger-dot is-${tone}`, 'aria-hidden': true }),
-                  h('span', { className: 'dbt-ledger-dock-subtext' }, subLine),
-                ),
-              )
-              : h('span', { className: 'dbt-ledger-rail-icon' },
-                h(Icon, { name: 'sliders', size: 16 }),
-                h('span', { className: `dbt-ledger-rail-dot is-${tone}`, 'aria-hidden': true }),
-              ),
-          ),
+          Tooltip
+            ? h(Tooltip, { content: dockTriggerTip, placement: 'above', useDocumentPortal: props?.useDocumentPortal }, dockTriggerBtn)
+            : dockTriggerBtn,
           wide
-            ? h('button', {
-              type: 'button',
-              className: `dbt-ledger-dock-action${refreshing ? ' is-spinning' : ''}${refreshDone ? ' is-done' : ''}`,
-              'data-testid': 'deals-ledger-quick-refresh',
-              'aria-label': refreshDone ? t('refreshDone') : t('refresh'),
-              title: refreshDone ? t('refreshDone') : t('refresh'),
-              disabled: refreshing,
-              onClick: handleRefresh,
-            }, h(Icon, { name: refreshDone ? 'check' : 'refresh', size: 13 }))
-            : null,
-          wide
-            ? h('button', {
-              type: 'button',
-              className: 'dbt-ledger-dock-action',
-              'data-testid': 'deals-ledger-config-gear',
-              'aria-label': t('dockConfigGear'),
-              title: t('dockConfigGear'),
-              onClick: (ev: ClientEventLike) => { ev?.stopPropagation?.(); openConfigHub('advanced', 'ai') },
-            }, h(Icon, { name: 'settings', size: 13 }))
+            ? (Tooltip ? h(Tooltip, { content: refreshTip, placement: 'above', useDocumentPortal: props?.useDocumentPortal }, refreshBtn) : refreshBtn)
             : null,
         ),
         wide && sources.some((src) => typeof src.reconnectAction === 'function')
@@ -397,14 +395,14 @@ export function createCockpitDock(
           locale: ns,
         }, function DealsReadOnlyPermissionBadge(props: DockSlotProps) {
           const t = typeof props?.t === 'function' ? props.t : (k: string) => k
-          return h('span', {
+          const permBadge = h('span', {
             className: 'dbt-ro-perm-badge',
             'data-testid': 'deals-readonly-permission-badge',
-            title: t('permissionLockedTooltip'),
           },
             h(Icon, { name: 'lock', size: 12 }),
             t('permissionLockedLabel'),
           )
+          return Tooltip ? h(Tooltip, { content: t('permissionLockedTooltip'), placement: 'above', useDocumentPortal: props?.useDocumentPortal }, permBadge) : permBadge
         }) ?? null
         return () => {
           localDispose?.()
@@ -509,20 +507,24 @@ export function createCockpitDock(
         setOpen((v: boolean) => !v)
       }
 
+      const plusBtn = h('button', {
+        ref: triggerRef,
+        type: 'button',
+        className: 'dbt-input-plus-btn',
+        'data-testid': 'deals-input-plus-btn',
+        'aria-expanded': open,
+        'aria-haspopup': 'menu',
+        'aria-label': t('menuOpenAria'),
+        onClick: toggleMenu,
+      },
+        h(Icon, { name: 'book', size: 12 }),
+        h('span', null, t('menuQuickLabel')),
+      )
+
       return h('div', { className: 'dbt-input-menu-wrap' },
-        h('button', {
-          ref: triggerRef,
-          type: 'button',
-          className: 'dbt-input-plus-btn',
-          'data-testid': 'deals-input-plus-btn',
-          'aria-expanded': open,
-          'aria-haspopup': 'menu',
-          'aria-label': t('menuOpenAria'),
-          onClick: toggleMenu,
-        },
-          h(Icon, { name: 'book', size: 12 }),
-          h('span', null, t('menuQuickLabel')),
-        ),
+        Tooltip
+          ? h(Tooltip, { content: t('dockPlusTip'), placement: 'above', useDocumentPortal: props?.useDocumentPortal }, plusBtn)
+          : plusBtn,
         h(PortalPopover, {
           id: 'cockpit-input-menu',
           open,
@@ -592,7 +594,7 @@ export function createCockpitDock(
           if (res.ok) setExpandedNow(true)
         }
       }
-      return h('button', {
+      const companionBtn = h('button', {
         type: 'button',
         className: 'dbt-companion-btn',
         'data-testid': 'deals-companion-toggle-btn',
@@ -602,6 +604,7 @@ export function createCockpitDock(
         h(Icon, { name: 'sidebar', size: 13 }),
         t('companionToggleLabel'),
       )
+      return Tooltip ? h(Tooltip, { content: t('dockCompanionTip'), placement: 'above', useDocumentPortal: props?.useDocumentPortal }, companionBtn) : companionBtn
     }) ?? (() => {}))
 
     return () => { d1?.(); d2?.() }
@@ -761,12 +764,13 @@ export function createCockpitDock(
         switcherOptions.map((opt) => {
           const active = (opt.id === 'overview' && !deal && !quote && !collection)
             || (collectionKey ? opt.id === collectionKey : anchorId === opt.id)
-          return h('button', {
+          const chip = h('button', {
             key: opt.id,
             type: 'button',
             className: `dbt-dossier-chip${active ? ' is-active' : ''}`,
             onClick: () => setLocalAnchor(opt.id),
           }, opt.label)
+          return Tooltip ? h(Tooltip, { key: opt.id, content: opt.label, placement: 'below' }, chip) : chip
         }),
       )
 
@@ -778,8 +782,9 @@ export function createCockpitDock(
 
       const formatExecAmt = (cents: number | null | undefined): string => {
         if (cents === null || cents === undefined || !Number.isSafeInteger(cents)) return translate('confidence.missing')
-        if (isEnDossier) return formatMoney(cents)
-        return Math.abs(cents) >= 10_000_000 ? formatWanFromCents(cents) : formatMoney(cents)
+        return Math.abs(cents) >= 10_000_000
+          ? formatCompactMoney(cents, translate('confidence.missing'), isEnDossier ? 'en' : 'zh')
+          : formatMoney(cents)
       }
 
       const renderDealBody = (d: DockDeal) => {
@@ -788,13 +793,16 @@ export function createCockpitDock(
         const pending = risks.filter((r) => r?.stateCode === 'unverified')
         const clean = risks.filter((r) => r?.stateCode !== 'flagged' && r?.stateCode !== 'unverified')
         const bp = resolveBlueprint(resolveDealArchetypeId(d))
-        const renderRow = (r: DockRisk, idx: number) => h('div', { key: `${r.id}-${idx}`, className: 'dbt-dossier-risk-row' },
+        const renderRow = (r: DockRisk, idx: number) => {
+          const displayLabel = formatRiskLabelById(r.id, String(r.label ?? ''), translate)
+          const localizedDetail = r.detailMessage ? (formatStructuredMessage(r.detailMessage as Parameters<typeof formatStructuredMessage>[0], translate) || r.detail) : r.detail
+          return h('div', { key: `${r.id}-${idx}`, className: 'dbt-dossier-risk-row' },
           h('div', { className: 'dbt-dossier-risk-top' },
-            h('span', { className: 'dbt-dossier-risk-label' }, r.label),
+            h('span', { className: 'dbt-dossier-risk-label' }, displayLabel),
             h(Badge, { tone: r.stateCode === 'flagged' ? 'danger' : (r.stateCode === 'unverified' ? 'warn' : 'success') },
               isEnDossier ? localizeRiskState(r) : r.state),
           ),
-          r.detail ? h('p', { className: 'dbt-dossier-risk-detail' }, r.detail) : null,
+          localizedDetail ? h('p', { className: 'dbt-dossier-risk-detail' }, localizedDetail) : null,
           h('div', { className: 'dbt-dossier-risk-actions' },
             r.stateCode === 'unverified' && reconnectHook
               ? h('button', {
@@ -813,6 +821,7 @@ export function createCockpitDock(
               : null,
           ),
         )
+        }
         return h('div', { className: 'dbt-dossier-body' },
           bp ? h('div', { className: 'dbt-dossier-id-bar' },
             h('code', { className: 'dbt-canonical-id' }, bp.slug || `${bp.code}-${bp.id}`),
@@ -1673,22 +1682,22 @@ export function createCockpitDock(
             h('div', { className: 'dbt-desk-kpi' },
               h('span', { className: 'dbt-desk-kpi-label' }, translate('lineageTablesTitle')),
               h('strong', { className: 'dbt-desk-kpi-val' }, String(coverage.tables)),
-              h('span', { className: 'dbt-desk-kpi-meta' }, snapshot.asOf ?? '—'),
+              h('span', { className: 'dbt-desk-kpi-meta' }, translate('kpiSubTables')),
             ),
             h('div', { className: 'dbt-desk-kpi' },
               h('span', { className: 'dbt-desk-kpi-label' }, translate('lineageDocsTitle')),
               h('strong', { className: 'dbt-desk-kpi-val' }, String(coverage.l1)),
-              h('span', { className: 'dbt-desk-kpi-meta' }, snapshot.quarter ?? '—'),
+              h('span', { className: 'dbt-desk-kpi-meta' }, translate('kpiSubDocs')),
             ),
             h('div', { className: 'dbt-desk-kpi' },
               h('span', { className: 'dbt-desk-kpi-label' }, translate('lineageSnapshotsTitle')),
               h('strong', { className: 'dbt-desk-kpi-val' }, String(coverage.snapshots + (coverage.rulesOk ? 1 : 0))),
-              h('span', { className: 'dbt-desk-kpi-meta' }, coverage.rulesOk ? translate('dockRulesReady') : '—'),
+              h('span', { className: 'dbt-desk-kpi-meta' }, translate('kpiSubSnapshots')),
             ),
             h('div', { className: 'dbt-desk-kpi' },
               h('span', { className: 'dbt-desk-kpi-label' }, translate('settingsSourcesTitle')),
               h('strong', { className: 'dbt-desk-kpi-val' }, String(extraCount + 1)),
-              h('span', { className: 'dbt-desk-kpi-meta' }, extraCount > 0 ? translate('dockProtectedShort') : translate('dockLocalOnlyBadge')),
+              h('span', { className: 'dbt-desk-kpi-meta' }, translate('kpiSubSources')),
             ),
           )
           : h('div', { className: 'dbt-panel-card' },

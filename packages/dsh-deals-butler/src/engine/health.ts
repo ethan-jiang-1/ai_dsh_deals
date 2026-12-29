@@ -17,7 +17,7 @@ import { createEvidenceChecker, documentEvidence, snapshotEvidence, tableEvidenc
 import { loadContext, loadHybridIntakeConfig, sliceLoadedContext } from './ledger/context.ts'
 import { type WorkspaceLedger } from './ledger/workspace.ts'
 import { parseInteractionRecord, parseSignalRecord, summarizeOpportunityRecords, type ParsedOpportunityRecord } from './ledger/contract.ts'
-import { formatCents } from './money.ts'
+import { formatBps, formatCents } from './money.ts'
 import { roundedDivBig } from './quote-core.ts'
 import { RISK_LABELS } from './risks.ts'
 import { latestSnapshotBefore, sourceOfSnapshot } from './snapshot.ts'
@@ -464,18 +464,24 @@ async function evaluatePipelineInflation({ opportunity, snapshot, snapshotReason
   const increaseBps = Number(increaseBig)
   const exceedsThreshold = delta * 10000n >= prev * thresholdBps
   const rateText = !exceedsThreshold && increaseBps >= rules.risk.pipelineIncreaseBps
-    ? `略低于 ${rules.risk.pipelineIncreaseBps} bps`
-    : `${increaseBps >= 0 ? '+' : ''}${increaseBps} bps`
-  const detail = `金额从 ${formatCents(previous.amountCents)} 变为 ${formatCents(opportunity.amountCents)}（${rateText}），阶段从「${previous.stage}」到「${opportunity.stage}」。`
-  const detailMessage = structuredMessage('risk.detail.pipeline.change', {
-    fromCents: previous.amountCents,
-    toCents: opportunity.amountCents,
-    increaseBps,
-    belowThreshold: !exceedsThreshold && increaseBps >= rules.risk.pipelineIncreaseBps,
-    thresholdBps: rules.risk.pipelineIncreaseBps,
-    fromStage: previous.stage,
-    toStage: opportunity.stage,
-  })
+    ? `略低于 ${formatBps(rules.risk.pipelineIncreaseBps)}`
+    : `${increaseBps > 0 ? '+' : ''}${formatBps(increaseBps)}`
+  const sameStage = previous.stage === opportunity.stage
+  const detail = sameStage
+    ? `金额从 ${formatCents(previous.amountCents)} 变为 ${formatCents(opportunity.amountCents)}（${rateText}），阶段仍停留在「${opportunity.stage}」未推进。`
+    : `金额从 ${formatCents(previous.amountCents)} 变为 ${formatCents(opportunity.amountCents)}（${rateText}），阶段从「${previous.stage}」到「${opportunity.stage}」。`
+  const detailMessage = structuredMessage(
+    sameStage ? 'risk.detail.pipeline.sameStage' : 'risk.detail.pipeline.change',
+    {
+      fromCents: previous.amountCents,
+      toCents: opportunity.amountCents,
+      increaseBps,
+      belowThreshold: !exceedsThreshold && increaseBps >= rules.risk.pipelineIncreaseBps,
+      thresholdBps: rules.risk.pipelineIncreaseBps,
+      fromStage: previous.stage,
+      toStage: opportunity.stage,
+    },
+  )
   const evidence = [
     tableEvidence(opportunitiesTable, opportunity.record, { columns: ['商机ID', '金额', '阶段'] }),
     snapshotEvidence(snapshot.file, opportunity.id, previous),

@@ -97,6 +97,7 @@ export type RiskDetailMessageCode =
   | 'risk.detail.pipeline.invalidStage'
   | 'risk.detail.pipeline.overflow'
   | 'risk.detail.pipeline.change'
+  | 'risk.detail.pipeline.sameStage'
   | 'risk.detail.decision.missing'
   | 'risk.detail.decision.unknown'
   | 'risk.detail.decision.complete'

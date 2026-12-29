@@ -36,7 +36,7 @@ import { formatBpsCompactPct, formatBpsRoundedPct, formatEvidenceScopeLabel, for
 import { copyTextWithFeedback } from './interaction-primitives.ts'
 
 type TranslateFn = TranslatorFn
-type UiKit = Pick<UiPrimitives, 'h' | 'Badge' | 'Icon'>
+type UiKit = Pick<UiPrimitives, 'h' | 'Badge' | 'Icon'> & { readonly Tooltip?: UiPrimitives['Tooltip'] }
 
 type StudioPersistState =
   | { readonly status: 'idle' }
@@ -825,9 +825,14 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
                       },
                     },
                       h('span', { className: 'dbt-wf-step-title' }, isEn ? step.titleEn : step.titleZh),
-                      h('span', { className: 'dbt-tv-meta' },
-                        `🔒 ${step.invariantCheckCount}`,
-                        step.policyCheckCount > 0 ? ` · ⚖️ ${step.policyCheckCount}` : '',
+                      h('span', { className: 'dbt-tv-meta dbt-icon-label' },
+                        h(Icon, { name: 'lock', size: 11 }),
+                        `${t('archInvariantCountLabel')} ${step.invariantCheckCount}`,
+                        step.policyCheckCount > 0 ? h('span', { className: 'dbt-icon-label', style: { marginLeft: 4 } },
+                          '· ',
+                          h(Icon, { name: 'scale', size: 11 }),
+                          `${t('archPolicyCountLabel')} ${step.policyCheckCount}`,
+                        ) : null,
                       ),
                     )
                   }),
@@ -864,21 +869,35 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
                 ) : null,
                 activeV2Step.entryChecks.length > 0 ? h('div', { className: 'dbt-studio-kv' },
                   h('strong', null, t('wfAuditEntryChecks')),
-                  activeV2Step.entryChecks.map((chk: (typeof activeV2Step.entryChecks)[number]) => h('div', { key: chk.id, className: 'dbt-wf-check-row' },
-                    h('span', null, chk.lockLevel === 'invariant' ? '🔒 ' : '⚖️ ', isEn ? chk.labelEn : chk.labelZh),
-                    h(Badge, { tone: chk.lockLevel === 'invariant' ? 'muted' : 'brand' },
+                  activeV2Step.entryChecks.map((chk: (typeof activeV2Step.entryChecks)[number]) => {
+                    const badge = h(Badge, { tone: chk.lockLevel === 'invariant' ? 'muted' : 'brand' },
                       chk.lockLevel === 'invariant' ? t('wfAuditHardFloor') : t('wfAuditCompanyRule'),
-                    ),
-                  )),
+                    )
+                    const tip = t(chk.lockLevel === 'invariant' ? 'archCheckInvariantTip' : 'archCheckPolicyTip')
+                    return h('div', { key: chk.id, className: 'dbt-wf-check-row' },
+                      h('span', { className: 'dbt-icon-label' },
+                        h(Icon, { name: chk.lockLevel === 'invariant' ? 'lock' : 'scale', size: 12 }),
+                        isEn ? chk.labelEn : chk.labelZh,
+                      ),
+                      ui.Tooltip ? h(ui.Tooltip, { content: tip, placement: 'above' }, badge) : badge,
+                    )
+                  }),
                 ) : null,
                 activeV2Step.exitChecks.length > 0 ? h('div', { className: 'dbt-studio-kv' },
                   h('strong', null, t('wfAuditExitChecks')),
-                  activeV2Step.exitChecks.map((chk: (typeof activeV2Step.exitChecks)[number]) => h('div', { key: chk.id, className: 'dbt-wf-check-row' },
-                    h('span', null, chk.lockLevel === 'invariant' ? '🔒 ' : '⚖️ ', isEn ? chk.labelEn : chk.labelZh),
-                    h(Badge, { tone: chk.lockLevel === 'invariant' ? 'muted' : 'brand' },
+                  activeV2Step.exitChecks.map((chk: (typeof activeV2Step.exitChecks)[number]) => {
+                    const badge = h(Badge, { tone: chk.lockLevel === 'invariant' ? 'muted' : 'brand' },
                       chk.lockLevel === 'invariant' ? t('wfAuditHardFloor') : t('wfAuditCompanyRule'),
-                    ),
-                  )),
+                    )
+                    const tip = t(chk.lockLevel === 'invariant' ? 'archCheckInvariantTip' : 'archCheckPolicyTip')
+                    return h('div', { key: chk.id, className: 'dbt-wf-check-row' },
+                      h('span', { className: 'dbt-icon-label' },
+                        h(Icon, { name: chk.lockLevel === 'invariant' ? 'lock' : 'scale', size: 12 }),
+                        isEn ? chk.labelEn : chk.labelZh,
+                      ),
+                      ui.Tooltip ? h(ui.Tooltip, { content: tip, placement: 'above' }, badge) : badge,
+                    )
+                  }),
                 ) : null,
               ) : h('p', { className: 'dbt-detail-note' }, t('studioInspectorEmpty')),
             ),
@@ -979,17 +998,21 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
             h('strong', null,
               `${t('studioTrialTitle')}${!isEn && trialDeal?.title ? ` · ${trialDeal.title}` : (isEn && trialDeal?.dealId ? ` · ${trialDeal.dealId}` : '')}`,
             ),
-            h('div', { className: 'dbt-audit-delta-grid dbt-tabular' },
-              h('div', { className: 'dbt-audit-delta-col' },
-                h('span', { className: 'dbt-audit-delta-lbl' }, t('studioTrialBaseline')),
-                h('strong', null, `${verdictLabelOf(baseEval.verdict, t)} · ${formatCentsBig(baseEval.netProfitCents)}`),
+            !hasDraftEdits && baseEval.verdict === customEval.verdict && baseEval.netProfitCents === customEval.netProfitCents
+              ? h('p', { className: 'dbt-trial-neutral', 'data-testid': 'studio-trial-neutral' },
+                `${verdictLabelOf(baseEval.verdict, t)} · ${formatCentsBig(baseEval.netProfitCents)} — ${t('studioTrialNoChanges')}`,
+              )
+              : h('div', { className: 'dbt-audit-delta-grid dbt-tabular' },
+                h('div', { className: 'dbt-audit-delta-col' },
+                  h('span', { className: 'dbt-audit-delta-lbl' }, t('studioTrialBaseline')),
+                  h('strong', null, `${verdictLabelOf(baseEval.verdict, t)} · ${formatCentsBig(baseEval.netProfitCents)}`),
+                ),
+                h('div', { className: 'dbt-audit-delta-arrow', 'aria-hidden': true }, '→'),
+                h('div', { className: 'dbt-audit-delta-col is-locked' },
+                  h('span', { className: 'dbt-audit-delta-lbl' }, t('studioTrialCustom')),
+                  h('strong', null, `${verdictLabelOf(customEval.verdict, t)} · ${formatCentsBig(customEval.netProfitCents)}`),
+                ),
               ),
-              h('div', { className: 'dbt-audit-delta-arrow', 'aria-hidden': true }, '→'),
-              h('div', { className: 'dbt-audit-delta-col is-locked' },
-                h('span', { className: 'dbt-audit-delta-lbl' }, t('studioTrialCustom')),
-                h('strong', null, `${verdictLabelOf(customEval.verdict, t)} · ${formatCentsBig(customEval.netProfitCents)}`),
-              ),
-            ),
           ) : null,
 
           h('div', { className: 'dbt-arch-thresholds' },
@@ -1005,7 +1028,11 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
                 h('label', { htmlFor: inputId, className: 'dbt-arch-field-label' },
                   h('span', { className: 'dbt-arch-field-title-wrap' },
                     h('span', null, labelText),
-                    h('code', { className: 'dbt-arch-param-key', 'data-testid': `arch-param-key-${key}` }, key),
+                    ui.Tooltip
+                      ? h(ui.Tooltip, { content: `${t('archParamKeyTip')}: ${key}`, placement: 'above' },
+                        h('code', { className: 'dbt-arch-param-key', 'data-testid': `arch-param-key-${key}` }, key),
+                      )
+                      : h('code', { className: 'dbt-arch-param-key', 'data-testid': `arch-param-key-${key}` }, key),
                   ),
                   h('span', { className: 'dbt-arch-field-cur dbt-tabular' }, formatThresholdValue(curVal, range.unit, isEn)),
                 ),
@@ -1078,14 +1105,20 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
             primaryV2Wf.v2Summary.steps.flatMap((step: (typeof v2Steps)[number]) => step.exitChecks.map((chk: (typeof v2Steps)[number]['exitChecks'][number]) => {
               if (chk.lockLevel === 'invariant') {
                 return h('div', { key: `${step.stepId}-${chk.id}`, className: 'dbt-wf-check-row is-locked' },
-                  h('span', null, `🔒 ${isEn ? chk.labelEn : chk.labelZh}`),
+                  h('span', { className: 'dbt-icon-label' },
+                    h(Icon, { name: 'lock', size: 12 }),
+                    isEn ? chk.labelEn : chk.labelZh,
+                  ),
                   h(Badge, { tone: 'muted' }, t('studioLockedFloorNote')),
                 )
               }
               const curAction = policyEditsForSelected[chk.id]
                 ?? (chk.onFail === 'escalate-boss' ? 'escalate-boss' : 'downgrade-unverified')
               return h('div', { key: `${step.stepId}-${chk.id}`, className: 'dbt-wf-check-row' },
-                h('span', null, `⚖️ ${isEn ? chk.labelEn : chk.labelZh}`),
+                h('span', { className: 'dbt-icon-label' },
+                  h(Icon, { name: 'scale', size: 12 }),
+                  isEn ? chk.labelEn : chk.labelZh,
+                ),
                 h('select', {
                   className: 'dbt-select',
                   'aria-label': isEn ? chk.labelEn : chk.labelZh,

@@ -1421,6 +1421,13 @@ export function apply(ctx) {
         if (!redteamCollapsed) throw new Error('IT Console firewall 6 red-team checks must be collapsed by default')
         await browser.evaluate(`document.querySelector('[data-testid="bay-redteam-details"] > summary')?.click()`)
         await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="bay-redteam-details"]')?.open)`, { timeoutMs: 2000, intervalMs: 50, label: 'redteam details open' })
+        const overlayCollapsed = await browser.evaluate<boolean>(`(() => {
+          const det = document.querySelector('[data-testid="bay-overlay-details"]');
+          return Boolean(det && det.open === false);
+        })()`)
+        if (!overlayCollapsed) throw new Error('IT Console hardened overlay card must be collapsed by default')
+        await browser.evaluate(`document.querySelector('[data-testid="bay-overlay-details"] > summary')?.click()`)
+        await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="bay-overlay-details"]')?.open)`, { timeoutMs: 2000, intervalMs: 50, label: 'overlay details open' })
         const expandedFwText = await browser.evaluate<string>(`document.querySelector('[data-testid="bay-it-pane"]')?.innerText ?? ''`)
         if (!expandedFwText.includes('真引擎拦截') || !expandedFwText.includes('dsh-mcp-client') || !expandedFwText.includes('maxInstructionBytes: 1')) {
           throw new Error('IT Console firewall tab missing real-engine label or hardened dsh-mcp-client overlay')

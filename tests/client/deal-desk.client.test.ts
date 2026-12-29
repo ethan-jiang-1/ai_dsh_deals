@@ -339,7 +339,7 @@ test('V8.2 adversarial guards: z-index above drawer backdrop, snapshot cents exc
 
   // Wallet tile negotiatingTotalCents (¥3300万) must match displayed negotiating card amounts (OPP-1101 shows ¥1200万)
   const homeHtml = render(React.createElement(HomeView, { t: tZh, data, error: null, loading: false, onRefresh: () => {} }))
-  assert.match(homeHtml, /data-testid="v8-deal-card-OPP-1101"[\s\S]{0,600}¥1200万/, 'OPP-1101 card right amount must match canonical negotiatingTotalCents basis (¥1200万)')
+  assert.match(homeHtml, /data-testid="v8-deal-card-OPP-1101"(?:(?!<\/button>)[\s\S])*¥1200万/, 'OPP-1101 card right amount must match canonical negotiatingTotalCents basis (¥1200万)')
 
   // Small unquoted deal (¥10万) must NOT force 100 person-days in rough sandbox
   const smallDeal = { ...data.dealBoard.deals.find((d: { id: string }) => d.id === 'OPP-1104')!, amountCents: 10_000_000 }

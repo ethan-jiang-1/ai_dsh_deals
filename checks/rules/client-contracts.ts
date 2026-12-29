@@ -45,6 +45,8 @@ export const CLIENT_CONTRACT_RULE_IDS = [
   'no-unscoped-standalone-brand',
   'no-client-chinese-reverse-translator',
   'no-conditional-hook-call',
+  'no-unknown-icon-name',
+  'no-unlabeled-icon-button',
 ] as const
 
 export type ClientContractRuleId = (typeof CLIENT_CONTRACT_RULE_IDS)[number]
@@ -57,6 +59,7 @@ export interface ClientContractsReport {
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const CLIENT_DIR_REL = 'packages/dsh-deals-butler/src/client'
 const STYLES_REL = `${CLIENT_DIR_REL}/styles.ts`
+const HELPERS_REL = `${CLIENT_DIR_REL}/helpers.ts`
 const INTERACTION_PRIMITIVES_REL = `${CLIENT_DIR_REL}/interaction-primitives.ts`
 const DSH_BRIDGE_REL = `${CLIENT_DIR_REL}/dsh-bridge.ts`
 const CONNECTOR_MODEL_REL = `${CLIENT_DIR_REL}/connector-model.ts`
@@ -157,6 +160,93 @@ function collectDefinedDbtClasses(stylesText: string): Set<string> {
     }
   }
   return defined
+}
+
+function collectRegisteredIconNames(helpersText: string): Set<string> {
+  const names = new Set<string>()
+  const sf = parseTs(HELPERS_REL, helpersText)
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isFunctionDeclaration(node)
+      && node.name?.text === 'Icon'
+      && node.body
+    ) {
+      const scanBody = (inner: ts.Node): void => {
+        if (
+          ts.isVariableDeclaration(inner)
+          && ts.isIdentifier(inner.name)
+          && inner.name.text === 'paths'
+          && inner.initializer
+          && ts.isObjectLiteralExpression(inner.initializer)
+        ) {
+          for (const prop of inner.initializer.properties) {
+            const key = propNameText(prop.name)
+            if (key) names.add(key)
+          }
+          return
+        }
+        ts.forEachChild(inner, scanBody)
+      }
+      scanBody(node.body)
+      return
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(sf)
+  return names
+}
+
+function isElementCreateCall(node: ts.CallExpression): boolean {
+  const callee = stripExprParens(node.expression)
+  if (ts.isIdentifier(callee)) return callee.text === 'h' || callee.text === 'createElement'
+  if (ts.isPropertyAccessExpression(callee)) return callee.name.text === 'createElement'
+  return false
+}
+
+function isIconCall(node: ts.Expression): boolean {
+  const clean = stripExprParens(node)
+  if (!ts.isCallExpression(clean) || !isElementCreateCall(clean)) return false
+  const tag = clean.arguments[0]
+  if (!tag) return false
+  const cleanTag = stripExprParens(tag)
+  return (ts.isIdentifier(cleanTag) && cleanTag.text === 'Icon')
+    || (ts.isPropertyAccessExpression(cleanTag) && cleanTag.name.text === 'Icon')
+}
+
+function extractStringBranches(expr: ts.Expression, out: Array<{ readonly value: string; readonly pos: number }>): void {
+  const clean = stripExprParens(expr)
+  if (ts.isStringLiteral(clean) || ts.isNoSubstitutionTemplateLiteral(clean)) {
+    out.push({ value: clean.text, pos: clean.getStart() })
+    return
+  }
+  if (ts.isConditionalExpression(clean)) {
+    extractStringBranches(clean.whenTrue, out)
+    extractStringBranches(clean.whenFalse, out)
+    return
+  }
+  if (ts.isBinaryExpression(clean)) {
+    const op = clean.operatorToken.kind
+    if (op === ts.SyntaxKind.BarBarToken || op === ts.SyntaxKind.QuestionQuestionToken) {
+      extractStringBranches(clean.left, out)
+      extractStringBranches(clean.right, out)
+    }
+  }
+}
+
+function isEmptyElementArg(expr: ts.Expression): boolean {
+  const clean = stripExprParens(expr)
+  if (
+    clean.kind === ts.SyntaxKind.NullKeyword
+    || clean.kind === ts.SyntaxKind.FalseKeyword
+    || clean.kind === ts.SyntaxKind.TrueKeyword
+    || (ts.isIdentifier(clean) && clean.text === 'undefined')
+  ) {
+    return true
+  }
+  if ((ts.isStringLiteral(clean) || ts.isNoSubstitutionTemplateLiteral(clean)) && clean.text.trim() === '') {
+    return true
+  }
+  return false
 }
 
 function checkRootDbtTokenFreeze(
@@ -825,6 +915,10 @@ export function verifyClientContracts(
   const definedDbtClasses = existsSync(stylesAbs)
     ? collectDefinedDbtClasses(readFileSync(stylesAbs, 'utf8'))
     : new Set<string>()
+  const helpersAbs = join(root, HELPERS_REL)
+  const registeredIconNames = existsSync(helpersAbs)
+    ? collectRegisteredIconNames(readFileSync(helpersAbs, 'utf8'))
+    : new Set<string>()
 
   const allFiles = options.files !== undefined
     ? [...new Set(options.files.map((rel) => resolve(root, rel)).filter((abs) => existsSync(abs)))].sort()
@@ -1102,6 +1196,48 @@ export function verifyClientContracts(
 
         if (isClient) {
           if (ts.isCallExpression(node)) {
+            if (isElementCreateCall(node) && node.arguments.length >= 2) {
+              const firstArg = stripExprParens(node.arguments[0]!)
+              const propsArg = stripExprParens(node.arguments[1]!)
+              if (registeredIconNames.size > 0 && ts.isIdentifier(firstArg) && firstArg.text === 'Icon' && ts.isObjectLiteralExpression(propsArg)) {
+                const nameProp = hasObjectProp(propsArg, 'name')
+                if (nameProp && ts.isPropertyAssignment(nameProp)) {
+                  const branches: Array<{ readonly value: string; readonly pos: number }> = []
+                  extractStringBranches(nameProp.initializer, branches)
+                  for (const branch of branches) {
+                    if (!registeredIconNames.has(branch.value)) {
+                      fail('no-unknown-icon-name', rel, lineOf(sf, branch.pos), `Icon name "${branch.value}" 未在 helpers.ts paths 注册（会导致空白 SVG）`)
+                    }
+                  }
+                }
+              }
+              if (
+                (ts.isStringLiteral(firstArg) || ts.isNoSubstitutionTemplateLiteral(firstArg))
+                && firstArg.text === 'button'
+                && ts.isObjectLiteralExpression(propsArg)
+                && !propsArg.properties.some((prop) => ts.isSpreadAssignment(prop))
+              ) {
+                const children = node.arguments.slice(2)
+                if (
+                  children.length > 0
+                  && children.some((child) => isIconCall(child))
+                  && children.every((child) => isIconCall(child) || isEmptyElementArg(child))
+                ) {
+                  const labelProp = hasObjectProp(propsArg, 'aria-label')
+                    ?? hasObjectProp(propsArg, 'aria-labelledby')
+                    ?? hasObjectProp(propsArg, 'title')
+                  const isEmptyLabel = !labelProp
+                    || (ts.isPropertyAssignment(labelProp) && (
+                      labelProp.initializer.kind === ts.SyntaxKind.UndefinedKeyword
+                      || (ts.isIdentifier(labelProp.initializer) && labelProp.initializer.text === 'undefined')
+                      || ((ts.isStringLiteral(labelProp.initializer) || ts.isNoSubstitutionTemplateLiteral(labelProp.initializer)) && labelProp.initializer.text.trim() === '')
+                    ))
+                  if (isEmptyLabel) {
+                    fail('no-unlabeled-icon-button', rel, lineOf(sf, node.getStart(sf)), '纯图标 <button> 缺少有效 aria-label 或 tooltip/title，无法被读屏或鼠标悬停识别')
+                  }
+                }
+              }
+            }
             const slotName = extractSlotNameFromCall(node)
             if (slotName !== null && STANDALONE_ONLY_SLOTS.has(slotName) && !isStandaloneGuarded(node, sf)) {
               fail('no-unscoped-standalone-brand', rel, lineOf(sf, node.getStart(sf)), `槽位 "${slotName}" 仅允许在 standalone 模式下经 createStandaloneSlotController 或 shellMode === 'standalone' 守卫注册`)

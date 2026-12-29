@@ -39,7 +39,7 @@ import {
   type DialogFocusableLike,
 } from './dialog-focus-trap.ts'
 import { buildDriftFollowupPrompt, buildWeeklyCheckinPrompt } from './handoff-prompts.ts'
-import { formatMoney, formatWanOrMissing } from './helpers.ts'
+import { formatCompactMoney } from './helpers.ts'
 import { launchDealsSession } from './session-bridge.ts'
 import { createStandaloneSlotController, openRightbarTab, resolveInitializedWorkspaceId } from './dsh-bridge.ts'
 import {
@@ -131,8 +131,8 @@ function isActiveDealsSession(s: FusionSessionSummaryLike | null | undefined): b
   return !(s.blank === true && !s.projectionValues?.dealsMatter?.hasTurns && !s.running)
 }
 
-export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h' | 'Icon'>, store: ReturnType<typeof createSessionFusionStore>) {
-  const { h, Icon } = ui
+export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h' | 'Icon'> & { readonly Tooltip?: UiPrimitives['Tooltip'] }, store: ReturnType<typeof createSessionFusionStore>) {
+  const { h, Icon, Tooltip } = ui
   const { useEffect, useState } = React
   const PortalPopover = createPortalPopover(React)
   const useRef: <T>(initial: T) => { current: T } = React.useRef
@@ -318,6 +318,20 @@ export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h'
         void openFreshDealsSession(ctx, binding, item.prompt || undefined)
       }
 
+      const quickLaunchBtn = h('button', {
+        ref: triggerRef,
+        type: 'button',
+        className: `dbt-quick-launch-btn${wide ? '' : ' is-rail'}`,
+        'data-testid': 'deals-quick-launch-trigger',
+        'aria-expanded': menuOpen,
+        'aria-haspopup': 'menu',
+        'aria-label': t('quickLaunchAria'),
+        onClick: toggleQuickLaunch,
+      },
+        h('span', { 'aria-hidden': true }, '⚡'),
+        hasDraftDot ? h('span', { className: 'dbt-quick-launch-dot', 'data-testid': 'deals-quick-launch-dot', 'aria-hidden': true }) : null,
+      )
+
       return h('div', { className: `dbt-session-split${wide ? '' : ' is-rail'}` },
         h('div', {
           className: 'dbt-new-session-guard',
@@ -325,20 +339,9 @@ export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h'
           'data-deals-new-session-label': t('fusionNewSessionAria'),
           onClickCapture: handleClick,
         }, props?.children ?? null),
-        h('button', {
-          ref: triggerRef,
-          type: 'button',
-          className: `dbt-quick-launch-btn${wide ? '' : ' is-rail'}`,
-          'data-testid': 'deals-quick-launch-trigger',
-          'aria-expanded': menuOpen,
-          'aria-haspopup': 'menu',
-          'aria-label': t('quickLaunchAria'),
-          title: t('quickLaunchAria'),
-          onClick: toggleQuickLaunch,
-        },
-          h('span', { 'aria-hidden': true }, '⚡'),
-          hasDraftDot ? h('span', { className: 'dbt-quick-launch-dot', 'data-testid': 'deals-quick-launch-dot', 'aria-hidden': true }) : null,
-        ),
+        Tooltip
+          ? h(Tooltip, { content: t('dockQuickLaunchTip'), placement: 'right', useDocumentPortal: props?.useDocumentPortal }, quickLaunchBtn)
+          : quickLaunchBtn,
         h(PortalPopover, {
           id: 'session-fusion-popover',
           open: menuOpen,
@@ -517,7 +520,7 @@ export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h'
       const isEnLauncher = translate('archLocale') === 'en'
       const gapDisplay = figures?.gapCents === null || figures?.gapCents === undefined
         ? translate('confidence.missing')
-        : (isEnLauncher ? formatMoney(figures.gapCents) : formatWanFromCents(figures.gapCents))
+        : formatCompactMoney(figures.gapCents, translate('confidence.missing'), isEnLauncher ? 'en' : 'zh')
       const rejectQuotes = Array.isArray(snapshot?.quotes?.quotes)
         ? snapshot.quotes.quotes.filter((q) => (q as { readonly verdictCode?: string }).verdictCode === 'reject').length
         : 0
@@ -795,7 +798,7 @@ export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h'
       const isEnPanel = translate('archLocale') === 'en'
       const fmtPanelAmt = (cents: unknown) => (cents === null || cents === undefined
         ? translate('confidence.missing')
-        : (isEnPanel ? formatMoney(cents) : formatWanOrMissing(cents, translate('confidence.missing'))))
+        : formatCompactMoney(cents, translate('confidence.missing'), isEnPanel ? 'en' : 'zh'))
       const snapGap = snap.overview?.figures?.gapCents
       const snapFlagged = typeof snap.health?.flaggedDealCount === 'number' ? snap.health.flaggedDealCount : (snap.health?.attention ?? []).length
       const snapQuotes = snap.quotes?.quotes ?? []
@@ -1237,9 +1240,10 @@ export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h'
       const matter = summary?.projectionValues?.dealsMatter ?? null
       if (!isSessionDrifted(matter, snap)) return null
       const translate = typeof props?.t === 'function' ? props.t : (k: string) => k
-      return h('span', { className: 'dbt-sb-drift-chip', 'data-testid': 'deals-row-drift' },
+      const driftChip = h('span', { className: 'dbt-sb-drift-chip', 'data-testid': 'deals-row-drift' },
         translate('fusionBadgeDrifted'),
       )
+      return Tooltip ? h(Tooltip, { content: translate('dockDriftTip'), placement: 'above' }, driftChip) : driftChip
     }) ?? (() => {}))
   }
 

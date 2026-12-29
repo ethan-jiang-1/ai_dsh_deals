@@ -11,6 +11,7 @@ import {
 } from '../engine/i18n-codes.ts'
 import type { EvidenceLocator } from '../engine/ledger/contract.ts'
 import { formatWanFromCents } from '../engine/quote-core.ts'
+import { createPortalTooltip, type PortalTooltipComponent } from './interaction-primitives.ts'
 import {
   en,
   formatEvidenceLocatorObject,
@@ -426,9 +427,8 @@ export function createUiPrimitives(React: ReactLike) {
         ['path', { d: 'M9 22a9.5 9.5 0 0 0 16.7 2.5L28 22', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', fill: 'none' }],
         ['path', { d: 'M28 27v-5h-5', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', fill: 'none' }],
       ],
-      settings: [
-        ['circle', { cx: 18, cy: 18, r: 4.5, stroke: 'currentColor', strokeWidth: 2 }],
-        ['path', { d: 'M18 7v3M18 26v3M7 18h3M26 18h3M10.2 10.2l2.2 2.2M23.6 23.6l2.2 2.2M25.8 10.2l-2.2 2.2M12.4 23.6l-2.2 2.2', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' }],
+      check: [
+        ['path', { d: 'm9.5 18.5 5.8 5.8L26.5 12.5', stroke: 'currentColor', strokeWidth: 2.2, strokeLinecap: 'round', strokeLinejoin: 'round', fill: 'none' }],
       ],
       sidebar: [
         ['rect', { x: 6, y: 8, width: 24, height: 20, rx: 3, stroke: 'currentColor', strokeWidth: 2 }],
@@ -447,6 +447,10 @@ export function createUiPrimitives(React: ReactLike) {
         ['circle', { cx: 23, cy: 18, r: 2.8, fill: 'currentColor' }],
         ['circle', { cx: 16, cy: 25, r: 2.8, fill: 'currentColor' }],
       ],
+      scale: [
+        ['path', { d: 'M18 7v22M11 29h14M9 12h18', stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round', fill: 'none' }],
+        ['path', { d: 'm9 12-4 9h8l-4-9ZM27 12l-4 9h8l-4-9Z', stroke: 'currentColor', strokeWidth: 1.8, strokeLinejoin: 'round', fill: 'none' }],
+      ],
     }
     const children = (paths[name] ?? []).map(([tag, attrs], index) => h(tag, { key: index, ...attrs }))
     return h('svg', {
@@ -461,7 +465,8 @@ export function createUiPrimitives(React: ReactLike) {
     }, children)
   }
 
-  return { h, Badge, ConfidenceBadge, HealthBadge, VerdictBadge, Icon }
+  const Tooltip: PortalTooltipComponent = createPortalTooltip(React)
+  return { h, Badge, ConfidenceBadge, HealthBadge, VerdictBadge, Icon, Tooltip }
 }
 
 export type UiPrimitives = ReturnType<typeof createUiPrimitives>

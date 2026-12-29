@@ -7,7 +7,7 @@ import type {
   UnknownRecord,
 } from './client-types.ts'
 import type { ConnectorOverlayStore } from './connector-model.ts'
-import type { UiPrimitives } from './helpers.ts'
+import { countPhrase, type UiPrimitives } from './helpers.ts'
 import { collectSnapshotSources } from './snapshot-summary.ts'
 
 /**
@@ -32,7 +32,7 @@ export function createConnectorIntakeView(React: ReactLike, ui: Pick<UiPrimitive
     const connectedCount = bossApps.filter((item) => item.phase === 'connected').length
     const collected = snapshot?.ok ? collectSnapshotSources(snapshot) : null
     const localCountText = collected
-      ? `${t('intakeLocalCountsPrefix')} ${collected.tables.length} ${t('dockTablesUnit')} · ${collected.docs.length} ${t('dockDocsUnit')}`
+      ? `${t('intakeLocalCountsPrefix')} ${countPhrase(t, collected.tables.length, 'dockTablesUnit', 'dockTablesUnitOne')} · ${countPhrase(t, collected.docs.length, 'dockDocsUnit', 'dockDocsUnitOne')}`
       : null
 
     const content = h('div', {
@@ -133,26 +133,26 @@ export function createConnectorIntakeView(React: ReactLike, ui: Pick<UiPrimitive
             ),
             h('strong', { className: 'dbt-intake-card-title' }, t('intakeBridgeTitle')),
             h('p', { className: 'dbt-intake-card-desc' }, t('intakeBridgeDesc')),
-            h('button', {
-              type: 'button',
-              className: 'dbt-btn dbt-btn-primary',
-              'data-testid': 'intake-open-ai-btn',
-              onClick: () => connectorStore.openConfigBay('ai'),
-            }, t('intakeOpenAiBtn')),
+            h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 'auto' } },
+              h('button', {
+                type: 'button',
+                className: 'dbt-btn dbt-btn-primary',
+                'data-testid': 'intake-open-ai-btn',
+                onClick: () => connectorStore.openConfigBay('ai'),
+              }, t('intakeOpenAiBtn')),
+              h('button', {
+                type: 'button',
+                className: 'dbt-btn dbt-btn-ghost',
+                'data-testid': 'intake-open-it-btn',
+                onClick: () => connectorStore.openConfigBay('it'),
+              }, t('intakeOpenItBtn')),
+            ),
           ),
         ),
 
-        h('div', { className: 'dbt-overlay-foot' },
+        !inline ? h('div', { className: 'dbt-overlay-foot' },
           h('span', { className: 'dbt-detail-note' }, t('intakeFootPrompt')),
-          h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
-            h('button', {
-              type: 'button',
-              className: 'dbt-btn',
-              'data-testid': 'intake-open-it-btn',
-              onClick: () => connectorStore.openConfigBay('it'),
-            }, t('intakeOpenItBtn')),
-          ),
-        ),
+        ) : null,
     )
 
     if (inline) return content

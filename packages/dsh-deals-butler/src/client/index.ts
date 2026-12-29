@@ -1,4 +1,4 @@
-import { en, zh } from './locales.ts'
+import { en, formatRiskLabelById, zh } from './locales.ts'
 import { CSS, SHELL_CSS } from './styles.ts'
 import { createMainViewPersistenceController, createStandaloneSlotController } from './dsh-bridge.ts'
 import {
@@ -248,7 +248,7 @@ window.__ModuleLoader__.load({
       ? (<T,>(initial: T) => React.useRef!(initial))
       : (<T,>(initial: T) => ({ current: initial }))
     const ui = createUiPrimitives(React)
-    const { h, Badge, ConfidenceBadge, HealthBadge, VerdictBadge, Icon } = ui
+    const { h, Badge, ConfidenceBadge, HealthBadge, VerdictBadge, Icon, Tooltip } = ui
     const { QuoteSandboxPanel } = createSandboxComponents(React, ui)
     const { DealCanvasPanel } = createDealCanvasComponents(React, ui)
     const { DealBoardHome, Day0ColdStart } = createDealBoardViews(React, ui)
@@ -340,9 +340,10 @@ window.__ModuleLoader__.load({
     }
 
     function EvidenceButton({ t, id, onClick, label }: { readonly t: TranslatorFn; readonly id?: string; readonly onClick: () => void; readonly label?: string }) {
-      return h('button', { id, type: 'button', className: 'dbt-evidence-btn', onClick },
+      const text = label ?? t('evidence')
+      return h('button', { id, type: 'button', className: 'dbt-evidence-btn', 'aria-label': text, onClick },
         h(Icon, { name: 'doc' }),
-        label ?? t('evidence'),
+        text,
       )
     }
 
@@ -539,11 +540,11 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function dealGroups(deal: HomeDealItem | null | undefined, pendingOnly = false) {
+    function dealGroups(deal: HomeDealItem | null | undefined, pendingOnly = false, t?: TranslatorFn) {
       return (deal?.risks ?? [])
         .filter((risk) => !pendingOnly || risk.stateCode === 'unverified')
         .map((risk) => ({
-          label: risk.label,
+          label: t ? formatRiskLabelById(risk.id, String(risk.label ?? ''), t) : risk.label,
           state: risk.state,
           confidence: risk.confidence,
           detail: risk.detail,
@@ -574,7 +575,7 @@ window.__ModuleLoader__.load({
         title: deal.name,
         sub: `${deal.opportunityId} · ${formatMoney(deal.amountCents)} · ${deal.stage}`,
         triggerId,
-        groups: dealGroups(deal, pendingOnly),
+        groups: dealGroups(deal, pendingOnly, t),
       })
       return h('article', { id: `dbt-anchor-${deal.opportunityId}`, className: `dbt-deal${highlighted ? ' dbt-focus-highlight' : ''}` },
         h('div', { className: 'dbt-deal-head' },
@@ -611,13 +612,13 @@ window.__ModuleLoader__.load({
           ),
         ),
         primary ? h('div', { className: 'dbt-deal-primary' },
-          h('span', { className: 'dbt-risk-name' }, primary.label),
+          h('span', { className: 'dbt-risk-name' }, formatRiskLabelById(typeof primary.id === 'string' ? primary.id : undefined, String(primary.label ?? ''), t)),
           h(ConfidenceBadge, { value: primary.confidence, t }),
           h('span', { className: 'dbt-risk-text' }, primary.detail),
         ) : null,
         pendingOnly ? h('div', { className: 'dbt-deal-note' },
           (deal.risks ?? []).filter((risk) => risk.stateCode === 'unverified').map((risk, index: number) => h('div', { key: `${risk.id}-${index}` },
-            h('strong', null, risk.label), `：${risk.detail}`,
+            h('strong', null, formatRiskLabelById(risk.id, String(risk.label ?? ''), t)), `：${risk.detail}`,
           )),
         ) : null,
       )
@@ -1018,7 +1019,7 @@ window.__ModuleLoader__.load({
       }
       for (const deal of data?.health?.opportunities ?? []) {
         for (const risk of deal?.risks ?? []) {
-          pushMatching(`${deal.name} · ${risk.label}`, risk.evidence, risk.detail)
+          pushMatching(`${deal.name} · ${formatRiskLabelById(risk.id, String(risk.label ?? ''), t)}`, risk.evidence, risk.detail)
         }
         pushMatching(deal.name, deal.evidence)
       }
@@ -1277,30 +1278,39 @@ window.__ModuleLoader__.load({
               h(Icon, { name: 'book', size: 16 }),
               h('strong', { style: { fontSize: 'var(--dbt-fs-13)', whiteSpace: 'nowrap' } }, t('panel')),
               ready ? h('span', { className: 'dbt-topbar-meta' }, `${data.asOf} · ${data.quarter}`) : null,
-              ready && data.demo ? h('span', { className: 'dbt-demo-tag dbt-demo-tag-inline' }, t('demoTag')) : null,
+              ready && data.demo && fusionState.shellMode !== 'standalone' ? h('span', { className: 'dbt-demo-tag dbt-demo-tag-inline' }, t('demoTag')) : null,
               ready && activeView !== 'brief' ? h('button', {
                 type: 'button',
                 className: 'dbt-nav-tab',
                 onClick: () => setActiveView('brief'),
               }, `← ${t('title')}`) : null,
             ),
-            h('div', { className: 'dbt-topbar-right' },
-              h('span', { className: 'dbt-readonly-chip' }, h(Icon, { name: 'lock', size: 12 }), t('readonly')),
-              ready && fusionState.shellMode !== 'standalone' ? h('button', {
-                type: 'button',
-                className: 'dbt-btn dbt-btn-ghost',
-                'data-testid': 'v8-open-studio-btn',
-                onClick: () => handleOpenStudio(),
-              }, h(Icon, { name: 'sliders', size: 14 }), t('v8.openStudioBtn')) : null,
-              headerData ? h('button', { type: 'button', className: 'dbt-btn dbt-btn-ghost', onClick: openData }, h(Icon, { name: 'info', size: 14 }), t('dataBasis')) : null,
-              h('button', {
+            (() => {
+              const readonlyChip = h('span', { className: 'dbt-readonly-chip' }, h(Icon, { name: 'lock', size: 12 }), t('readonly'))
+              const dataBasisBtn = headerData
+                ? h('button', { type: 'button', className: 'dbt-btn dbt-btn-ghost', onClick: openData }, h(Icon, { name: 'info', size: 14 }), t('dataBasis'))
+                : null
+              const refreshBtn = h('button', {
                 type: 'button',
                 className: 'dbt-btn dbt-refresh',
                 disabled: loading,
                 'aria-busy': loading,
                 onClick: onRefresh,
-              }, loading ? t('refreshing') : t('refresh')),
-            ),
+              }, loading ? t('refreshing') : t('refresh'))
+              return h('div', { className: 'dbt-topbar-right' },
+                fusionState.shellMode !== 'standalone'
+                  ? (Tooltip ? h(Tooltip, { content: t('dockReadonlyTip'), placement: 'below' }, readonlyChip) : readonlyChip)
+                  : null,
+                ready && fusionState.shellMode !== 'standalone' ? h('button', {
+                  type: 'button',
+                  className: 'dbt-btn dbt-btn-ghost',
+                  'data-testid': 'v8-open-studio-btn',
+                  onClick: () => handleOpenStudio(),
+                }, h(Icon, { name: 'sliders', size: 14 }), t('v8.openStudioBtn')) : null,
+                dataBasisBtn ? (Tooltip ? h(Tooltip, { content: t('dockBoundaryTip'), placement: 'below' }, dataBasisBtn) : dataBasisBtn) : null,
+                Tooltip ? h(Tooltip, { content: t('dockRefreshTip'), placement: 'below' }, refreshBtn) : refreshBtn,
+              )
+            })(),
           ),
 
           h('div', { className: 'dbt-page' },

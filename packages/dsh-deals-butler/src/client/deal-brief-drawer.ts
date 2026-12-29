@@ -58,7 +58,7 @@ import { useAskDraftLifecycle } from './ask-draft-lifecycle.ts'
 import { createSessionStore, createUseEvidence, type EvidenceStoreHandle } from './session-store/index.ts'
 
 type TranslateFn = TranslatorFn
-type UiLike = Pick<UiPrimitives, 'h' | 'Badge' | 'Icon'>
+type UiLike = Pick<UiPrimitives, 'h' | 'Badge' | 'Icon'> & { readonly Tooltip?: UiPrimitives['Tooltip'] }
 
 export type L2Mode = 'none' | 'sandbox' | 'qualify' | 'collections'
 
@@ -297,7 +297,7 @@ export function createDealBriefDrawer(
     readonly evidenceStore?: EvidenceStoreHandle
   },
 ) {
-  const { h, Badge, Icon } = ui
+  const { h, Badge, Icon, Tooltip } = ui
   const { useEffect, useState } = React
   const useRef = React.useRef ?? (<T,>(init: T) => ({ current: init }))
   const QuoteSandboxComp = deps.QuoteSandboxPanel as (props: Record<string, unknown>) => unknown
@@ -686,30 +686,35 @@ export function createDealBriefDrawer(
             ),
             h('h2', { className: 'dbt-v8-drawer-title' }, localizedTitle),
           ),
-          h('div', { className: 'dbt-v8-drawer-nav' },
-            h('button', {
+          (() => {
+            const prevBtn = h('button', {
               type: 'button',
               className: 'dbt-btn dbt-btn-ghost dbt-v8-flip-btn',
               'data-testid': 'v8-drawer-prev',
               disabled: !prevDeal,
               onClick: () => { if (prevDeal) onSelectDeal(prevDeal.id) },
-            }, t('v8.drawerPrev')),
-            h('button', {
+            }, t('v8.drawerPrev'))
+            const nextBtn = h('button', {
               type: 'button',
               className: 'dbt-btn dbt-btn-ghost dbt-v8-flip-btn',
               'data-testid': 'v8-drawer-next',
               disabled: !nextDeal,
               onClick: () => { if (nextDeal) onSelectDeal(nextDeal.id) },
-            }, t('v8.drawerNext')),
-            h('button', {
+            }, t('v8.drawerNext'))
+            const closeBtn = h('button', {
               ref: closeBtnRef,
               type: 'button',
               className: 'dbt-btn dbt-btn-ghost',
               'data-testid': 'v8-deal-drawer-close',
               'aria-label': t('close'),
               onClick: onClose,
-            }, h(Icon, { name: 'x', size: 16 })),
-          ),
+            }, h(Icon, { name: 'x', size: 16 }))
+            return h('div', { className: 'dbt-v8-drawer-nav' },
+              Tooltip ? h(Tooltip, { content: t('v8.drawerPrev'), placement: 'below' }, prevBtn) : prevBtn,
+              Tooltip ? h(Tooltip, { content: t('v8.drawerNext'), placement: 'below' }, nextBtn) : nextBtn,
+              Tooltip ? h(Tooltip, { content: t('close'), placement: 'below' }, closeBtn) : closeBtn,
+            )
+          })(),
         ),
 
         activeOriginalEv && OriginalContentComp
@@ -783,24 +788,27 @@ export function createDealBriefDrawer(
             activeSandboxQuote
               ? h('button', {
                 type: 'button',
-                className: `dbt-btn${l2Mode === 'sandbox' ? ' dbt-btn-primary' : ''}`,
+                className: `dbt-btn${l2Mode === 'sandbox' ? ' is-active' : ''}`,
                 'data-testid': 'v8-toggle-sandbox-btn',
+                'aria-pressed': l2Mode === 'sandbox',
                 onClick: () => setL2Mode((m) => (m === 'sandbox' ? 'none' : 'sandbox')),
               }, l2Mode === 'sandbox' ? t('v8.drawerHideDetail') : (formalQuote ? t('v8.drawerModeSandbox') : t('v8.drawerModeRoughSandbox')))
               : null,
             deal.stage === 'exploring'
               ? h('button', {
                 type: 'button',
-                className: `dbt-btn${l2Mode === 'qualify' ? ' dbt-btn-primary' : ''}`,
+                className: `dbt-btn${l2Mode === 'qualify' ? ' is-active' : ''}`,
                 'data-testid': 'v8-toggle-qualify-btn',
+                'aria-pressed': l2Mode === 'qualify',
                 onClick: () => setL2Mode((m) => (m === 'qualify' ? 'none' : 'qualify')),
               }, l2Mode === 'qualify' ? t('v8.drawerHideDetail') : t('v8.drawerModeQualify'))
               : null,
             deal.stage === 'active'
               ? h('button', {
                 type: 'button',
-                className: `dbt-btn${l2Mode === 'collections' ? ' dbt-btn-primary' : ''}`,
+                className: `dbt-btn${l2Mode === 'collections' ? ' is-active' : ''}`,
                 'data-testid': 'v8-toggle-collections-btn',
+                'aria-pressed': l2Mode === 'collections',
                 onClick: () => setL2Mode((m) => (m === 'collections' ? 'none' : 'collections')),
               }, l2Mode === 'collections' ? t('v8.drawerHideDetail') : t('v8.drawerModeCollections'))
               : null,

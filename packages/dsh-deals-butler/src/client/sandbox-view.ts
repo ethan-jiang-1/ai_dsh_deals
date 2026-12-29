@@ -233,16 +233,16 @@ export function createSandboxComponents(React: ReactLike, ui: UiPrimitives) {
         stressLayout.present ? h('span', {
           className: 'dbt-ruler-marker dbt-ruler-marker-stress',
           'data-testid': 'margin-ruler-stress',
-          title: `${t('v8.stressMarker')} ${formatPct(stressMarginBps)}`,
+          'aria-label': `${t('v8.stressMarker')} ${formatPct(stressMarginBps)}`,
           style: { left: `${stressLayout.percent}%` },
         }) : null,
         layout.base.present ? h('span', { className: 'dbt-ruler-marker', style: { left: `${layout.base.percent}%` } }) : null,
         layout.sim.present ? h('span', { className: 'dbt-ruler-marker dbt-ruler-marker-sim', style: { left: `${layout.sim.percent}%` } }) : null,
       ),
       h('div', { className: 'dbt-ruler-labels-bottom' },
-        h('span', null, t('rulerBreakEven')),
-        h('span', null, `${t('rulerFloor')} ${formatPct(floorMarginBps)}`),
-        h('span', null, `${t('rulerTarget')} ${formatPct(targetMarginBps)}`),
+        ui.Tooltip ? h(ui.Tooltip, { content: `${t('rulerBreakEven')} (0%)`, placement: 'below' }, t('rulerBreakEven')) : h('span', null, t('rulerBreakEven')),
+        ui.Tooltip ? h(ui.Tooltip, { content: `${t('rulerFloor')} ${formatPct(floorMarginBps)}`, placement: 'below' }, `${t('rulerFloor')} ${formatPct(floorMarginBps)}`) : h('span', null, `${t('rulerFloor')} ${formatPct(floorMarginBps)}`),
+        ui.Tooltip ? h(ui.Tooltip, { content: `${t('rulerTarget')} ${formatPct(targetMarginBps)}`, placement: 'below' }, `${t('rulerTarget')} ${formatPct(targetMarginBps)}`) : h('span', null, `${t('rulerTarget')} ${formatPct(targetMarginBps)}`),
       ),
       h('div', { className: 'dbt-ruler-ticks' },
         h('span', null, '-10%'),
@@ -559,12 +559,15 @@ export function createSandboxComponents(React: ReactLike, ui: UiPrimitives) {
                 (safeBase * 105n + 99n) / 100n,
               ].map((v) => String(v > 0n ? v : 1n))
               return [...new Set(candidates)]
-            })().map((preset) => h('button', {
-              key: preset,
-              type: 'button',
-              className: 'dbt-chip-btn',
-              onClick: () => setField('quoteWan', preset),
-            }, `${preset}`)),
+            })().map((preset) => {
+              const btn = h('button', {
+                key: preset,
+                type: 'button',
+                className: 'dbt-chip-btn',
+                onClick: () => setField('quoteWan', preset),
+              }, `${preset}`)
+              return ui.Tooltip ? h(ui.Tooltip, { key: preset, content: `${t('sandboxPresetTip')}: ${preset}`, placement: 'above' }, btn) : btn
+            }),
           ),
           errMap.has('quoteWan') ? h('span', { className: 'dbt-field-err' }, errMap.get('quoteWan')) : null,
         ),
@@ -589,12 +592,15 @@ export function createSandboxComponents(React: ReactLike, ui: UiPrimitives) {
                 list.push(formatBpsAsPercentInput(historyBaseline.personDaysHundredths))
               }
               return [...new Set(list)]
-            })().map((preset) => h('button', {
-              key: preset,
-              type: 'button',
-              className: 'dbt-chip-btn',
-              onClick: () => setField('personDays', preset),
-            }, preset)),
+            })().map((preset) => {
+              const btn = h('button', {
+                key: preset,
+                type: 'button',
+                className: 'dbt-chip-btn',
+                onClick: () => setField('personDays', preset),
+              }, preset)
+              return ui.Tooltip ? h(ui.Tooltip, { key: preset, content: `${t('sandboxPresetTip')}: ${preset}`, placement: 'above' }, btn) : btn
+            }),
           ),
           errMap.has('personDays') ? h('span', { className: 'dbt-field-err' }, errMap.get('personDays')) : null,
         ),
@@ -611,12 +617,15 @@ export function createSandboxComponents(React: ReactLike, ui: UiPrimitives) {
             onChange: (e: ClientEventLike) => setField('warrantyYears', String(e.target?.value ?? '')),
           }),
           h('div', { className: 'dbt-chip-row' },
-            ['1', '2', '3', '5'].map((preset) => h('button', {
-              key: preset,
-              type: 'button',
-              className: 'dbt-chip-btn',
-              onClick: () => setField('warrantyYears', preset),
-            }, `${preset}`)),
+            ['1', '2', '3', '5'].map((preset) => {
+              const btn = h('button', {
+                key: preset,
+                type: 'button',
+                className: 'dbt-chip-btn',
+                onClick: () => setField('warrantyYears', preset),
+              }, `${preset}`)
+              return ui.Tooltip ? h(ui.Tooltip, { key: preset, content: `${t('sandboxPresetTip')}: ${preset}`, placement: 'above' }, btn) : btn
+            }),
           ),
           errMap.has('warrantyYears') ? h('span', { className: 'dbt-field-err' }, errMap.get('warrantyYears')) : null,
         ),
@@ -633,12 +642,15 @@ export function createSandboxComponents(React: ReactLike, ui: UiPrimitives) {
             onChange: (e: ClientEventLike) => setField('fundingDays', String(e.target?.value ?? '')),
           }),
           h('div', { className: 'dbt-chip-row' },
-            ['60', '120', '180'].map((preset) => h('button', {
-              key: preset,
-              type: 'button',
-              className: 'dbt-chip-btn',
-              onClick: () => setField('fundingDays', preset),
-            }, `${preset}`)),
+            ['60', '120', '180'].map((preset) => {
+              const btn = h('button', {
+                key: preset,
+                type: 'button',
+                className: 'dbt-chip-btn',
+                onClick: () => setField('fundingDays', preset),
+              }, `${preset}`)
+              return ui.Tooltip ? h(ui.Tooltip, { key: preset, content: `${t('sandboxPresetTip')}: ${preset}`, placement: 'above' }, btn) : btn
+            }),
           ),
           errMap.has('fundingDays') ? h('span', { className: 'dbt-field-err' }, errMap.get('fundingDays')) : null,
         ),
@@ -706,7 +718,7 @@ export function createSandboxComponents(React: ReactLike, ui: UiPrimitives) {
           ),
         ),
         h('div', { className: 'dbt-quote-prices', style: { marginTop: 8 } },
-          `${t('quoteFloorPrice')} `,
+          `${t('exactFloorPriceNote')} · ${t('quoteFloorPrice')} `,
           h('strong', null, evalResult.sim.floor.priceCents === null ? '—' : formatCentsBig(evalResult.sim.floor.priceCents, true)),
           ` · ${t('quoteTargetPrice')} `,
           h('strong', null, evalResult.sim.target.priceCents === null ? '—' : formatCentsBig(evalResult.sim.target.priceCents, true)),

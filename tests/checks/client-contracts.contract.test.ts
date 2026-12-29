@@ -54,7 +54,7 @@ function makeCleanFixture(): string {
   return dir
 }
 
-test('client-contracts exposes all 9 rule IDs and passes on clean synthetic repo', () => {
+test('client-contracts exposes all 11 rule IDs and passes on clean synthetic repo', () => {
   assert.deepEqual([...CLIENT_CONTRACT_RULE_IDS], [
     'no-phantom-dsh-client-api',
     'no-fake-dark-theme-selector',
@@ -65,6 +65,8 @@ test('client-contracts exposes all 9 rule IDs and passes on clean synthetic repo
     'no-unscoped-standalone-brand',
     'no-client-chinese-reverse-translator',
     'no-conditional-hook-call',
+    'no-unknown-icon-name',
+    'no-unlabeled-icon-button',
   ])
   const dir = makeCleanFixture()
   try {
@@ -76,7 +78,7 @@ test('client-contracts exposes all 9 rule IDs and passes on clean synthetic repo
   }
 })
 
-test('client-contracts catches each of the 9 contract violations cleanly', () => {
+test('client-contracts catches each of the 11 contract violations cleanly', () => {
   const cases: ReadonlyArray<{ readonly ruleId: string; readonly files: Readonly<Record<string, string>> }> = [
     {
       ruleId: 'no-phantom-dsh-client-api',
@@ -148,6 +150,19 @@ test('client-contracts catches each of the 9 contract violations cleanly', () =>
       ruleId: 'no-conditional-hook-call',
       files: {
         'packages/dsh-deals-butler/src/client/bad.ts': 'export const View = (hooks: { useFoo: () => number }, ok: boolean) => { try { return ok ? 1 : hooks.useFoo() } catch { return 0 } }',
+      },
+    },
+    {
+      ruleId: 'no-unknown-icon-name',
+      files: {
+        'packages/dsh-deals-butler/src/client/helpers.ts': 'export function Icon(_p: { name: string }) { const paths = { check: [] }; return paths }',
+        'packages/dsh-deals-butler/src/client/bad.ts': 'export const View = (h: (...a: unknown[]) => unknown, Icon: unknown) => h(Icon, { name: "missing-icon" })',
+      },
+    },
+    {
+      ruleId: 'no-unlabeled-icon-button',
+      files: {
+        'packages/dsh-deals-butler/src/client/bad.ts': 'export const View = (h: (...a: unknown[]) => unknown, Icon: unknown) => h("button", { type: "button" }, h(Icon, { name: "x" }))',
       },
     },
   ]

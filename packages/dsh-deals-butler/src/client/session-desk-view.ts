@@ -32,7 +32,8 @@ import {
   buildDealRiskHandoffPrompt,
   buildQuoteDeskPrompt,
 } from './handoff-prompts.ts'
-import { formatCollectionRatio, formatDateTime, formatEvidenceScopeLabel, formatMoney, formatPct, formatWanOrMissing, localizeEvidenceLocator, safeIntOrNull } from './helpers.ts'
+import { formatCollectionRatio, formatCompactMoney, formatDateTime, formatEvidenceScopeLabel, formatMoney, formatPct, localizeEvidenceLocator, safeIntOrNull } from './helpers.ts'
+import { formatRiskLabelById, formatStructuredMessage } from './locales.ts'
 import { collapseRightbar } from './dsh-bridge.ts'
 import { handleStackedDialogKeyDown, registerStackedDialog, type DialogContainerLike } from './dialog-focus-trap.ts'
 
@@ -597,13 +598,13 @@ export function createSessionDeskView(
       const figures = snapshot?.overview?.figures ?? {}
       const moneyOrMissing = (cents: unknown) => {
         if (cents === null || cents === undefined) return t('confidence.missing')
-        return isEn ? formatMoney(cents) : formatWanOrMissing(cents, t('confidence.missing'))
+        return formatCompactMoney(cents, t('confidence.missing'), isEn ? 'en' : 'zh')
       }
       const resolved = resolveDeskTarget(snapshot, selectedAnchorId)
       const activeCollectionKey = resolved.mode === 'collection' ? resolved.collectionKey : null
       const effectiveAnchorId = activeCollectionKey ?? selectedAnchorId
 
-      const switchItems: Array<{ id: string; label: string; kind: string }> = [
+      const rawSwitchItems: Array<{ id: string; label: string; kind: string }> = [
         ...(snapshot && snapshot.ok !== false ? [{ id: 'overview', label: t('deskTabOverview'), kind: 'overview' }] : []),
         ...auditEntries.map((a) => ({ id: `audit:${a.callId}`, label: `${a.dealTitle || a.title || a.workflowId}`, kind: 'audit' })),
         ...canvasEntries.map((c) => ({ id: `canvas:${c.callId}`, label: `${c.title || c.dealId}`, kind: 'canvas' })),
@@ -615,6 +616,22 @@ export function createSessionDeskView(
           kind: 'collection',
         })),
       ]
+      // Deduplicate by anchor id and disambiguate identical visible labels.
+      const seenIds = new Set<string>()
+      const switchItems: Array<{ id: string; label: string; kind: string }> = []
+      for (const item of rawSwitchItems) {
+        if (seenIds.has(item.id)) continue
+        seenIds.add(item.id)
+        switchItems.push(item)
+      }
+      const labelCounts = new Map<string, number>()
+      for (const item of switchItems) labelCounts.set(item.label, (labelCounts.get(item.label) ?? 0) + 1)
+      for (let i = 0; i < switchItems.length; i += 1) {
+        const cur = switchItems[i]!
+        if ((labelCounts.get(cur.label) ?? 0) > 1 && cur.kind !== 'overview') {
+          switchItems[i] = { ...cur, label: `${cur.label} · ${cur.id}` }
+        }
+      }
       // Always keep the active/session anchor in the switcher so exactly one tab
       // carries aria-selected="true" and users can return to it after navigating (BUG-220).
       if (effectiveAnchorId && effectiveAnchorId !== 'overview' && !switchItems.some((item) => item.id === effectiveAnchorId)) {
@@ -923,10 +940,13 @@ export function createSessionDeskView(
           confirmedRiskCount: confirmedRisks.length,
         })
 
-        const renderRiskRow = (r: DeskRisk, idx: number) => h('div', { key: `${r.id}-${idx}`, className: 'dbt-desk-risk-card', 'data-state': r.state },
+        const renderRiskRow = (r: DeskRisk, idx: number) => {
+          const riskLabel = formatRiskLabelById(r.id, String(r.label ?? ''), t)
+          const localizedDetail = r.detailMessage ? (formatStructuredMessage(r.detailMessage as Parameters<typeof formatStructuredMessage>[0], t) || r.detail) : r.detail
+          return h('div', { key: `${r.id}-${idx}`, className: 'dbt-desk-risk-card', 'data-state': r.state },
           h('div', { className: 'dbt-desk-card-head' },
             h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
-              h('strong', null, r.label),
+              h('strong', null, riskLabel),
               h(Badge, { tone: r.stateCode === 'flagged' ? 'danger' : (r.stateCode === 'unverified' ? 'warn' : 'success') }, r.state),
               r.confidence ? h(ConfidenceBadge, { value: r.confidence, t }) : null,
             ),
@@ -938,9 +958,10 @@ export function createSessionDeskView(
               }, h(Icon, { name: 'doc', size: 12 }), t('openOriginal'))
               : null,
           ),
-          r.detail ? h('p', { className: 'dbt-risk-detail' }, r.detail) : null,
+          localizedDetail ? h('p', { className: 'dbt-risk-detail' }, localizedDetail) : null,
           r.reasoning ? h('p', { className: 'dbt-risk-reason' }, `${t('reasoning')}：${r.reasoning}`) : null,
         )
+        }
 
         return h('div', { className: 'dbt-desk-stack' },
           h('div', { className: 'dbt-desk-card' },
@@ -951,7 +972,7 @@ export function createSessionDeskView(
               ),
               h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
                 h(HealthBadge, { value: deal.health?.label, t }),
-                h('strong', { className: 'dbt-tabular', style: { fontSize: 16 } }, formatMoney(deal.amountCents)),
+                h('strong', { className: 'dbt-tabular', style: { fontSize: 16 } }, moneyOrMissing(deal.amountCents)),
                 h('button', {
                   type: 'button',
                   className: 'dbt-btn dbt-btn-primary',
@@ -961,9 +982,9 @@ export function createSessionDeskView(
               ),
             ),
             h('div', { className: 'dbt-desk-meta-strip' },
-              h('span', null, `${t('risk.riskCount')}: ${confirmedRisks.length}`),
+              h('span', null, `${confirmedRisks.length} ${t('risk.riskCount')}`),
               h('span', null, '·'),
-              h('span', null, `${t('risk.pendingRiskCount')}: ${pendingRisks.length}`),
+              h('span', null, `${pendingRisks.length} ${t('risk.pendingRiskCount')}`),
               h('span', null, '·'),
               h('span', null, `${t('deskCleanChecks')}: ${cleanRisks.length}`),
             ),
@@ -1207,8 +1228,8 @@ export function createSessionDeskView(
                 : null,
               focusedStep.checks.length > 0 ? h('div', { className: 'dbt-wf-check-list' },
                 focusedStep.checks.map((chk) => h('div', { key: `${chk.phase}-${chk.checkId}`, className: 'dbt-wf-check-row' },
-                  h('span', { className: 'dbt-wf-check-lbl' },
-                    chk.lockLevel === 'invariant' ? '🔒 ' : '⚖️ ',
+                  h('span', { className: 'dbt-wf-check-lbl dbt-icon-label' },
+                    h(Icon, { name: chk.lockLevel === 'invariant' ? 'lock' : 'scale', size: 12 }),
                     isEn ? chk.labelEn : chk.labelZh,
                   ),
                   h(Badge, { tone: chk.passed ? 'success' : (chk.lockLevel === 'invariant' ? 'danger' : 'warn') },

@@ -63,7 +63,8 @@ export const hookReact = {
     return (React.createElement as (...args: any[]) => unknown)(type, props, ...children)
   },
   useState<S>(initial: S | (() => S)): [S, (next: S | ((prev: S) => S)) => void] {
-    const rt = active!
+    if (!active) return React.useState(initial)
+    const rt = active
     const i = rt.cursor++
     if (rt.hooks.length <= i) {
       rt.hooks[i] = { state: typeof initial === 'function' ? (initial as () => S)() : initial }
@@ -81,13 +82,15 @@ export const hookReact = {
     return [slot.state, setState]
   },
   useRef<T>(initial: T): { current: T } {
-    const rt = active!
+    if (!active) return React.useRef(initial)
+    const rt = active
     const i = rt.cursor++
     if (rt.hooks.length <= i) rt.hooks[i] = { ref: { current: initial } }
     return rt.hooks[i].ref
   },
   useMemo<T>(factory: () => T, deps?: readonly unknown[]): T {
-    const rt = active!
+    if (!active) return React.useMemo(factory, deps ?? [])
+    const rt = active
     const i = rt.cursor++
     if (rt.hooks.length <= i || depsChanged(rt.hooks[i].deps, deps)) {
       const value = factory()
@@ -99,7 +102,8 @@ export const hookReact = {
     return hookReact.useMemo(() => fn, deps)
   },
   useEffect(create: () => void | (() => void), deps?: readonly unknown[]): void {
-    const rt = active!
+    if (!active) { React.useEffect(create, deps); return undefined }
+    const rt = active
     const i = rt.cursor++
     rt.effects.push({ index: i, create, deps })
     return undefined

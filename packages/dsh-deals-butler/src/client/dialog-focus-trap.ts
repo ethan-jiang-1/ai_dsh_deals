@@ -48,7 +48,66 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(', ')
 
+interface EscapeDismissibleEntry {
+  readonly id: string
+  readonly onEscape: () => void
+}
+
 const modalStack: StackedDialogEntry[] = []
+const escapeDismissibles: EscapeDismissibleEntry[] = []
+let programmaticDialogFocusDepth = 0
+
+export function isProgrammaticDialogFocus(): boolean {
+  return programmaticDialogFocusDepth > 0
+}
+
+function runProgrammaticDialogFocus(fn: () => void): void {
+  programmaticDialogFocusDepth += 1
+  try {
+    fn()
+  } finally {
+    programmaticDialogFocusDepth -= 1
+  }
+}
+
+export function registerEscapeDismissible(
+  id: string,
+  onEscape: () => void,
+): { readonly id: string; readonly unregister: () => void } {
+  const existingIdx = escapeDismissibles.findIndex((item) => item.id === id)
+  if (existingIdx >= 0) escapeDismissibles.splice(existingIdx, 1)
+  const entry: EscapeDismissibleEntry = { id, onEscape }
+  escapeDismissibles.push(entry)
+  let active = true
+  return {
+    id,
+    unregister: () => {
+      if (!active) return
+      active = false
+      const idx = escapeDismissibles.indexOf(entry)
+      if (idx >= 0) escapeDismissibles.splice(idx, 1)
+    },
+  }
+}
+
+export function handleEscapeDismissibleKeyDown(
+  id: string,
+  event: {
+    readonly key?: string
+    readonly preventDefault?: () => void
+    readonly stopPropagation?: () => void
+    readonly stopImmediatePropagation?: () => void
+  },
+): 'escape' | 'ignored' {
+  if (event.key !== 'Escape') return 'ignored'
+  const top = escapeDismissibles.length > 0 ? escapeDismissibles[escapeDismissibles.length - 1] : null
+  if (!top || top.id !== id) return 'ignored'
+  event.preventDefault?.()
+  event.stopPropagation?.()
+  event.stopImmediatePropagation?.()
+  top.onEscape()
+  return 'escape'
+}
 
 function getTopEntry(): StackedDialogEntry | null {
   return modalStack.length > 0 ? modalStack[modalStack.length - 1] : null
@@ -118,17 +177,17 @@ function listFocusable(container: DialogContainerLike | null): DialogFocusableLi
 export function focusInitialInsideDialog(entry: StackedDialogEntry): void {
   const explicit = entry.getInitialFocus?.()
   if (explicit && typeof explicit.focus === 'function') {
-    explicit.focus()
+    runProgrammaticDialogFocus(() => explicit.focus?.())
     return
   }
   const container = entry.getContainer()
   const focusables = listFocusable(container)
   if (focusables.length > 0 && typeof focusables[0].focus === 'function') {
-    focusables[0].focus()
+    runProgrammaticDialogFocus(() => focusables[0].focus?.())
     return
   }
   if (container && typeof container.focus === 'function') {
-    container.focus()
+    runProgrammaticDialogFocus(() => container.focus?.())
   }
 }
 
@@ -147,6 +206,13 @@ export function handleStackedDialogKeyDown(
   if (!entry) return 'ignored'
   const top = getTopEntry()
   if (!top || top.id !== id) {
+    return 'blocked-by-upper'
+  }
+  if (event.key === 'Escape' && escapeDismissibles.length > 0) {
+    event.preventDefault?.()
+    event.stopPropagation?.()
+    event.stopImmediatePropagation?.()
+    escapeDismissibles[escapeDismissibles.length - 1].onEscape()
     return 'blocked-by-upper'
   }
   if (event.key === 'Escape') {
@@ -202,7 +268,7 @@ export function registerStackedDialog(entry: StackedDialogEntry): StackedDialogH
     const wasTop = idx >= 0 && idx === modalStack.length - 1
     if (idx >= 0) modalStack.splice(idx, 1)
     if (wasTop && entry.restoreFocusTarget && typeof entry.restoreFocusTarget.focus === 'function') {
-      entry.restoreFocusTarget.focus()
+      runProgrammaticDialogFocus(() => entry.restoreFocusTarget?.focus?.())
     }
   }
 
@@ -214,4 +280,6 @@ export function registerStackedDialog(entry: StackedDialogEntry): StackedDialogH
  */
 export function resetStackedDialogRegistry(): void {
   modalStack.length = 0
+  escapeDismissibles.length = 0
+  programmaticDialogFocusDepth = 0
 }

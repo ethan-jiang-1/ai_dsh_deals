@@ -15,7 +15,10 @@ import type {
   UnknownRecord,
 } from './client-types.ts'
 import {
+  handleEscapeDismissibleKeyDown,
   handleStackedDialogKeyDown,
+  isProgrammaticDialogFocus,
+  registerEscapeDismissible,
   registerStackedDialog,
   type DialogContainerLike,
   type DialogFocusableLike,
@@ -375,6 +378,8 @@ export function createPortalPopover(React: ReactLike) {
       style: {
         left: `${pos.left}px`,
         top: `${pos.top}px`,
+        bottom: 'auto',
+        right: 'auto',
         width: `${width}px`,
         maxHeight: `${pos.maxHeight}px`,
       },
@@ -388,6 +393,212 @@ export function createPortalPopover(React: ReactLike) {
 }
 
 export type PortalPopoverComponent = ReturnType<typeof createPortalPopover>
+
+function clampTooltipPosition(
+  anchorRect: { readonly left: number; readonly right: number; readonly top: number; readonly bottom: number },
+  preferred: 'above' | 'below' | 'right',
+  maxWidth = 260,
+  estHeight = 44,
+): { readonly left: number; readonly top: number } {
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1440
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 900
+  const pad = 8
+  const gap = 8
+  if (preferred === 'right') {
+    const fitsRight = anchorRect.right + gap + maxWidth <= vw - pad
+    const left = fitsRight
+      ? anchorRect.right + gap
+      : Math.max(pad, anchorRect.left - gap - maxWidth)
+    const centerY = (anchorRect.top + anchorRect.bottom) / 2
+    const top = Math.max(pad, Math.min(centerY - estHeight / 2, vh - estHeight - pad))
+    return { left, top }
+  }
+  const centerX = (anchorRect.left + anchorRect.right) / 2
+  const left = Math.max(pad, Math.min(centerX - maxWidth / 2, vw - maxWidth - pad))
+  const fitsAbove = anchorRect.top - gap - estHeight >= pad
+  const fitsBelow = anchorRect.bottom + gap + estHeight <= vh - pad
+  const placeAbove = preferred === 'above' ? (fitsAbove || !fitsBelow) : (!fitsBelow && fitsAbove)
+  const top = placeAbove
+    ? Math.max(pad, anchorRect.top - gap - estHeight)
+    : Math.min(vh - estHeight - pad, anchorRect.bottom + gap)
+  return { left, top }
+}
+
+/**
+ * Shared accessible hover/focus tooltip (`PortalTooltip`, zero external deps).
+ * - Shows after 150ms hover or immediately on keyboard focus.
+ * - Keeps open for 80ms grace when pointer moves onto tooltip (WCAG 1.4.13).
+ * - Dismisses on Escape, blur, scroll, or leave; uses `useDocumentPortal()` when provided.
+ * - Never renders a duplicate native `title` attribute on its trigger wrapper.
+ */
+export function createPortalTooltip(React: ReactLike) {
+  const { useEffect, useState, useRef } = React
+  const h = React.createElement
+  const useId = createInstanceIdHook(React)
+
+  return function PortalTooltip(props: {
+    readonly content: string | null | undefined
+    readonly placement?: 'above' | 'below' | 'right'
+    readonly maxWidth?: number
+    readonly className?: string
+    readonly useDocumentPortal?: () => ClientDocumentPortalLike
+    readonly children?: unknown
+  }) {
+    const text = typeof props.content === 'string' ? props.content.trim() : ''
+    const tipId = useId('dbt-tip')
+    const DocumentPortal = typeof props.useDocumentPortal === 'function' ? props.useDocumentPortal() : null
+    const anchorRef = useRef ? useRef<HTMLElement | null>(null) : { current: null as HTMLElement | null }
+    const tipRef = useRef ? useRef<HTMLElement | null>(null) : { current: null as HTMLElement | null }
+    const openTimerRef = useRef ? useRef<ReturnType<typeof setTimeout> | null>(null) : { current: null as ReturnType<typeof setTimeout> | null }
+    const closeTimerRef = useRef ? useRef<ReturnType<typeof setTimeout> | null>(null) : { current: null as ReturnType<typeof setTimeout> | null }
+    const [open, setOpen] = useState(false)
+    const [pos, setPos] = useState<{ readonly left: number; readonly top: number }>({ left: 12, top: 12 })
+    const placement = props.placement ?? 'above'
+    const maxWidth = props.maxWidth ?? 260
+
+    const clearTimers = () => {
+      if (openTimerRef.current !== null) { clearTimeout(openTimerRef.current); openTimerRef.current = null }
+      if (closeTimerRef.current !== null) { clearTimeout(closeTimerRef.current); closeTimerRef.current = null }
+    }
+
+    const updatePos = () => {
+      const anchor = anchorRef.current
+      if (!anchor || typeof anchor.getBoundingClientRect !== 'function') return
+      const rect = anchor.getBoundingClientRect()
+      const estH = tipRef.current?.offsetHeight || 36
+      const next = clampTooltipPosition(rect, placement, Math.min(maxWidth, tipRef.current?.offsetWidth || maxWidth), estH)
+      setPos((prev) => (prev.left === next.left && prev.top === next.top ? prev : next))
+    }
+
+    const scheduleOpen = (delayMs: number) => {
+      if (!text) return
+      clearTimers()
+      if (delayMs <= 0) {
+        updatePos()
+        setOpen(true)
+        return
+      }
+      if (typeof setTimeout === 'function') {
+        openTimerRef.current = setTimeout(() => {
+          openTimerRef.current = null
+          updatePos()
+          setOpen(true)
+        }, delayMs)
+      }
+    }
+
+    const scheduleClose = (delayMs = 80) => {
+      clearTimers()
+      if (delayMs <= 0 || typeof setTimeout !== 'function') {
+        setOpen(false)
+        return
+      }
+      closeTimerRef.current = setTimeout(() => {
+        closeTimerRef.current = null
+        setOpen(false)
+      }, delayMs)
+    }
+
+    useEffect(() => () => clearTimers(), [])
+
+    useEffect(() => {
+      if (!text) {
+        clearTimers()
+        setOpen(false)
+      }
+    }, [text])
+
+    useEffect(() => {
+      if (!open) return undefined
+      updatePos()
+      const escHandle = registerEscapeDismissible(tipId, () => {
+        clearTimers()
+        setOpen(false)
+      })
+      const onKey = (ev: KeyboardEvent) => {
+        handleEscapeDismissibleKeyDown(tipId, ev)
+      }
+      const onScrollOrResize = () => setOpen(false)
+      if (typeof document !== 'undefined') document.addEventListener('keydown', onKey, true)
+      if (typeof window !== 'undefined') {
+        window.addEventListener('resize', onScrollOrResize)
+        window.addEventListener('scroll', onScrollOrResize, true)
+      }
+      return () => {
+        escHandle.unregister()
+        if (typeof document !== 'undefined') document.removeEventListener('keydown', onKey, true)
+        if (typeof window !== 'undefined') {
+          window.removeEventListener('resize', onScrollOrResize)
+          window.removeEventListener('scroll', onScrollOrResize, true)
+        }
+      }
+    }, [open, text, placement, maxWidth])
+
+    if (!text) return props.children ?? null
+    const bubble = open
+      ? h('div', {
+        ref: tipRef,
+        id: tipId,
+        role: 'tooltip',
+        className: 'dbt-portal-tooltip',
+        style: {
+          left: `${pos.left}px`,
+          top: `${pos.top}px`,
+          maxWidth: `${maxWidth}px`,
+        },
+        onMouseEnter: () => clearTimers(),
+        onMouseLeave: () => scheduleClose(80),
+      }, text)
+      : null
+
+    const childEl = props.children
+    const enhancedChild = open && childEl && typeof childEl === 'object'
+      ? (typeof React.isValidElement === 'function' && typeof React.cloneElement === 'function' && React.isValidElement(childEl)
+        ? (() => {
+          const existingDesc = (childEl as { readonly props?: { readonly 'aria-describedby'?: string } }).props?.['aria-describedby']
+          const merged = existingDesc ? `${existingDesc} ${tipId}` : tipId
+          return React.cloneElement(childEl, { 'aria-describedby': merged })
+        })()
+        : (typeof (childEl as { readonly props?: UnknownRecord }).props === 'object' && (childEl as { readonly props?: UnknownRecord }).props !== null
+          ? {
+            ...(childEl as UnknownRecord),
+            props: {
+              ...(childEl as { readonly props: UnknownRecord }).props,
+              'aria-describedby': (childEl as { readonly props: { readonly 'aria-describedby'?: string } }).props['aria-describedby']
+                ? `${(childEl as { readonly props: { readonly 'aria-describedby'?: string } }).props['aria-describedby']} ${tipId}`
+                : tipId,
+            },
+          }
+          : childEl))
+      : childEl
+
+    return h('span', {
+      ref: anchorRef,
+      className: props.className ? `dbt-tooltip-anchor ${props.className}` : 'dbt-tooltip-anchor',
+      'data-dbt-tooltip': text,
+      onMouseEnter: () => scheduleOpen(150),
+      onMouseLeave: () => scheduleClose(80),
+      onFocus: (ev?: { readonly target?: { readonly matches?: (selector: string) => boolean } | null }) => {
+        if (isProgrammaticDialogFocus()) return
+        const target = ev?.target
+        if (target && typeof target.matches === 'function') {
+          try {
+            if (!target.matches(':focus-visible')) return
+          } catch {
+            /* ignore unsupported pseudo-class in non-browser hosts */
+          }
+        }
+        scheduleOpen(0)
+      },
+      onBlur: () => scheduleClose(0),
+    },
+      enhancedChild ?? null,
+      bubble ? (typeof DocumentPortal === 'function' ? h(DocumentPortal, null, bubble) : bubble) : null,
+    )
+  }
+}
+
+export type PortalTooltipComponent = ReturnType<typeof createPortalTooltip>
 
 export function handlePopoverKeyEvent(ev: ClientEventLike): boolean {
   return isImeEnter(ev)

@@ -44,6 +44,7 @@ interface SurfaceAuditSpec {
   readonly requireScrollOverflow?: boolean
   readonly keySelectors?: readonly string[]
   readonly contrastSelectors?: readonly string[]
+  readonly fullDomContrast?: boolean
   readonly checkMobileLayers?: boolean
   readonly requireLightAndDark?: boolean
 }
@@ -154,6 +155,88 @@ async function sampleScrollability(
   return out
 }
 
+async function auditFullDomContrast(session: E2eSession): Promise<Array<{ readonly sel: string; readonly text: string; readonly ratio: number }>> {
+  return await session.evaluate<Array<{ readonly sel: string; readonly text: string; readonly ratio: number }>>(`(() => {
+    const isVisible = (el) => {
+      if (!el || !(el instanceof Element)) return false;
+      const st = getComputedStyle(el);
+      if (st.display === 'none' || st.visibility === 'hidden' || Number(st.opacity) === 0) return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 0.5 && r.height > 0.5;
+    };
+    const isPluginEl = (el) => Boolean(
+      el.closest('[class*="dbt-"], [data-testid^="deals-"], [data-testid^="v8-"], [data-testid^="config-hub"], [data-panel-id="deals"], [data-panel-id="deals-config-hub"]')
+    );
+    const canvas = document.createElement('canvas');
+    canvas.width = 1; canvas.height = 1;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const parseColor = (s) => {
+      const m = /rgba?\\(([\\d.]+),\\s*([\\d.]+),\\s*([\\d.]+)(?:,\\s*([\\d.]+))?\\)/.exec(s || '');
+      if (m) return { r: Number(m[1]), g: Number(m[2]), b: Number(m[3]), a: m[4] === undefined ? 1 : Number(m[4]) };
+      if (ctx && s && s !== 'transparent') {
+        try {
+          ctx.clearRect(0, 0, 1, 1);
+          ctx.fillStyle = '#000';
+          ctx.fillStyle = s;
+          ctx.fillRect(0, 0, 1, 1);
+          const d = ctx.getImageData(0, 0, 1, 1).data;
+          return { r: d[0], g: d[1], b: d[2], a: Math.round((d[3] / 255) * 1000) / 1000 };
+        } catch { return null; }
+      }
+      return null;
+    };
+    const composite = (fg, bg) => {
+      const a = fg.a + bg.a * (1 - fg.a);
+      if (a === 0) return { r: 255, g: 255, b: 255, a: 1 };
+      return {
+        r: (fg.r * fg.a + bg.r * bg.a * (1 - fg.a)) / a,
+        g: (fg.g * fg.a + bg.g * bg.a * (1 - fg.a)) / a,
+        b: (fg.b * fg.a + bg.b * bg.a * (1 - fg.a)) / a,
+        a,
+      };
+    };
+    const effectiveBg = (el) => {
+      const stack = [];
+      let cur = el;
+      while (cur && cur instanceof Element) {
+        const bg = parseColor(getComputedStyle(cur).backgroundColor);
+        if (bg && bg.a > 0) stack.push(bg);
+        if (bg && bg.a >= 0.999) break;
+        cur = cur.parentElement;
+      }
+      const isDark = document.body.hasAttribute('data-ds-dark-theme');
+      let acc = isDark ? { r: 21, g: 21, b: 23, a: 1 } : { r: 255, g: 255, b: 255, a: 1 };
+      for (let i = stack.length - 1; i >= 0; i--) acc = composite(stack[i], acc);
+      return acc;
+    };
+    const lum = (c) => {
+      const f = (v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4); };
+      return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+    };
+    const failures = [];
+    for (const el of document.querySelectorAll('span, p, h1, h2, h3, h4, button, a, label, strong, small, td, th, li')) {
+      if (!isVisible(el) || !isPluginEl(el)) continue;
+      if (el.matches(':disabled, [aria-disabled="true"]')) continue;
+      const directText = [...el.childNodes].filter((n) => n.nodeType === 3 && (n.textContent || '').trim().length > 0).map((n) => n.textContent.trim()).join(' ');
+      if (!directText) continue;
+      const st = getComputedStyle(el);
+      const fs = parseFloat(st.fontSize) || 14;
+      const fw = parseInt(st.fontWeight, 10) || 400;
+      const threshold = (fs >= 24 || (fs >= 18.66 && fw >= 700)) ? 3.0 : 4.5;
+      const fgRaw = parseColor(st.color);
+      if (!fgRaw) continue;
+      const bg = effectiveBg(el);
+      const fg = fgRaw.a < 0.999 ? composite(fgRaw, bg) : fgRaw;
+      const l1 = lum(fg), l2 = lum(bg);
+      const ratio = Math.round(((Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)) * 100) / 100;
+      if (ratio < threshold) {
+        failures.push({ sel: el.getAttribute('data-testid') || el.className.toString().slice(0, 40), text: directText.slice(0, 32), ratio });
+      }
+    }
+    return failures.slice(0, 12);
+  })()`)
+}
+
 async function auditSurfaceInvariants(
   session: E2eSession,
   surfaceLabel: string,
@@ -228,6 +311,19 @@ async function auditSurfaceInvariants(
     }
   }
 
+  if (spec.fullDomContrast) {
+    const lightAll = await auditFullDomContrast(session)
+    if (lightAll.length > 0) failures.push(`Inv3(full-dom-light): ${JSON.stringify(lightAll)}`)
+    if (spec.requireLightAndDark) {
+      await session.setColorScheme('dark')
+      await waitForFrames(session.evaluate, 2)
+      const darkAll = await auditFullDomContrast(session)
+      if (darkAll.length > 0) failures.push(`Inv3(full-dom-dark): ${JSON.stringify(darkAll)}`)
+      await session.setColorScheme('light')
+      await waitForFrames(session.evaluate, 2)
+    }
+  }
+
   if (failures.length > 0) {
     throw new Error(`[${surfaceLabel}] invariant failure(s):\n  - ${failures.join('\n  - ')}`)
   }
@@ -291,11 +387,24 @@ async function runStandaloneMatrix(runBase: string, templateProfile: ReusablePro
     if (!navIconCheck.ok) throw new Error(`[sidebar.panellist] ${navIconCheck.summary}`)
 
     // 1. Home @ 1346x779 (laptop viewport), 1440x900, 1024x700, 390x844 (light + true dark).
+    const gearStillExists = await session.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="deals-ledger-config-gear"]'))`)
+    if (gearStillExists) throw new Error('FIX-01: redundant deals-ledger-config-gear must be removed')
     await auditSurfaceInvariants(session, 'home@1346x779', {
-      keySelectors: ['[data-testid="v8-search-input"]', '[data-testid="deals-ledger-config-gear"]'],
-      contrastSelectors: ['.dbt-v8-title', '.dbt-v8-w-label', '.dbt-v8-pill'],
+      keySelectors: ['[data-testid="v8-search-input"]', '.dbt-ledger-dock-trigger'],
+      contrastSelectors: ['.dbt-v8-title', '.dbt-v8-w-label', '.dbt-v8-pill', '.dbt-v8-urgent-meta'],
+      fullDomContrast: true,
       requireLightAndDark: true,
     })
+
+    // Verify quick-refresh transient .is-done state renders a real SVG checkmark (emptySvg === 0).
+    await session.realClick('[data-testid="deals-ledger-quick-refresh"]')
+    await waitFor(
+      async () => await session!.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="deals-ledger-quick-refresh"].is-done'))`),
+      { timeoutMs: 6000, intervalMs: 50, label: 'quick-refresh .is-done transient' },
+    )
+    const doneSvgs = await sampleEmptySvgs(session)
+    const doneSvgRes = evaluateEmptySvgOracle(doneSvgs)
+    if (!doneSvgRes.ok) throw new Error(`FIX-02(quick-refresh.is-done): ${doneSvgRes.summary}`)
 
     for (const vp of [
       { w: 1440, h: 900, mobile: false, keys: ['[data-testid="v8-search-input"]'], scroll: [] as readonly string[] },
@@ -319,6 +428,7 @@ async function runStandaloneMatrix(runBase: string, templateProfile: ReusablePro
       scrollSelectors: ['.dbt-v8-drawer-body'],
       keySelectors: ['[data-testid="v8-deal-drawer-close"]', '[data-testid="v8-toggle-sandbox-btn"]'],
       contrastSelectors: ['.dbt-v8-drawer-title', '.dbt-v8-drawer-body button'],
+      fullDomContrast: true,
       requireLightAndDark: true,
     })
     await session.setViewport(390, 844, true)
@@ -337,7 +447,7 @@ async function runStandaloneMatrix(runBase: string, templateProfile: ReusablePro
     )
 
     // 3. ConfigHub (4 tabs) @ 1346x779 light + true dark.
-    await session.realClick('[data-testid="deals-ledger-config-gear"]')
+    await session.realClick('.dbt-ledger-dock-trigger')
     await session.waitForSelector('[data-testid="deals-config-hub"]', 8000)
     for (const tabId of ['sources', 'lineage', 'rules', 'advanced'] as const) {
       await session.realClick(`[data-testid="config-hub-tab-${tabId}"]`)
@@ -362,6 +472,22 @@ async function runStandaloneMatrix(runBase: string, templateProfile: ReusablePro
       contrastSelectors: ['.dbt-hero-title, .dbt-starter-eyebrow, .dbt-btn'],
       requireLightAndDark: true,
     })
+
+    // FIX-04: verify composer `+` menu popover is never crushed to a thin slit and stays in viewport (fail loud if trigger missing).
+    await session.waitForSelector('[data-testid="deals-input-plus-btn"]', 5000)
+    await session.realClick('[data-testid="deals-input-plus-btn"]')
+    await session.waitForSelector('[data-testid="deals-input-menu-popover"]', 5000)
+    await waitForFrames(session.evaluate, 2)
+    const popMetrics = await session.evaluate<{ readonly height: number; readonly scrollHeight: number; readonly top: number; readonly bottom: number; readonly vh: number }>(`(() => {
+      const el = document.querySelector('[data-testid="deals-input-menu-popover"]');
+      const r = el.getBoundingClientRect();
+      return { height: r.height, scrollHeight: el.scrollHeight, top: r.top, bottom: r.bottom, vh: window.innerHeight };
+    })()`)
+    if ((popMetrics.height < 160 && popMetrics.height < popMetrics.scrollHeight - 2) || popMetrics.top < 0 || popMetrics.bottom > popMetrics.vh + 1) {
+      throw new Error(`FIX-04(input-popover): invalid geometry ${JSON.stringify(popMetrics)}`)
+    }
+    await session.realClick('[data-testid="deals-input-plus-btn"]')
+    await waitForFrames(session.evaluate, 2)
 
     // 5. Seed 12-turn long active conversation (quote + audit + turn-12 action card + drift banner).
     const snapRes = await session.fetchSnapshot<SnapshotMini>()
@@ -461,9 +587,22 @@ async function runStandaloneMatrix(runBase: string, templateProfile: ReusablePro
       async () => (await session!.assertInViewport('[data-testid="dossier-subtab-files"]')).ok,
       { timeoutMs: 2500, intervalMs: 100, label: 'rightbar dossier settled in viewport' },
     )
+    // FIX-05: assert rightbar controls never overflow past window.innerWidth.
+    const rbOverflow = await session.evaluate<Array<{ readonly label: string; readonly right: number; readonly vw: number }>>(`(() => {
+      const vw = window.innerWidth;
+      const out = [];
+      for (const el of document.querySelectorAll('[data-testid="deals-dossier-tab"] button, [data-testid="deals-dossier-tab"] a')) {
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0) continue;
+        if (r.right > vw + 1) out.push({ label: (el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 30), right: Math.round(r.right), vw });
+      }
+      return out;
+    })()`)
+    if (rbOverflow.length > 0) throw new Error(`FIX-05(rightbar-overflow): ${JSON.stringify(rbOverflow)}`)
     await auditSurfaceInvariants(session, 'rightbar-dossier@1346x779', {
       scrollSelectors: ['.dbt-dossier-scroll'],
       contrastSelectors: ['.dbt-dossier'],
+      fullDomContrast: true,
       requireLightAndDark: true,
     })
 

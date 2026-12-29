@@ -191,7 +191,7 @@ test('Wave B-2: Config Hub unifies name to 资料与规程, cleans Tab 1/2/3/4, 
   const tab1Html = renderHub(tZh)
   assert.match(tab1Html, /资料与规程/)
   assert.match(tab1Html, /data-testid="intake-local-hero"/)
-  assert.equal((tab1Html.match(/让 AI 帮我接/g) ?? []).length, 1, 'Tab 1 must show only one AI setup CTA instead of duplicating it')
+  assert.equal((tab1Html.match(/查看接入向导/g) ?? []).length, 1, 'Tab 1 must show only one setup guide CTA instead of duplicating it')
   const tab1Text = stripTags(tab1Html).toLowerCase()
   for (const term of BOSS_BANNED_JARGON) {
     assert.equal(tab1Text.includes(term.toLowerCase()), false, `Tab 1 leaked banned jargon "${term}"`)

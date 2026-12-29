@@ -21,7 +21,7 @@ import type { ReactLike, TranslatorFn } from './client-types.ts'
 import { formatBpsRoundedPct, formatCompactMoney, formatMoney, formatPct, safeIntOrNull, type UiPrimitives } from './helpers.ts'
 
 type TranslateFn = TranslatorFn
-type UiLike = Pick<UiPrimitives, 'h' | 'Badge' | 'Icon'>
+type UiLike = Pick<UiPrimitives, 'h' | 'Badge' | 'Icon'> & { readonly Tooltip?: UiPrimitives['Tooltip'] }
 
 export type QualifyOverridesMap = Readonly<Record<string, Readonly<Record<string, boolean>>>>
 
@@ -245,7 +245,7 @@ function toneClass(tone: DealBoardTone): string {
 }
 
 export function createDealBoardViews(React: ReactLike, ui: UiLike) {
-  const { h, Badge, Icon } = ui
+  const { h, Badge, Icon, Tooltip } = ui
   const { useState } = React
 
   function renderMicroBar(deal: DealBoardItem, t: TranslateFn, qualifyOverrides: QualifyOverridesMap): unknown {
@@ -293,14 +293,17 @@ export function createDealBoardViews(React: ReactLike, ui: UiLike) {
       return h('div', { className: 'dbt-v8-qual-dots' },
         deal.qualification.map((item) => {
           const checked = override && Object.hasOwn(override, item.id) ? override[item.id] === true : item.checked
-          return h('span', {
+          const dotLabel = labels[item.id] ?? item.id
+          const dot = h('span', {
             key: item.id,
             className: `dbt-v8-qual-dot${checked ? ' is-done' : ''}`,
-            title: labels[item.id] ?? item.id,
           },
             h('i', { className: 'dbt-v8-dot-circle', 'aria-hidden': true }),
-            labels[item.id] ?? item.id,
+            dotLabel,
           )
+          return Tooltip
+            ? h(Tooltip, { key: item.id, content: `${dotLabel}: ${checked ? t('v8.boolYes') : t('v8.boolNo')}`, placement: 'above' }, dot)
+            : dot
         }),
       )
     }
@@ -447,7 +450,11 @@ export function createDealBoardViews(React: ReactLike, ui: UiLike) {
           h('div', { className: 'dbt-v8-card-main' },
             h('div', { className: 'dbt-v8-card-top' },
               h('span', { className: 'dbt-v8-card-name' }, localizedDealTitle(deal, t)),
-              h(Badge, { tone: badge.tone }, badge.label),
+              Tooltip
+                ? h(Tooltip, { content: `${badge.label} · ${localizeStageText(deal, t)}`, placement: 'above' },
+                  h(Badge, { tone: badge.tone }, badge.label),
+                )
+                : h(Badge, { tone: badge.tone }, badge.label),
               deal.archetypeId !== 'fixed-delivery'
                 ? h('span', { className: 'dbt-v8-arch-pill' }, archName)
                 : null,
@@ -569,7 +576,11 @@ export function createDealBoardViews(React: ReactLike, ui: UiLike) {
             h('div', { className: 'dbt-v8-w-top' },
               h('span', { className: 'dbt-v8-w-label' }, t('v8.walletScheduled')),
               typeof cash.overdueCents === 'number' && cash.overdueCents > 0
-                ? h(Badge, { tone: 'danger' }, `${t('v8.walletOverdueChipPrefix')} ${formatCompactMoney(cash.overdueCents, missingLabel, moneyStyle)}`)
+                ? (Tooltip
+                  ? h(Tooltip, { content: `${t('v8.walletScheduled')} · ${t('v8.walletOverdueChipPrefix')}`, placement: 'above' },
+                    h(Badge, { tone: 'danger' }, `${t('v8.walletOverdueChipPrefix')} ${formatCompactMoney(cash.overdueCents, missingLabel, moneyStyle)}`),
+                  )
+                  : h(Badge, { tone: 'danger' }, `${t('v8.walletOverdueChipPrefix')} ${formatCompactMoney(cash.overdueCents, missingLabel, moneyStyle)}`))
                 : null,
             ),
             h('strong', { className: 'dbt-v8-w-val dbt-tabular' },
@@ -589,7 +600,11 @@ export function createDealBoardViews(React: ReactLike, ui: UiLike) {
             h('div', { className: 'dbt-v8-w-top' },
               h('span', { className: 'dbt-v8-w-label' }, t('v8.walletNegotiating')),
               quarterGapCents !== null
-                ? h(Badge, { tone: 'warn' }, `${t('v8.walletGapChipPrefix')} ${formatCompactMoney(quarterGapCents, missingLabel, moneyStyle)}`)
+                ? (Tooltip
+                  ? h(Tooltip, { content: `${t('v8.walletNegotiating')} · ${t('v8.walletGapChipPrefix')}`, placement: 'above' },
+                    h(Badge, { tone: 'warn' }, `${t('v8.walletGapChipPrefix')} ${formatCompactMoney(quarterGapCents, missingLabel, moneyStyle)}`),
+                  )
+                  : h(Badge, { tone: 'warn' }, `${t('v8.walletGapChipPrefix')} ${formatCompactMoney(quarterGapCents, missingLabel, moneyStyle)}`))
                 : null,
             ),
             h('strong', { className: 'dbt-v8-w-val dbt-tabular' },
@@ -614,8 +629,8 @@ export function createDealBoardViews(React: ReactLike, ui: UiLike) {
           ),
         ),
         (board.cashTimeline.length > 0 || cash.reconciliation.available)
-          ? h('div', { className: 'dbt-v8-timeline-bar' },
-            h('button', {
+          ? (() => {
+            const tlBtn = h('button', {
               type: 'button',
               className: 'dbt-expand-btn',
               'data-testid': 'v8-cash-timeline-toggle',
@@ -624,8 +639,11 @@ export function createDealBoardViews(React: ReactLike, ui: UiLike) {
             },
               h('span', null, t('v8.timelineToggle')),
               h(Icon, { name: 'chevron', size: 14 }),
-            ),
-          )
+            )
+            return h('div', { className: 'dbt-v8-timeline-bar' },
+              Tooltip ? h(Tooltip, { content: t('v8.timelineToggle'), placement: 'above' }, tlBtn) : tlBtn,
+            )
+          })()
           : null,
         showTimeline ? renderTimeline(board.cashTimeline, cash, t, onSelectDeal) : null,
       ),
@@ -742,15 +760,21 @@ export function createDealBoardViews(React: ReactLike, ui: UiLike) {
     const [submitting, setSubmitting] = useState(false)
     const [launchError, setLaunchError] = useState<string | null>(null)
     const isEn = isEnglishTranslator(t)
-    const displayMessage = isEn
-      ? (data?.code === 'DATA_EMPTY'
-        ? t('v8.emptyMsgDataEmpty')
-        : data?.code === 'DATA_DIR_NOT_FOUND'
-          ? t('v8.emptyMsgDirNotFound')
-          : data?.code === 'DATA_DIR_NOT_DIRECTORY'
-            ? t('v8.emptyMsgNotDir')
-            : data?.message)
-      : data?.message
+    const friendlyMessage = data?.code === 'DATA_EMPTY'
+      ? t('v8.emptyMsgDataEmpty')
+      : data?.code === 'DATA_DIR_NOT_FOUND'
+        ? t('v8.emptyMsgDirNotFound')
+        : data?.code === 'DATA_DIR_NOT_DIRECTORY'
+          ? t('v8.emptyMsgNotDir')
+          : null
+    const rawMsg = typeof data?.message === 'string' ? data.message.trim() : ''
+    const rawDiagnostic = isEn && friendlyMessage !== null
+      ? null
+      : (rawMsg === '' || (friendlyMessage !== null && rawMsg === friendlyMessage.trim())
+        ? null
+        : (friendlyMessage !== null && rawMsg.startsWith(friendlyMessage)
+          ? rawMsg.slice(friendlyMessage.length).trim()
+          : rawMsg))
     const submit = async () => {
       const trimmed = draft.trim()
       if (!trimmed || !onLaunchPrompt || submitting) return
@@ -787,7 +811,13 @@ export function createDealBoardViews(React: ReactLike, ui: UiLike) {
         h('h2', { className: 'dbt-v8-day0-title' }, t('v8.day0Title')),
         h('p', { className: 'dbt-v8-day0-sub' }, t('v8.day0Subtitle')),
         h('p', { className: 'dbt-v8-day0-status' }, t('emptyTitle')),
-        displayMessage ? h('p', { className: 'dbt-v8-day0-msg' }, displayMessage) : null,
+        friendlyMessage ? h('p', { className: 'dbt-v8-day0-msg' }, friendlyMessage) : null,
+        rawDiagnostic
+          ? h('details', { className: 'dbt-day0-diag', 'data-testid': 'v8-day0-diag-details' },
+            h('summary', null, t('coldstartDiagSummary')),
+            h('p', { className: 'dbt-v8-day0-msg' }, rawDiagnostic),
+          )
+          : null,
         h('div', { className: 'dbt-v8-day0-composer' },
           h('textarea', {
             className: 'dbt-input dbt-v8-day0-input',

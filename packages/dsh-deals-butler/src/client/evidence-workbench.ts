@@ -1,6 +1,8 @@
 import type { ClientElement, ClientRef, ReactLike, TranslatorFn, UnknownRecord } from './client-types.ts'
 import type { UiPrimitives } from './helpers.ts'
 import { evidenceKindKey, formatDateTime, localizeEvidenceLocator } from './helpers.ts'
+import { formatRawCentsCell } from './locales.ts'
+import { copyTextWithFeedback } from './interaction-primitives.ts'
 import { createSessionStore, createUseEvidence, type EvidenceStoreHandle } from './session-store/index.ts'
 import { collectSnapshotSources, collectSnapshotUnknownGroups, resolveDisplayRulesSource } from './snapshot-summary.ts'
 
@@ -63,8 +65,11 @@ interface DrawerSpec {
 }
 
 export function createEvidenceWorkbench(React: ReactLike, ui: UiPrimitives, evidenceStore?: EvidenceStoreHandle) {
-  const { h, Badge, ConfidenceBadge, Icon } = ui
+  const { h, Badge, ConfidenceBadge, Icon, Tooltip } = ui
   const { useEffect, useState } = React
+  const useRef: <T>(initial: T) => { current: T } = React.useRef
+    ? (<T,>(initial: T) => React.useRef!(initial))
+    : (<T,>(initial: T) => ({ current: initial }))
   if (!evidenceStore && typeof window !== 'undefined' && typeof console !== 'undefined' && typeof console.warn === 'function') {
     console.warn('deals-butler: createEvidenceWorkbench called without shared evidenceStore; using isolated store')
   }
@@ -84,7 +89,7 @@ export function createEvidenceWorkbench(React: ReactLike, ui: UiPrimitives, evid
     const sourceType = item.origin === 'l1' && sourceTypeText ? ` · ${sourceTypeText}` : ''
     const sheet = item.format === 'xlsx' && item.sheet ? ` · ${item.sheet}` : ''
     const warnings = Array.isArray(item.warnings) && item.warnings.length > 0 ? ` · ${item.warnings.join('；')}` : ''
-    return `${item.file ?? ''}${origin}${sourceType}${sheet}${item.kind === 'table' && Number.isInteger(item.rows) ? ` · ${item.rows}` : ''}${item.reason ? ` · ${item.reason}` : ''}${warnings}`
+    return `${item.file ?? ''}${origin}${sourceType}${sheet}${item.kind === 'table' && Number.isInteger(item.rows) ? ` · ${item.rows} ${t('rowsUnit')}` : ''}${item.reason ? ` · ${item.reason}` : ''}${warnings}`
   }
 
   function HighlightedSource({ text, highlight }: { text: string; highlight?: EvidenceHighlight }) {
@@ -120,7 +125,16 @@ export function createEvidenceWorkbench(React: ReactLike, ui: UiPrimitives, evid
         ? h('div', { className: 'dbt-original-table-wrap' },
           h('table', { className: 'dbt-original-table' },
             h('thead', null, h('tr', null, row.headers.map((header, index) => h('th', { key: index }, header)))),
-            h('tbody', null, h('tr', null, row.headers.map((_header, index) => h('td', { key: index }, row.values?.[index] ?? '')))),
+            h('tbody', null, h('tr', null, row.headers.map((header, index) => {
+              const rawVal = row.values?.[index] ?? ''
+              const formattedMoney = formatRawCentsCell(rawVal, header, result.kind === 'snapshot')
+              if (formattedMoney) {
+                return h('td', { key: index, className: 'dbt-tabular', 'data-raw-value': rawVal },
+                  Tooltip ? h(Tooltip, { content: rawVal }, h('span', null, formattedMoney)) : formattedMoney,
+                )
+              }
+              return h('td', { key: index }, rawVal)
+            }))),
           ),
         )
         : (typeof result.text === 'string' ? h(HighlightedSource, { text: result.text, highlight: result.highlight }) : null),
@@ -252,12 +266,27 @@ export function createEvidenceWorkbench(React: ReactLike, ui: UiPrimitives, evid
 
   function DataDrawer({ t, data }: { t: TranslatorFn; data: UnknownRecord | null | undefined }) {
     const isEn = t('archLocale') === 'en'
+    const [copiedDir, setCopiedDir] = useState(false)
+    const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+    const mountedRef = useRef(true)
+    useEffect(() => {
+      mountedRef.current = true
+      return () => {
+        mountedRef.current = false
+        if (copyTimerRef.current !== null) {
+          clearTimeout(copyTimerRef.current)
+          copyTimerRef.current = null
+        }
+      }
+    }, [])
     const sources = collectSnapshotSources(data)
+    const rawDataDir = typeof data?.dataDir === 'string' ? data.dataDir : ''
+    const normDir = rawDataDir.replace(/\\/g, '/').replace(/\/+$/, '')
+    const shortDataDir = normDir ? (normDir.split('/').pop() || normDir) : '—'
     const facts = [
       [t('dataAsOf'), String(data?.asOf ?? '—')],
       [t('quarter'), String(data?.quarter ?? '—')],
       [t('readAt'), formatDateTime(data?.generatedAt)],
-      [t('dataDir'), String(data?.dataDir ?? '—')],
       [t('dataNature'), data?.ok === true ? (data.demo ? t('demoTag') : t('businessData')) : '—'],
     ]
     const unknownGroups = collectSnapshotUnknownGroups(data, {
@@ -291,6 +320,36 @@ export function createEvidenceWorkbench(React: ReactLike, ui: UiPrimitives, evid
             h('dt', { key: `dt-${index}` }, label),
             h('dd', { key: `dd-${index}` }, value),
           ]),
+          h('dt', { key: 'dt-datadir' }, t('dataDir')),
+          h('dd', { key: 'dd-datadir' },
+            h('div', { className: 'dbt-data-dir-summary' },
+              h('span', null, shortDataDir !== '—' ? `${shortDataDir}/` : '—'),
+              rawDataDir ? h('button', {
+                type: 'button',
+                className: 'dbt-chip-btn',
+                'data-testid': 'copy-data-dir-btn',
+                onClick: () => {
+                  void copyTextWithFeedback(rawDataDir).then((res) => {
+                    if (!res.ok || !mountedRef.current) return
+                    setCopiedDir(true)
+                    if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current)
+                    if (typeof setTimeout === 'function') {
+                      copyTimerRef.current = setTimeout(() => {
+                        copyTimerRef.current = null
+                        if (mountedRef.current) setCopiedDir(false)
+                      }, 1600)
+                    }
+                  })
+                },
+              }, copiedDir ? t('dataDirCopied') : t('dataDirCopyBtn')) : null,
+            ),
+            rawDataDir && rawDataDir !== shortDataDir
+              ? h('details', { className: 'dbt-data-dir-details' },
+                h('summary', null, t('dataDirDetailsLabel')),
+                h('code', { className: 'dbt-data-dir-code' }, rawDataDir),
+              )
+              : null,
+          ),
         ),
       ),
       h('section', { className: 'dbt-drawer-section' },
@@ -338,6 +397,13 @@ export function createEvidenceWorkbench(React: ReactLike, ui: UiPrimitives, evid
     docked?: boolean
     children?: ClientElement | readonly ClientElement[] | null
   }) {
+    const closeBtn = h('button', {
+      ref: closeRef,
+      type: 'button',
+      className: 'dbt-drawer-close',
+      'aria-label': t('close'),
+      onClick: onClose,
+    }, h(Icon, { name: 'x' }))
     const aside = h('aside', {
       ref: drawerRef,
       className: docked ? 'dbt-workbench-dock' : 'dbt-drawer',
@@ -351,13 +417,7 @@ export function createEvidenceWorkbench(React: ReactLike, ui: UiPrimitives, evid
           h('h2', { id: 'dbt-drawer-title', className: 'dbt-drawer-title' }, drawer?.title ?? ''),
           drawer?.sub ? h('div', { className: 'dbt-drawer-sub' }, drawer.sub) : null,
         ),
-        h('button', {
-          ref: closeRef,
-          type: 'button',
-          className: 'dbt-drawer-close',
-          'aria-label': t('close'),
-          onClick: onClose,
-        }, h(Icon, { name: 'x' })),
+        Tooltip ? h(Tooltip, { content: t('close'), placement: 'below' }, closeBtn) : closeBtn,
       ),
       h('div', { className: 'dbt-drawer-body' }, children),
     )
