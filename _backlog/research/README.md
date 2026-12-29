@@ -42,8 +42,9 @@ opened: YYYY-MM-DD
 | 研究题 | 一句话 |
 |---|---|
 | [connector-data-intake-and-hybrid-ledger](connector-data-intake-and-hybrid-ledger/README.md) | 混合账本连接器与双视角配置舱（界面分家 + 隔离版 AI 代配 + 真 guard-policy）；Layer A / Phase B1 / B1.5 已结 |
+| [what-and-eval-root-mechanics-reset](what-and-eval-root-mechanics-reset/README.md) | Post-Round-4 深度剥洋葱（4 大倒置、12 现存缺陷、15 存活变异、20 评测 FP/FN 与 5× 提速架构）；已 promote 5 张待落地卡 |
 
-当前有 1 项活跃研究题；归档题名见 [_archived/research/README.md](../_archived/research/README.md)。
+当前有 2 项活跃研究题；归档题名见 [_archived/research/README.md](../_archived/research/README.md)。
 
 ## 收什么 / 不收什么
 
