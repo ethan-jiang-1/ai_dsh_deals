@@ -218,6 +218,7 @@ function isDealArchetypeId(value: unknown): value is DealArchetypeId {
 
 const READ_TOOLS = new Set(['read', 'read_image'])
 const SEARCH_TOOLS = new Set(['glob', 'grep'])
+const SCHEDULE_CONFIRMATION_TOOLS = new Set(['schedule_create', 'schedule_edit'])
 
 const EMPTY_POLICY: ReadonlyGuardPolicy = Object.freeze({ allowedMcpTools: [], allowedMcpResourceServers: [] })
 
@@ -877,6 +878,28 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
   }
   const policyStore = new ChildRolePolicyStore()
   ctx.tools.guard(createReadBoundaryGuard(ctx, config, policyStore))
+  if (typeof ctx.on === 'function') {
+    const registerPreExecute = ctx.on as (this: DealsToolsContext, event: string, ...args: readonly unknown[]) => unknown
+    registerPreExecute.call(ctx, 'tools/pre-execute', async (exec: ToolExecutionContext, next: () => Promise<unknown>) => {
+      const name = typeof exec.name === 'string' ? exec.name : ''
+      if (!SCHEDULE_CONFIRMATION_TOOLS.has(name)) {
+        if (typeof next !== 'function') {
+          return { kind: 'deny', reason: 'tools/pre-execute listener was invoked without next' }
+        }
+        return await next()
+      }
+      return {
+        kind: 'ask',
+        reason: `${name} 需要用户明确确认后才能创建或修改定时任务`,
+        displayReason: {
+          en: `Confirm that the user explicitly asked to create or modify this scheduled task before ${name} runs.`,
+          zh: `确认用户明确要求创建或修改该定时任务后，才能执行 ${name}。`,
+        },
+      }
+    }, { prepend: true })
+  } else {
+    ctx.logger?.warn?.('deals-tools: tools/pre-execute is unavailable; schedule confirmation gate was not installed')
+  }
   registerArchetypeSkillProvider(ctx, {
     ...config,
     getRegistry,

@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { rename as renameFileFromFs } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -736,6 +737,124 @@ test('BUG-442 R2 P1-2: undo deletes pruned override files instead of leaving emp
       (await buildArchetypeProjection(dataDir)).blueprints.find((b) => b.id === 'fixed-delivery')!.customized,
       false,
     )
+  } finally {
+    rmSync(dataDir, { recursive: true, force: true })
+  }
+})
+
+test('archetype-override-store leaves every override file unchanged when a later rename fails', async () => {
+  const dataDir = makeTempDataDir()
+  const slugDir = join(dataDir, '定制叠加', 'archetypes', '05-milestone-mfg')
+  const historyDir = join(dataDir, '定制叠加', '.history', '05-milestone-mfg')
+  const names = ['economics.override.json', 'experience.override.json', 'workflows.override.json'] as const
+  try {
+    const first = await saveArchetypeOverride(dataDir, {
+      archetypeId: 'milestone-mfg',
+      economics: { thresholds: { floorMarginBps: 1800 } },
+      experience: { disabledClauses: ['mfg.yieldStandard'] },
+      workflows: {
+        workflowOverrides: {
+          'wf-mfg-moq-tooling-audit': {
+            stepOverrides: {
+              'moq-tooling-audit': {
+                checkOverrides: {
+                  'mfg-moq-exit-nre': { onFail: 'escalate-boss' },
+                },
+              },
+            },
+          },
+        },
+      },
+    })
+    assert.equal(first.ok, true, JSON.stringify(first))
+    const before = Object.fromEntries(names.map((name) => [name, readFileSync(join(slugDir, name), 'utf8')]))
+    const historyBefore = readdirSync(historyDir).filter((name) => name.endsWith('.json')).length
+    let injected = false
+    await assert.rejects(
+      () => saveArchetypeOverride(dataDir, {
+        archetypeId: 'milestone-mfg',
+        economics: { thresholds: { floorMarginBps: 1900 } },
+        experience: { disabledClauses: ['mfg.yieldStandard'] },
+        workflows: {
+          workflowOverrides: {
+            'wf-mfg-moq-tooling-audit': {
+              stepOverrides: {
+                'moq-tooling-audit': {
+                  checkOverrides: {
+                    'mfg-moq-exit-nre': { onFail: 'escalate-boss' },
+                  },
+                },
+              },
+            },
+          },
+        },
+      }, {
+        renameFile: async (from, to) => {
+          if (!injected && to.endsWith('experience.override.json')) {
+            injected = true
+            throw new Error('injected rename failure')
+          }
+          await renameFileFromFs(from, to)
+        },
+      }),
+      /injected rename failure/,
+    )
+    assert.equal(injected, true)
+    for (const name of names) {
+      assert.equal(readFileSync(join(slugDir, name), 'utf8'), before[name], `${name} must stay at the prior committed state`)
+    }
+    assert.equal(readdirSync(historyDir).filter((name) => name.endsWith('.json')).length, historyBefore, 'failed save must not leave a history snapshot')
+  } finally {
+    rmSync(dataDir, { recursive: true, force: true })
+  }
+})
+
+test('archetype-override-store keeps current files and history when an undo rename fails', async () => {
+  const dataDir = makeTempDataDir()
+  const slugDir = join(dataDir, '定制叠加', 'archetypes', '05-milestone-mfg')
+  const historyDir = join(dataDir, '定制叠加', '.history', '05-milestone-mfg')
+  const names = ['economics.override.json', 'experience.override.json', 'workflows.override.json'] as const
+  const payload = (floorMarginBps: number) => ({
+    archetypeId: 'milestone-mfg' as const,
+    economics: { thresholds: { floorMarginBps } },
+    experience: { disabledClauses: ['mfg.yieldStandard'] },
+    workflows: {
+      workflowOverrides: {
+        'wf-mfg-moq-tooling-audit': {
+          stepOverrides: {
+            'moq-tooling-audit': {
+              checkOverrides: {
+                'mfg-moq-exit-nre': { onFail: 'escalate-boss' },
+              },
+            },
+          },
+        },
+      },
+    },
+  })
+  try {
+    assert.equal((await saveArchetypeOverride(dataDir, payload(1800))).ok, true)
+    assert.equal((await saveArchetypeOverride(dataDir, payload(1900))).ok, true)
+    const before = Object.fromEntries(names.map((name) => [name, readFileSync(join(slugDir, name), 'utf8')]))
+    const historyBefore = readdirSync(historyDir).filter((name) => name.endsWith('.json')).length
+    let injected = false
+    await assert.rejects(
+      () => resetArchetypeOverride(dataDir, { archetypeId: 'milestone-mfg', mode: 'undo' }, {
+        renameFile: async (from, to) => {
+          if (!injected && to.endsWith('experience.override.json')) {
+            injected = true
+            throw new Error('injected undo rename failure')
+          }
+          await renameFileFromFs(from, to)
+        },
+      }),
+      /injected undo rename failure/,
+    )
+    assert.equal(injected, true)
+    for (const name of names) {
+      assert.equal(readFileSync(join(slugDir, name), 'utf8'), before[name], `${name} must stay at the current committed state`)
+    }
+    assert.equal(readdirSync(historyDir).filter((name) => name.endsWith('.json')).length, historyBefore, 'failed undo must keep its snapshot')
   } finally {
     rmSync(dataDir, { recursive: true, force: true })
   }

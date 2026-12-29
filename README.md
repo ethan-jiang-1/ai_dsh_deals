@@ -212,8 +212,8 @@ pnpm typecheck               # 全部 TS 源的类型检查
 pnpm build                   # 编译主插件、伴生模板与探针到 lib/
 pnpm test                    # build + 运行全部引擎/工具/Host/客户端/门禁测试
 pnpm verify                  # 布局、bundle/preset、skills、链接、Notes、backlog、代码不变量门禁
-pnpm check                   # typecheck + test + verify + gate-negative
-pnpm check:full              # check + 8 项运行态探针 + probe:dist（CI 同口径）
+pnpm check                   # typecheck + test + verify + gate-negative + test:teeth
+pnpm check:full              # typecheck + build + test:nobuild + verify + gate-negative + test:teeth + 9 项 runtime 探针 + build:dist + dist-smoke（CI 同口径）
 pnpm probe:page              # 隔离 harness + headless Chrome 页面渲染与交互探针
 pnpm probe:page --url '<URL>' # 对已启动的实际 URL 验证首屏（日志脱敏）
 pnpm probe:harness           # 临时 DSH_HOME 安装/挂载/preset/skill 发现探针

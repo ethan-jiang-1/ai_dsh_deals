@@ -52,7 +52,7 @@ pnpm start           # 自动选空闲端口并打印 URL，不自动打开浏�
 
 ## 每周节奏
 
-建议周一「钱够不够」、周三「哪单要出事」、周五「这笔报价能不能接 / 条款回看」。**没有用户明确要求时不创建任何定时任务。** 用户明确要求后，用 DSH `schedule_create` 建三条回同一会话（`this_session`）的任务（`Asia/Shanghai`）：
+建议周一「钱够不够」、周三「哪单要出事」、周五「这笔报价能不能接 / 条款回看」。**没有用户明确要求时不创建任何定时任务。** `tools/pre-execute` 会对 `schedule_create`/`schedule_edit` 逐次请求用户确认，未确认不执行；用户明确要求并确认后，用 DSH `schedule_create` 建三条回同一会话（`this_session`）的任务（`Asia/Shanghai`）：
 
 - 周一 08:30：`DTSTART;TZID=Asia/Shanghai:20260105T083000` + `RRULE:FREQ=WEEKLY;BYDAY=MO`（「钱够不够」，`deals_overview`）
 - 周三 08:30：`DTSTART;TZID=Asia/Shanghai:20260107T083000` + `RRULE:FREQ=WEEKLY;BYDAY=WE`（「哪单要出事」，`deals_health`）

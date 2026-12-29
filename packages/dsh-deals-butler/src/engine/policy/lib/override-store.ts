@@ -195,10 +195,34 @@ async function safeUnlinkOverride(realRoot: ConfinedPath, absTarget: ConfinedPat
   }
 }
 
+async function rollbackFileBatch(
+  realRoot: ConfinedPath,
+  dirPath: ConfinedPath,
+  touched: readonly string[],
+  priorFiles: Readonly<Record<string, string | null>>,
+): Promise<unknown[]> {
+  const errors: unknown[] = []
+  for (const fileName of [...touched].reverse()) {
+    try {
+      const prior = priorFiles[fileName] ?? null
+      if (prior === null) {
+        await safeUnlinkOverride(realRoot, await confineToDirectory(dirPath, fileName))
+      } else {
+        await atomicWriteUtf8(realRoot, dirPath, fileName, prior)
+      }
+    } catch (error) {
+      errors.push(error)
+    }
+  }
+  return errors
+}
+
 async function applyFileBatchAtomically(
   realRoot: ConfinedPath,
   dirPath: ConfinedPath,
   writes: ReadonlyMap<string, string | null>,
+  priorFiles: Readonly<Record<string, string | null>>,
+  renameFile: (oldPath: string, newPath: string) => Promise<void> = rename,
 ): Promise<string[]> {
   const targetPaths = new Map<string, ConfinedPath>()
   for (const [fileName, content] of writes.entries()) {
@@ -225,12 +249,20 @@ async function applyFileBatchAtomically(
     throw err
   }
   const savedFiles: string[] = []
+  const touched: string[] = []
   let renamedCount = 0
   try {
     for (const s of staged) {
-      await rename(assertPathInside(dirPath, s.tmpPath), assertPathInside(realRoot, s.targetPath))
+      await renameFile(assertPathInside(dirPath, s.tmpPath), assertPathInside(realRoot, s.targetPath))
       renamedCount += 1
       savedFiles.push(s.fileName)
+      touched.push(s.fileName)
+    }
+    for (const [fileName, content] of writes.entries()) {
+      if (content === null) {
+        await safeUnlinkOverride(realRoot, targetPaths.get(fileName)!)
+        touched.push(fileName)
+      }
     }
   } catch (err) {
     for (const s of staged.slice(renamedCount)) {
@@ -238,10 +270,14 @@ async function applyFileBatchAtomically(
         // Best-effort temp cleanup for staged files not yet renamed.
       })
     }
+    const rollbackErrors = await rollbackFileBatch(realRoot, dirPath, touched, priorFiles)
+    if (rollbackErrors.length > 0) {
+      throw new AggregateError(
+        [err, ...rollbackErrors],
+        `批量保存失败且回滚不完整：${err instanceof Error ? err.message : String(err)}`,
+      )
+    }
     throw err
-  }
-  for (const [fileName, content] of writes.entries()) {
-    if (content === null) await safeUnlinkOverride(realRoot, targetPaths.get(fileName)!)
   }
   return savedFiles
 }
@@ -281,7 +317,13 @@ async function listHistoryFiles(histDir: ConfinedPath): Promise<string[]> {
   }
 }
 
-async function pushHistorySnapshot(dataDir: string, slug: string, reason: 'save' | 'reset', files: Record<string, string | null>): Promise<void> {
+interface HistorySnapshotHandle {
+  readonly realRoot: ConfinedPath
+  readonly dir: ConfinedPath
+  readonly name: string
+}
+
+async function pushHistorySnapshot(dataDir: string, slug: string, reason: 'save' | 'reset', files: Record<string, string | null>): Promise<HistorySnapshotHandle> {
   const histCheck = await ensureSafeDir(dataDir, join(OVERLAY_HISTORY_REL, slug))
   if (!histCheck.ok) throw new SymlinkRejectedError(histCheck.message)
   const record: SnapshotRecord = {
@@ -300,6 +342,12 @@ async function pushHistorySnapshot(dataDir: string, slug: string, reason: 'save'
       await safeUnlinkOverride(histCheck.realRoot, oldestPath)
     }
   }
+  return { realRoot: histCheck.realRoot, dir: histCheck.absDir, name: snapName }
+}
+
+async function discardHistorySnapshot(handle: HistorySnapshotHandle): Promise<void> {
+  const path = await confineToDirectory(handle.dir, handle.name)
+  await safeUnlinkOverride(handle.realRoot, path)
 }
 
 export async function getArchetypeOverrideHistory(
@@ -316,7 +364,7 @@ export async function getArchetypeOverrideHistory(
 export async function saveArchetypeOverride(
   dataDir: string,
   payload: unknown,
-  options: { readonly registry?: ArchetypeRegistryLike } = {},
+  options: { readonly registry?: ArchetypeRegistryLike; readonly renameFile?: (oldPath: string, newPath: string) => Promise<void> } = {},
 ): Promise<SaveOverrideResult> {
   if (!isPlainRecord(payload) || hasForbiddenDeepKey(payload)) {
     return { ok: false, code: 'INVALID_PAYLOAD', message: '请求格式无效或包含禁止的原型键' }
@@ -412,8 +460,18 @@ export async function saveArchetypeOverride(
       const dirCheck = await ensureSafeDir(dataDir, join(OVERLAY_ARCHETYPES_REL, slug))
       if (!dirCheck.ok) return { ok: false, code: 'SYMLINK_REJECTED', message: dirCheck.message }
 
-      await pushHistorySnapshot(dataDir, slug, 'save', priorFiles)
-      const savedFiles = await applyFileBatchAtomically(dirCheck.realRoot, dirCheck.absDir, writes)
+      const snapshot = await pushHistorySnapshot(dataDir, slug, 'save', priorFiles)
+      let savedFiles: string[]
+      try {
+        savedFiles = await applyFileBatchAtomically(dirCheck.realRoot, dirCheck.absDir, writes, priorFiles, options.renameFile)
+      } catch (err) {
+        if (!(err instanceof AggregateError)) {
+          await discardHistorySnapshot(snapshot).catch(() => {
+            // Best-effort cleanup after a rolled-back save; keep the original error.
+          })
+        }
+        throw err
+      }
 
       const histMap = await getArchetypeOverrideHistory(dataDir)
       return {
@@ -435,7 +493,7 @@ export async function saveArchetypeOverride(
 export async function resetArchetypeOverride(
   dataDir: string,
   payload: unknown,
-  options: { readonly registry?: ArchetypeRegistryLike } = {},
+  options: { readonly registry?: ArchetypeRegistryLike; readonly renameFile?: (oldPath: string, newPath: string) => Promise<void> } = {},
 ): Promise<SaveOverrideResult> {
   if (!isPlainRecord(payload) || hasForbiddenDeepKey(payload)) {
     return { ok: false, code: 'INVALID_PAYLOAD', message: '请求格式无效' }
@@ -537,9 +595,10 @@ export async function resetArchetypeOverride(
           }
         }
 
+        const priorFiles = await readCurrentOverrideFiles(dirCheck.realRoot, dirCheck.absDir)
         const ensured = await ensureSafeDir(dataDir, join(OVERLAY_ARCHETYPES_REL, slug))
         if (!ensured.ok) return { ok: false, code: 'SYMLINK_REJECTED', message: ensured.message }
-        await applyFileBatchAtomically(ensured.realRoot, ensured.absDir, restoreWrites)
+        await applyFileBatchAtomically(ensured.realRoot, ensured.absDir, restoreWrites, priorFiles, options.renameFile)
         await rm(snapReal, { force: true })
         const histMap = await getArchetypeOverrideHistory(dataDir)
         return {
@@ -555,9 +614,18 @@ export async function resetArchetypeOverride(
       if (hadAny) {
         const ensured = await ensureSafeDir(dataDir, join(OVERLAY_ARCHETYPES_REL, slug))
         if (!ensured.ok) return { ok: false, code: 'SYMLINK_REJECTED', message: ensured.message }
-        await pushHistorySnapshot(dataDir, slug, 'reset', priorFiles)
+        const snapshot = await pushHistorySnapshot(dataDir, slug, 'reset', priorFiles)
         const clears = new Map<string, string | null>(OVERRIDE_FILENAMES.map((f) => [f, null]))
-        await applyFileBatchAtomically(ensured.realRoot, ensured.absDir, clears)
+        try {
+          await applyFileBatchAtomically(ensured.realRoot, ensured.absDir, clears, priorFiles, options.renameFile)
+        } catch (err) {
+          if (!(err instanceof AggregateError)) {
+            await discardHistorySnapshot(snapshot).catch(() => {
+              // Best-effort cleanup after a rolled-back reset; keep the original error.
+            })
+          }
+          throw err
+        }
       }
       const histMap = await getArchetypeOverrideHistory(dataDir)
       return {

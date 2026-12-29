@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "status": "unverified",
-  "verifiedAt": "2026-12-29",
+  "verifiedAt": "2026-12-30",
   "owner": "@deals-owner",
-  "triggerDigest": "bd9d87ee250984230094f0e7a2b1cc85875c8f14c2044c468b00c85f5e68a32a",
-  "unverifiedReason": "B4-2 styles.ts 删 62 死类/70 死规则；未重跑真模型，保持 unverified。",
-  "rerunCommand": "pnpm probe:behavior-eval:live --tier release --trials 3 --inherit-default-model --keep --out docs/verification/behavior-eval-current-report.json"
+  "triggerDigest": "fab39adb15c8c2101907a93a4ffce8c2aa5789dbb7c1eae96ea937c930f0d541",
+  "unverifiedReason": "Release live eval still not pass^3 (best diagnostic 73/81, 22/27 pass^3); grader calibration and model variance remain; no verified evidence.",
+  "rerunCommand": "pnpm probe:behavior-eval:live --tier release --trials 3 --inherit-default-model --provider deepseek-official --model deepseek-flash --concurrency 4 --keep --out docs/verification/behavior-eval-current-report.json"
 }
