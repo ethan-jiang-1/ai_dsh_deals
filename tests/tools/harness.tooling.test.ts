@@ -96,6 +96,69 @@ test('harness start skips inheriting ~/.dsh when --no-inherit-model or DEALS_INH
   }
 })
 
+test('harness start reports external CLI auth without warning when inheriting dsh-agy-link with no matching credentials', () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-harness-agy-cli-auth-'))
+  const home = join(root, 'home')
+  const fakeUserHome = join(root, 'user-home')
+  const profile = 'preview-agy'
+  const profileDir = join(home, 'profiles', profile)
+  const webDir = join(fakeUserHome, '.dsh', 'profiles', 'web')
+  const agyPkgDir = join(webDir, 'node_modules', 'dsh-agy-link')
+  const agyDistDir = join(agyPkgDir, 'dist')
+  const fakeBin = join(root, 'bin')
+  const argsFile = join(root, 'args.txt')
+  const fakeDsh = join(fakeBin, 'dsh')
+  try {
+    mkdirSync(profileDir, { recursive: true })
+    mkdirSync(agyDistDir, { recursive: true })
+    mkdirSync(fakeBin, { recursive: true })
+    writeFileSync(join(profileDir, 'package.json'), '{"name":"preview"}\n')
+    writeFileSync(join(webDir, 'package.json'), JSON.stringify({
+      name: 'dsh-profile-web',
+      dependencies: { 'dsh-agy-link': '0.6.200' },
+      dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-agy-link'] } },
+    }, null, 2))
+    writeFileSync(join(agyPkgDir, 'package.json'), JSON.stringify({
+      name: 'dsh-agy-link',
+      version: '0.6.200',
+      description: 'Google Antigravity (agy CLI) models for DeepSeek Harness',
+      exports: { '.': './dist/index.js', './client': './dist/client.js' },
+      peerDependencies: { '@deepseek-ai/dsh-llm': '^0.1.0' },
+      dsh: { bundle: { patch: './cordis.patch.yml' }, client: { inject: ['slots', 'locale'], platform: 'web' } },
+    }, null, 2))
+    writeFileSync(join(agyDistDir, 'index.js'), 'export const name = "antigravity"; export function apply() {}\n')
+    writeFileSync(join(agyPkgDir, 'cordis.patch.yml'), '- insert:\n    - id: agy-link\n      name: dsh-agy-link\n      config:\n        enabled: "true"\n')
+    writeFileSync(join(webDir, 'cordis.patch.yml'), `
+- id: agent-default-model
+  name: '@deepseek-ai/dsh-agent-default-model'
+  config:
+    provider: antigravity
+    model: gemini-pro-orchestrator-neon
+`)
+    writeFileSync(join(fakeUserHome, '.dsh', '.credentials.yaml'), 'version: 1\nrefs:\n  DEEPSEEK_API_KEY: sk-unrelated\n')
+    writeFileSync(fakeDsh, '#!/bin/sh\nprintf "%s\\n" "$@" > "$FAKE_DSH_ARGS"\n')
+    chmodSync(fakeDsh, 0o755)
+
+    const baseEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      HOME: fakeUserHome,
+      PATH: `${fakeBin}:${process.env.PATH ?? ''}`,
+      FAKE_DSH_ARGS: argsFile,
+    }
+    delete baseEnv.DEALS_INHERIT_DEFAULT_MODEL
+
+    const run = spawnSync(process.execPath, [HARNESS, 'start', '--home', home, '--profile', profile, '--inherit-default-model'], {
+      env: baseEnv,
+      encoding: 'utf8',
+    })
+    assert.equal(run.status, 0, run.stderr)
+    assert.match(run.stdout, /external CLI auth/)
+    assert.equal(run.stderr.includes('no credentials were copied'), false, `unexpected stderr: ${run.stderr}`)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('harness refuses shipped profile names before touching a DSH home', () => {
   const root = mkdtempSync(join(tmpdir(), 'deals-harness-reserved-'))
   const home = join(root, 'home')

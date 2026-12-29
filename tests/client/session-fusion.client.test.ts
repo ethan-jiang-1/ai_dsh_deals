@@ -1307,3 +1307,146 @@ test('same-deal quote and opportunity ids stay one family even when the board is
   assert.deepEqual([...relatedMatterAnchorIds('BJ-UNRELATED', withBoard)], ['BJ-UNRELATED'])
   assert.deepEqual([...relatedMatterAnchorIds('BJ-2026-1201', null)], ['BJ-2026-1201'])
 })
+
+test('input dock SSR and resolveFallbackModelChoice handle unroutable/empty/routable model states without banned jargon', async () => {
+  const { resolveFallbackModelChoice } = await import('../../packages/dsh-deals-butler/src/client/session-fusion.ts')
+  const { V8_L0_BANNED_JARGON } = await import('../../packages/dsh-deals-butler/src/client/connector-model.ts')
+  const { en, zh } = await import('../../packages/dsh-deals-butler/src/client/locales.ts')
+
+  const modelGroups = [{
+    id: 'antigravity',
+    name: 'Antigravity',
+    models: [
+      { id: 'gemini-4-neon', name: 'Gemini 4 Neon' },
+      { id: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)', reasoning: { defaultEffort: 'high' } },
+    ],
+  }]
+  // Pure helper assertions: catalog default wins and forwards defaultEffort; otherwise first non-empty group's first model; empty/routable returns null
+  assert.deepEqual(
+    resolveFallbackModelChoice(
+      { status: 'ready', routable: false, groups: modelGroups },
+      { provider: 'antigravity', model: 'gemini-pro-orchestrator-neon' },
+    ),
+    {
+      selection: { provider: 'antigravity', model: 'gemini-pro-orchestrator-neon', reasoningEffort: 'high' },
+      label: 'Orchestrator (Neon)',
+    },
+  )
+  assert.deepEqual(
+    resolveFallbackModelChoice(
+      { status: 'ready', routable: false, groups: [{ id: 'empty', models: [] }, modelGroups[0]] },
+      null,
+    ),
+    {
+      selection: { provider: 'antigravity', model: 'gemini-4-neon' },
+      label: 'Gemini 4 Neon',
+    },
+  )
+  assert.equal(resolveFallbackModelChoice({ status: 'ready', routable: false, groups: [] }, null), null)
+  assert.equal(resolveFallbackModelChoice({ status: 'ready', routable: true, groups: modelGroups }, null), null)
+
+  // Real React SSR checks against the bundled conversation.input.dock slot
+  const snap = {
+    ok: true,
+    shellMode: 'standalone',
+    ledgerSignature: 'sig-live-20261229',
+    ...(await buildHomeSnapshot(DEMO, { asOf: '2026-12-29', demo: true })),
+  }
+  interface TestSlotReg {
+    opts: { name?: string }
+    comp: React.ComponentType<Record<string, unknown>>
+  }
+  const renderDock = (dirState: Record<string, unknown> | null, sessionObj: { id: string; blank: boolean }) => {
+    const plugin = loadPlugin(React)
+    const regs: TestSlotReg[] = []
+    plugin.apply({
+      effect: (fn: () => unknown) => fn(),
+      locale: { register: () => () => {}, bind: () => t },
+      slots: {
+        inject: (_name: string, fn: () => unknown) => fn(),
+        register: (opts: { name?: string }, comp: React.ComponentType<Record<string, unknown>>) => {
+          regs.push({ opts, comp })
+          return () => {}
+        },
+      },
+      layout: { panelInfo: { getSnapshot: () => ({ activePanelId: null }) }, selectPanel: () => {} },
+      ...(dirState
+        ? {
+          modelDirectories: {
+            directoryFor: () => ({
+              store: { getSnapshot: () => dirState, subscribe: () => () => {} },
+              select: async () => ({ ok: true }),
+            }),
+          },
+        }
+        : {}),
+    })
+    plugin.fusionStore.setSnapshotData(snap)
+    const dockSlot = regs.find((r) => r.opts.name === 'conversation.input.dock')
+    assert.ok(dockSlot, 'must register conversation.input.dock')
+    const byId: Record<string, unknown> = {
+      [sessionObj.id]: {
+        id: sessionObj.id,
+        blank: sessionObj.blank,
+        running: false,
+        projectionValues: {
+          agentPreset: 'deals',
+          dealsMatter: sessionObj.blank
+            ? { hasTurns: false }
+            : {
+              matterKind: 'quote',
+              anchorType: 'quote',
+              anchorId: 'BJ-2026-1201',
+              anchorLabel: '江北机场智慧运维一期（BJ-2026-1201）',
+              lastAsOf: '2026-12-21',
+              lastLedgerSignature: 'sig-old-20261221',
+              hasTurns: true,
+            },
+        },
+      },
+    }
+    return render(React.createElement(dockSlot.comp, {
+      sessionId: sessionObj.id,
+      t: (k: string) => {
+        const val = (zh as unknown as Record<string, unknown>)[k]
+        return typeof val === 'string' ? val : k
+      },
+      useSessions: (sel: (s: { ids: string[]; byId: Record<string, unknown> }) => unknown) => sel({ ids: [sessionObj.id], byId }),
+      useSession: (sel: (s: { sessionId: string; blank: boolean; running: boolean }) => unknown) => sel({ sessionId: sessionObj.id, blank: sessionObj.blank, running: false }),
+      useInput: (sel: (s: { draft: string }) => unknown) => sel({ draft: '' }),
+      inputActions: { setDraft: () => {} },
+    }))
+  }
+
+  const activeSession = { id: 's-active', blank: false }
+  const blankSession = { id: 's-blank', blank: true }
+
+  const switchHtml = renderDock({ status: 'ready', routable: false, current: { provider: 'deepseek-official', model: 'deepseek-flash' }, groups: modelGroups }, activeSession)
+  assert.match(switchHtml, /data-testid="deals-model-recovery-banner"/)
+  assert.match(switchHtml, /data-testid="deals-drift-banner"/)
+  assert.match(switchHtml, /data-testid="deals-model-switch-btn"/)
+  assert.match(switchHtml, /Gemini 4 Neon/)
+
+  for (const sess of [blankSession, activeSession]) {
+    const emptyHtml = renderDock({ status: 'ready', routable: false, current: null, groups: [] }, sess)
+    assert.match(emptyHtml, /data-testid="deals-model-recovery-banner"/)
+    assert.doesNotMatch(emptyHtml, /data-testid="deals-model-switch-btn"/)
+  }
+
+  assert.doesNotMatch(
+    renderDock({ status: 'ready', routable: true, current: { provider: 'antigravity', model: 'gemini-pro-orchestrator-neon' }, groups: modelGroups }, activeSession),
+    /data-testid="deals-model-recovery-banner"/,
+  )
+  assert.doesNotMatch(renderDock(null, activeSession), /data-testid="deals-model-recovery-banner"/)
+
+  for (const key of ['fusionModelSwitchTitle', 'fusionModelSwitchDesc', 'fusionModelSwitchAction', 'fusionModelSwitching', 'fusionModelSwitchError', 'fusionModelUnconfiguredTitle', 'fusionModelUnconfiguredDesc']) {
+    for (const [lang, dict] of [['zh', zh], ['en', en]] as const) {
+      const rawVal = (dict as unknown as Record<string, unknown>)[key]
+      const val = typeof rawVal === 'string' ? rawVal : ''
+      assert.ok(val.length > 0, `missing ${lang}.${key}`)
+      for (const jargon of V8_L0_BANNED_JARGON) {
+        assert.equal(val.toLowerCase().includes(jargon.toLowerCase()), false, `${lang}.${key} leaked banned jargon "${jargon}": ${val}`)
+      }
+    }
+  }
+})

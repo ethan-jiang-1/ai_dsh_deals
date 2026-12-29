@@ -664,3 +664,66 @@ records: {}
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('external CLI auth provider (dsh-agy-link) marks externalCliAuth and does not warn when .credentials.yaml holds only unrelated keys', () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-inherit-agy-cli-auth-'))
+  const sourceHome = join(root, 'src-dsh')
+  const targetHome = join(root, 'target-dsh')
+  const webDir = join(sourceHome, 'profiles', 'web')
+  const agyPkgDir = join(webDir, 'node_modules', 'dsh-agy-link')
+  const agyDistDir = join(agyPkgDir, 'dist')
+  try {
+    mkdirSync(agyDistDir, { recursive: true })
+    mkdirSync(targetHome, { recursive: true })
+
+    writeFileSync(join(webDir, 'package.json'), JSON.stringify({
+      name: 'dsh-profile-web',
+      dependencies: { 'dsh-agy-link': '0.6.200' },
+      dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-agy-link'] } },
+    }, null, 2))
+    writeFileSync(join(agyPkgDir, 'package.json'), JSON.stringify({
+      name: 'dsh-agy-link',
+      version: '0.6.200',
+      description: 'Google Antigravity (agy CLI) models for DeepSeek Harness',
+      exports: { '.': './dist/index.js', './client': './dist/client.js' },
+      peerDependencies: { '@deepseek-ai/dsh-llm': '^0.1.0' },
+      dsh: { bundle: { patch: './cordis.patch.yml' }, client: { inject: ['slots', 'locale'], platform: 'web' } },
+    }, null, 2))
+    writeFileSync(join(agyDistDir, 'index.js'), 'export const name = "antigravity"; export function apply() {}\n')
+    writeYamlFile(join(agyPkgDir, 'cordis.patch.yml'), `
+- insert:
+    - id: agy-link
+      name: 'dsh-agy-link'
+      config:
+        enabled: 'true'
+`)
+    writeYamlFile(join(webDir, 'cordis.patch.yml'), `
+- id: agent-default-model
+  name: '@deepseek-ai/dsh-agent-default-model'
+  config:
+    provider: antigravity
+    model: gemini-pro-orchestrator-neon
+`)
+    writeYamlFile(join(sourceHome, '.credentials.yaml'), `version: 1
+refs:
+  DEEPSEEK_API_KEY: sk-unrelated-ds
+  OPENROUTER_API_KEY: sk-unrelated-or
+records: {}
+`)
+
+    const result = prepareInheritedModelOverlay({
+      targetHome,
+      sourceDshHome: sourceHome,
+      sourceProfile: 'web',
+    })
+    assert.equal(result.enabled, true)
+    assert.equal(result.summary.providerPlugin, 'dsh-agy-link')
+    assert.equal(result.summary.externalCliAuth, true)
+    assert.equal(result.summary.syncedRefCount, 0)
+    assert.equal(result.summary.syncedRecordCount, 0)
+    assert.deepEqual(result.warnings, [])
+    assert.equal(existsSync(join(targetHome, '.credentials.yaml')), false)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

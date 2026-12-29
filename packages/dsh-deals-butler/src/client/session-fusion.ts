@@ -41,14 +41,27 @@ import {
 import { buildDriftFollowupPrompt, buildWeeklyCheckinPrompt } from './handoff-prompts.ts'
 import { formatCompactMoney } from './helpers.ts'
 import { launchDealsSession } from './session-bridge.ts'
-import { createStandaloneSlotController, openRightbarTab, resolveInitializedWorkspaceId } from './dsh-bridge.ts'
+import { createStandaloneSlotController, getHostService, openRightbarTab, resolveInitializedWorkspaceId } from './dsh-bridge.ts'
 import {
   createPortalPopover,
   createRightbarNavigationHelper,
   insertDraftWithFeedback,
   isImeEnter,
 } from './interaction-primitives.ts'
-import type { ClientDocumentPortalLike, ClientEventLike, ClientHostContextLike, ClientSnapshotLike, ReactLike, TranslatorFn, UnknownRecord } from './client-types.ts'
+import type {
+  ClientDocumentPortalLike,
+  ClientEventLike,
+  ClientHostContextLike,
+  ClientModelDirectoriesLike,
+  ClientModelDirectoryLike,
+  ClientModelDirectoryStateLike,
+  ClientModelEntryLike,
+  ClientModelSelectionLike,
+  ClientSnapshotLike,
+  ReactLike,
+  TranslatorFn,
+  UnknownRecord,
+} from './client-types.ts'
 import type { UiPrimitives } from './helpers.ts'
 import { useAskDraftLifecycle } from './ask-draft-lifecycle.ts'
 import {
@@ -129,6 +142,59 @@ function readAllSessions(useSessions: UseSessionsHook | undefined): { ids: reado
 function isActiveDealsSession(s: FusionSessionSummaryLike | null | undefined): boolean {
   if (!s) return false
   return !(s.blank === true && !s.projectionValues?.dealsMatter?.hasTurns && !s.running)
+}
+
+export interface FallbackModelChoice {
+  readonly selection: ClientModelSelectionLike
+  readonly label: string
+}
+
+export function resolveFallbackModelChoice(
+  state: ClientModelDirectoryStateLike | null | undefined,
+  catalogDefault?: ClientModelSelectionLike | null,
+): FallbackModelChoice | null {
+  if (!state || state.status !== 'ready' || state.routable !== false) return null
+  const groups = Array.isArray(state.groups) ? state.groups : []
+  const makeChoice = (groupId: string, model: ClientModelEntryLike): FallbackModelChoice => {
+    const defaultEffort = model.reasoning?.defaultEffort
+    const selection: ClientModelSelectionLike = {
+      provider: groupId,
+      model: model.id,
+      ...(typeof defaultEffort === 'string' && defaultEffort.trim() !== ''
+        ? { reasoningEffort: defaultEffort.trim() }
+        : {}),
+    }
+    const label = typeof model.name === 'string' && model.name.trim() !== ''
+      ? model.name.trim()
+      : model.id
+    return { selection, label }
+  }
+  if (catalogDefault && typeof catalogDefault.provider === 'string' && typeof catalogDefault.model === 'string') {
+    const group = groups.find((g) => g.id === catalogDefault.provider)
+    const hit = group?.models && Array.isArray(group.models)
+      ? group.models.find((m: ClientModelEntryLike) => m.id === catalogDefault.model)
+      : undefined
+    if (group && hit) return makeChoice(group.id, hit)
+  }
+  for (const group of groups) {
+    const first = Array.isArray(group.models) ? group.models[0] : undefined
+    if (first && typeof group.id === 'string' && typeof first.id === 'string') {
+      return makeChoice(group.id, first)
+    }
+  }
+  return null
+}
+
+function readModelDirSnapshot(ctx: ClientHostContextLike, sessionId: string): ClientModelDirectoryStateLike | null {
+  if (!sessionId) return null
+  const svc = getHostService<ClientModelDirectoriesLike>(ctx, 'modelDirectories')
+  if (!svc || typeof svc.directoryFor !== 'function') return null
+  try {
+    const dir = svc.directoryFor(sessionId)
+    return typeof dir?.store?.getSnapshot === 'function' ? dir.store.getSnapshot() : null
+  } catch {
+    return null
+  }
 }
 
 export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h' | 'Icon'> & { readonly Tooltip?: UiPrimitives['Tooltip'] }, store: ReturnType<typeof createSessionFusionStore>) {
@@ -436,6 +502,14 @@ export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h'
         : undefined
 
       const isDeals = summary?.projectionValues?.agentPreset === 'deals'
+      const activeSessionId = typeof props?.sessionId === 'string' ? props.sessionId.trim() : ''
+      const [modelDirState, setModelDirState] = useState<ClientModelDirectoryStateLike | null>(() => (
+        isDeals ? readModelDirSnapshot(ctx, activeSessionId) : null
+      ))
+      const [catalogDefault, setCatalogDefault] = useState<ClientModelSelectionLike | null>(null)
+      const [switchingModel, setSwitchingModel] = useState(false)
+      const [modelSwitchErr, setModelSwitchErr] = useState<string | null>(null)
+      const catalogFetchedRef = useRef(false)
       const matter = isDeals ? (summary?.projectionValues?.dealsMatter ?? null) : null
       const isBlank = (props?.session?.blank ?? sessionSnap?.blank ?? summary?.blank) === true && !matter?.hasTurns
       const draftText = String(props?.input?.draft ?? hookDraft ?? '')
@@ -444,7 +518,79 @@ export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h'
       useEffect(() => {
         setManualAnchorId('')
         setDismissedAuto(false)
+        setModelSwitchErr(null)
       }, [props?.sessionId])
+
+      useEffect(() => {
+        if (!isDeals || !activeSessionId) {
+          setModelDirState(null)
+          return
+        }
+        const svc = getHostService<ClientModelDirectoriesLike>(ctx, 'modelDirectories')
+        if (!svc || typeof svc.directoryFor !== 'function') {
+          setModelDirState(null)
+          return
+        }
+        let dir: ClientModelDirectoryLike | undefined
+        try {
+          dir = svc.directoryFor(activeSessionId)
+        } catch {
+          setModelDirState(null)
+          return
+        }
+        const storeLike = dir?.store
+        if (!storeLike || typeof storeLike.getSnapshot !== 'function') {
+          setModelDirState(null)
+          return
+        }
+        const sync = () => {
+          try {
+            setModelDirState(storeLike.getSnapshot!())
+          } catch {
+            setModelDirState(null)
+          }
+        }
+        sync()
+        return typeof storeLike.subscribe === 'function' ? storeLike.subscribe(sync) : undefined
+      }, [isDeals, activeSessionId])
+
+      const needsModelRecovery = modelDirState?.status === 'ready' && modelDirState.routable === false
+      const hasAvailableModelGroups = Array.isArray(modelDirState?.groups) && modelDirState.groups.length > 0
+
+      useEffect(() => {
+        if (modelDirState?.routable === true) setModelSwitchErr(null)
+      }, [modelDirState?.routable])
+
+      useEffect(() => {
+        if (!isDeals || !needsModelRecovery || !hasAvailableModelGroups || catalogFetchedRef.current) return
+        let remoteCatalog: (() => Promise<{
+          readonly ok?: boolean
+          readonly value?: { readonly default?: ClientModelSelectionLike }
+        }>) | undefined
+        try {
+          if (typeof ctx?.get === 'function') {
+            const remoteModels = ctx.get('remote.models') as { readonly catalog?: typeof remoteCatalog } | undefined
+            remoteCatalog = remoteModels?.catalog
+          } else {
+            remoteCatalog = ctx?.remote?.models?.catalog
+          }
+        } catch {
+          return
+        }
+        if (typeof remoteCatalog !== 'function') return
+        catalogFetchedRef.current = true
+        let active = true
+        void remoteCatalog().then((res) => {
+          if (!active) return
+          const def = res?.ok !== false ? res?.value?.default : undefined
+          if (def && typeof def.provider === 'string' && typeof def.model === 'string') {
+            setCatalogDefault(def)
+          }
+        }).catch(() => {
+          // Fallback to first non-empty group model when catalog default is unavailable.
+        })
+        return () => { active = false }
+      }, [isDeals, needsModelRecovery, hasAvailableModelGroups])
 
       useEffect(() => {
         if (draftText.trim() === '' && dismissedAuto) setDismissedAuto(false)
@@ -465,38 +611,91 @@ export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h'
       if (!isDeals) return null
 
       const translate = typeof props?.t === 'function' ? props.t : (k: string) => k
+      const fallbackModel = needsModelRecovery ? resolveFallbackModelChoice(modelDirState, catalogDefault) : null
+      const modelBanner = needsModelRecovery
+        ? h('div', { className: 'dbt-model-banner', 'data-testid': 'deals-model-recovery-banner', role: 'status' },
+          h('span', null,
+            h('strong', null, `${translate(fallbackModel ? 'fusionModelSwitchTitle' : 'fusionModelUnconfiguredTitle')}: `),
+            translate(fallbackModel ? 'fusionModelSwitchDesc' : 'fusionModelUnconfiguredDesc'),
+            modelSwitchErr ? h('span', { className: 'dbt-model-banner-err' }, ` · ${modelSwitchErr}`) : null,
+          ),
+          fallbackModel
+            ? h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+              h('button', {
+                type: 'button',
+                className: 'dbt-btn dbt-btn-primary',
+                'data-testid': 'deals-model-switch-btn',
+                disabled: switchingModel,
+                onClick: () => {
+                  const svc = getHostService<ClientModelDirectoriesLike>(ctx, 'modelDirectories')
+                  if (!svc || typeof svc.directoryFor !== 'function' || !activeSessionId) return
+                  let dir: ClientModelDirectoryLike | undefined
+                  try {
+                    dir = svc.directoryFor(activeSessionId)
+                  } catch {
+                    setModelSwitchErr(translate('fusionModelSwitchError'))
+                    return
+                  }
+                  if (!dir || typeof dir.select !== 'function') {
+                    setModelSwitchErr(translate('fusionModelSwitchError'))
+                    return
+                  }
+                  setSwitchingModel(true)
+                  setModelSwitchErr(null)
+                  void dir.select(fallbackModel.selection).then((res) => {
+                    setSwitchingModel(false)
+                    if (res && res.ok === false) {
+                      setModelSwitchErr(translate('fusionModelSwitchError'))
+                    }
+                  }).catch(() => {
+                    setSwitchingModel(false)
+                    setModelSwitchErr(translate('fusionModelSwitchError'))
+                  })
+                },
+              }, switchingModel ? translate('fusionModelSwitching') : `${translate('fusionModelSwitchAction')} ${fallbackModel.label}`),
+            )
+            : null,
+        )
+        : null
       const liveSnapshot = fusion.snapshot
       if (!isBlank) {
-        if (!liveSnapshot || liveSnapshot.ok === false || !matter || !isSessionDrifted(matter, liveSnapshot)) return null
-        const sameDay = Boolean(matter?.lastAsOf && liveSnapshot.asOf && matter.lastAsOf === liveSnapshot.asOf)
-        const driftHeading = sameDay
-          ? `${translate('fusionDriftSameDay')} (${liveSnapshot.asOf}): `
-          : `${translate('fusionDriftTitle')} (${matter.lastAsOf || '—'} → ${liveSnapshot.asOf ?? '—'}): `
-        const followPrompt = buildDriftFollowupPrompt(translate, {
-          anchorLabel: String(matter.anchorLabel || matter.anchorId || ''),
-          sameDay,
-          lastAsOf: String(matter.lastAsOf || ''),
-          liveAsOf: String(liveSnapshot.asOf ?? ''),
-        })
-        return h('div', { className: 'dbt-drift-banner', 'data-testid': 'deals-drift-banner' },
-          h('span', null,
-            h('strong', null, driftHeading),
-            translate('fusionDriftDesc'),
-          ),
-          h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
-            h('button', {
-              type: 'button',
-              className: 'dbt-btn dbt-btn-primary',
-              'data-testid': 'deals-drift-continue-btn',
-              onClick: () => props?.inputActions?.setDraft?.(followPrompt),
-            }, translate('fusionDriftCompare')),
-            h('button', {
-              type: 'button',
-              className: 'dbt-btn',
-              onClick: () => { void openFreshDealsSession(ctx, liveSnapshot.workspaceBinding, followPrompt) },
-            }, translate('fusionDriftNew')),
-          ),
-        )
+        let driftBanner: unknown = null
+        if (liveSnapshot && liveSnapshot.ok !== false && matter && isSessionDrifted(matter, liveSnapshot)) {
+          const sameDay = Boolean(matter?.lastAsOf && liveSnapshot.asOf && matter.lastAsOf === liveSnapshot.asOf)
+          const driftHeading = sameDay
+            ? `${translate('fusionDriftSameDay')} (${liveSnapshot.asOf}): `
+            : `${translate('fusionDriftTitle')} (${matter.lastAsOf || '—'} → ${liveSnapshot.asOf ?? '—'}): `
+          const followPrompt = buildDriftFollowupPrompt(translate, {
+            anchorLabel: String(matter.anchorLabel || matter.anchorId || ''),
+            sameDay,
+            lastAsOf: String(matter.lastAsOf || ''),
+            liveAsOf: String(liveSnapshot.asOf ?? ''),
+          })
+          driftBanner = h('div', { className: 'dbt-drift-banner', 'data-testid': 'deals-drift-banner' },
+            h('span', null,
+              h('strong', null, driftHeading),
+              translate('fusionDriftDesc'),
+            ),
+            h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+              h('button', {
+                type: 'button',
+                className: 'dbt-btn dbt-btn-primary',
+                'data-testid': 'deals-drift-continue-btn',
+                onClick: () => props?.inputActions?.setDraft?.(followPrompt),
+              }, translate('fusionDriftCompare')),
+              h('button', {
+                type: 'button',
+                className: 'dbt-btn',
+                onClick: () => { void openFreshDealsSession(ctx, liveSnapshot.workspaceBinding, followPrompt) },
+              }, translate('fusionDriftNew')),
+            ),
+          )
+        }
+        if (!modelBanner && !driftBanner) return null
+        if (modelBanner && driftBanner) {
+          return h('div', { className: 'dbt-input-dock-stack' }, modelBanner, driftBanner)
+        }
+        return modelBanner ?? driftBanner
       }
 
       const snapshot = fusion.snapshot
@@ -526,6 +725,7 @@ export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h'
         : 0
 
       return h('div', { className: 'dbt-intent-launcher', 'data-testid': 'deals-intent-launcher' },
+        modelBanner,
         isEmpty
           ? h('div', { className: 'dbt-pulse-strip', 'data-testid': 'deals-launcher-coldstart' },
             h('strong', null, translate('fusionColdStartTitle')),

@@ -17,7 +17,7 @@ import {
   buildSandboxDraftPrompt,
   isEnglishTranslator,
 } from '../../packages/dsh-deals-butler/src/client/handoff-prompts.ts'
-import { find, findAll, hookReact, mount } from '../helpers/client-hooks.ts'
+import { find, findAll, hookReact, html, loadPlugin, mount } from '../helpers/client-hooks.ts'
 
 const require = createRequire(import.meta.url)
 const React = require('react')
@@ -929,4 +929,160 @@ test('BUG-456 (Round 2 P1-2): Hero cards, composer + menu, and slash triggers em
   assert.match(zhCards.find((c) => c.kind === 'collection')!.prompt, /逾期回款/)
   assert.match(zhCards.find((c) => c.kind === 'quote')!.prompt, /真实毛利/)
   assert.match(zhCards.find((c) => c.kind === 'deal')!.prompt, /风险复核/)
+})
+
+test('input dock switches unroutable session model to catalog default and clears recovery banner', async () => {
+  interface ModelSelectionTest {
+    provider: string
+    model: string
+    reasoningEffort?: string
+  }
+  interface ModelDirStateTest {
+    status: string
+    routable: boolean
+    current: ModelSelectionTest | null
+    groups: Array<{
+      id: string
+      name: string
+      models: Array<{ id: string; name: string; reasoning?: { defaultEffort: string } }>
+    }>
+    failures: unknown[]
+    pending: null
+    error: null
+  }
+  let dirState: ModelDirStateTest = {
+    status: 'ready',
+    routable: false,
+    current: { provider: 'deepseek-official', model: 'deepseek-flash' },
+    groups: [{
+      id: 'antigravity',
+      name: 'Antigravity',
+      models: [
+        { id: 'gemini-4-neon', name: 'Gemini 4 Neon' },
+        { id: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)', reasoning: { defaultEffort: 'high' } },
+      ],
+    }],
+    failures: [],
+    pending: null,
+    error: null,
+  }
+  const listeners = new Set<() => void>()
+  const selected: ModelSelectionTest[] = []
+  const directory = {
+    store: {
+      getSnapshot: () => dirState,
+      subscribe: (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn) } },
+    },
+    async select(sel: ModelSelectionTest) {
+      selected.push(sel)
+      dirState = { ...dirState, current: sel, routable: true }
+      for (const fn of listeners) fn()
+      return { ok: true, value: undefined }
+    },
+  }
+  const plugin = loadPlugin(hookReact) as {
+    apply: (ctx: Record<string, unknown>) => void
+    fusionStore: { setSnapshotData: (snap: Record<string, unknown>) => void }
+  }
+  interface RegisteredSlot {
+    opts: { name?: string }
+    comp: (props: Record<string, unknown>) => unknown
+  }
+  const regs: RegisteredSlot[] = []
+  const rawCtx: Record<string, unknown> = {
+    effect: (fn: () => unknown) => fn(),
+    locale: { register: () => () => {}, bind: () => tZh },
+    slots: {
+      inject: (_name: string, fn: () => unknown) => fn(),
+      register: (opts: { name?: string }, comp: (props: Record<string, unknown>) => unknown) => {
+        regs.push({ opts, comp })
+        return () => {}
+      },
+    },
+    layout: { panelInfo: { getSnapshot: () => ({ activePanelId: null }) }, selectPanel: () => {} },
+    get: (service: string) => {
+      if (service === 'modelDirectories') return { directoryFor: () => directory }
+      if (service === 'remote') {
+        return new Proxy({}, {
+          get(_t, prop) {
+            if (prop === 'models') throw new Error('cannot get property "remote.models" without inject')
+            return undefined
+          },
+        })
+      }
+      if (service === 'remote.models') {
+        return {
+          catalog: async () => ({
+            ok: true,
+            value: { default: { provider: 'antigravity', model: 'gemini-pro-orchestrator-neon' } },
+          }),
+        }
+      }
+      return undefined
+    },
+  }
+  const cordisProxyCtx = new Proxy(rawCtx, {
+    get(target, prop) {
+      if (prop === 'remote' || prop === 'modelDirectories') {
+        throw new Error(`cannot get property "${String(prop)}" without inject`)
+      }
+      return Reflect.get(target, prop)
+    },
+  })
+  plugin.apply(cordisProxyCtx)
+  plugin.fusionStore.setSnapshotData({
+    ok: true,
+    shellMode: 'standalone',
+    asOf: '2026-12-29',
+    ledgerSignature: 'sig-live-20261229',
+    overview: { figures: { gapCents: 0 } },
+    health: { flaggedDealCount: 0, opportunities: [] },
+    quotes: { quotes: [] },
+  })
+  const dockSlot = regs.find((r) => r.opts.name === 'conversation.input.dock')
+  assert.ok(dockSlot, 'must register conversation.input.dock')
+  const activeSession = {
+    id: 's-active',
+    blank: false,
+    running: false,
+    projectionValues: {
+      agentPreset: 'deals',
+      dealsMatter: {
+        matterKind: 'quote',
+        anchorType: 'quote',
+        anchorId: 'BJ-2026-1201',
+        anchorLabel: '江北机场智慧运维一期（BJ-2026-1201）',
+        lastAsOf: '2026-12-21',
+        lastLedgerSignature: 'sig-old-20261221',
+        hasTurns: true,
+      },
+    },
+  }
+  const mounted = mount(dockSlot.comp, {
+    sessionId: 's-active',
+    t: tZh,
+    useSessions: (sel: (s: { ids: string[]; byId: Record<string, unknown> }) => unknown) => sel({ ids: ['s-active'], byId: { 's-active': activeSession } }),
+    useSession: (sel: (s: { sessionId: string; blank: boolean; running: boolean }) => unknown) => sel({ sessionId: 's-active', blank: false, running: false }),
+    useInput: (sel: (s: { draft: string }) => unknown) => sel({ draft: '' }),
+    inputActions: { setDraft: () => {} },
+  })
+  await new Promise((resolve) => setImmediate(resolve))
+  mounted.rerender()
+  const switchHtml = html(mounted.element)
+  assert.match(switchHtml, /data-testid="deals-model-recovery-banner"/)
+  assert.match(switchHtml, /data-testid="deals-drift-banner"/)
+  assert.match(switchHtml, /data-testid="deals-model-switch-btn"/)
+  assert.match(switchHtml, /Orchestrator \(Neon\)/)
+  const switchBtn = find(mounted.element, (el: { props?: Record<string, unknown> }) => el.props?.['data-testid'] === 'deals-model-switch-btn') as { props: { onClick: () => void } } | null
+  assert.ok(switchBtn, 'switch button must be rendered')
+  switchBtn.props.onClick()
+  await new Promise((resolve) => setImmediate(resolve))
+  mounted.rerender()
+  assert.deepEqual(JSON.parse(JSON.stringify(selected)), [{
+    provider: 'antigravity',
+    model: 'gemini-pro-orchestrator-neon',
+    reasoningEffort: 'high',
+  }])
+  assert.doesNotMatch(html(mounted.element), /data-testid="deals-model-recovery-banner"/, 'banner clears once routable')
+  mounted.unmount()
 })

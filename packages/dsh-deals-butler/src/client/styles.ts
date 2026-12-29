@@ -1731,6 +1731,35 @@ ol.dbt-must-list > li { display: grid; grid-template-columns: 18px minmax(0, 1fr
   font-size: 12px;
   color: var(--dbt-ink);
 }
+.dbt-input-dock-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.dbt-model-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--dbt-warn) 42%, transparent);
+  background: color-mix(in srgb, var(--dbt-warn) 11%, var(--dbt-surface));
+  font-size: 12px;
+  color: var(--dbt-ink);
+}
+.dbt-input-dock-stack .dbt-drift-banner,
+.dbt-input-dock-stack .dbt-model-banner {
+  margin-bottom: 0;
+  width: 100%;
+}
+.dbt-model-banner-err {
+  font-size: 11.5px;
+  color: var(--dbt-bad);
+}
 .dbt-header-anchor-capsule {
   display: inline-block;
   max-width: min(260px, 44vw);
@@ -3525,7 +3554,9 @@ body[data-ds-dark-theme] .dbt-portal-tooltip {
 /* Width alignment for composer docks and footer dock */
 .dbt-ledger-dock { flex: 1 1 auto; width: auto; min-width: 0; }
 .dbt-intent-launcher,
-.dbt-drift-banner {
+.dbt-input-dock-stack,
+.dbt-drift-banner,
+.dbt-model-banner {
   width: min(calc(var(--dsh-composer-card-max-width, 760px) + 2 * var(--dsh-composer-side-clearance, 16px)), 100%);
   margin-inline: auto;
   box-sizing: border-box;

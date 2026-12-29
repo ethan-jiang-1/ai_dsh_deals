@@ -419,6 +419,51 @@ export interface ClientSidebarRightLike {
   readonly [key: string]: unknown
 }
 
+export interface ClientModelSelectionLike {
+  readonly provider: string
+  readonly model: string
+  readonly reasoningEffort?: string
+}
+
+export interface ClientModelEntryLike {
+  readonly id: string
+  readonly name?: string
+  readonly reasoning?: {
+    readonly defaultEffort?: string
+  }
+}
+
+export interface ClientModelGroupLike {
+  readonly id: string
+  readonly name?: string
+  readonly models?: readonly ClientModelEntryLike[]
+}
+
+export interface ClientModelDirectoryStateLike {
+  readonly status?: string
+  readonly routable?: boolean | null
+  readonly current?: ClientModelSelectionLike | null
+  readonly groups?: readonly ClientModelGroupLike[]
+  readonly failures?: readonly unknown[]
+  readonly pending?: ClientModelSelectionLike | null
+  readonly error?: string | null
+}
+
+export interface ClientModelDirectoryLike {
+  readonly store?: {
+    readonly getSnapshot?: () => ClientModelDirectoryStateLike
+    readonly subscribe?: (listener: () => void) => () => void
+  }
+  readonly select?: (selection: ClientModelSelectionLike) => Promise<{
+    readonly ok?: boolean
+    readonly error?: { readonly code?: string; readonly message?: string }
+  }>
+}
+
+export interface ClientModelDirectoriesLike {
+  readonly directoryFor?: (sessionId: string) => ClientModelDirectoryLike
+}
+
 export interface ClientHostContextLike {
   readonly pluginId?: string
   readonly locale?: {
@@ -512,7 +557,19 @@ export interface ClientHostContextLike {
   readonly inputTriggers?: { readonly registerSource?: (def: UnknownRecord) => () => void; readonly [key: string]: unknown }
   readonly contextMenus?: { readonly register?: (def: UnknownRecord) => () => void; readonly [key: string]: unknown }
   readonly commandUi?: UnknownRecord
-  readonly remote?: UnknownRecord
+  readonly modelDirectories?: ClientModelDirectoriesLike
+  readonly remote?: {
+    readonly models?: {
+      readonly catalog?: () => Promise<{
+        readonly ok?: boolean
+        readonly value?: {
+          readonly default?: ClientModelSelectionLike
+          readonly groups?: readonly ClientModelGroupLike[]
+        }
+      }>
+    }
+    readonly [key: string]: unknown
+  }
   readonly session?: UnknownRecord
   readonly chat?: UnknownRecord
   readonly connectors?: UnknownRecord

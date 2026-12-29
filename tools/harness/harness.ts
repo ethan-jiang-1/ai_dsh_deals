@@ -270,8 +270,11 @@ if (command === 'setup') {
     for (const warning of inherited.warnings) console.error(warning)
     if (inherited.summary.provider || inherited.summary.model) {
       const pluginSuffix = inherited.summary.providerPlugin ? ` via ${inherited.summary.providerPlugin}` : ''
-      console.log(`Inherited default model: ${inherited.summary.provider ?? '—'} / ${inherited.summary.model ?? '—'}${pluginSuffix} (refs ${inherited.summary.syncedRefCount}, records ${inherited.summary.syncedRecordCount}; read-only from ~/.dsh)`)
-      if (inherited.summary.syncedRefCount === 0 && inherited.summary.syncedRecordCount === 0) {
+      const authSummary = inherited.summary.externalCliAuth
+        ? 'external CLI auth; read-only from ~/.dsh'
+        : `refs ${inherited.summary.syncedRefCount}, records ${inherited.summary.syncedRecordCount}; read-only from ~/.dsh`
+      console.log(`Inherited default model: ${inherited.summary.provider ?? '—'} / ${inherited.summary.model ?? '—'}${pluginSuffix} (${authSummary})`)
+      if (!inherited.summary.externalCliAuth && inherited.summary.syncedRefCount === 0 && inherited.summary.syncedRecordCount === 0) {
         console.error('deals-butler: no credentials were copied; configure the model in Settings or start with --no-inherit-model.')
       }
     }

@@ -62,6 +62,7 @@ export interface InheritedModelSummary {
   model?: string
   reasoningEffort?: string
   providerPlugin?: string
+  externalCliAuth?: boolean
   syncedRefCount: number
   syncedRecordCount: number
 }
@@ -411,6 +412,7 @@ function syncCredentialsReadOnly(
   sourceDshHome: string,
   targetHome: string,
   selection: CredentialSelection,
+  options?: { optional?: boolean },
 ): CredentialSyncResult {
   const warnings: string[] = []
   if (selection.refs.size === 0 && selection.recordKeys.size === 0 && selection.recordScopes.size === 0) {
@@ -418,7 +420,9 @@ function syncCredentialsReadOnly(
   }
   const srcPath = join(sourceDshHome, '.credentials.yaml')
   if (!existsSync(srcPath)) {
-    warnings.push(`deals-butler: credentials file not found: ${srcPath}; no credentials were copied.`)
+    if (!options?.optional) {
+      warnings.push(`deals-butler: credentials file not found: ${srcPath}; no credentials were copied.`)
+    }
     return { syncedRefCount: 0, syncedRecordCount: 0, warnings }
   }
 
@@ -449,7 +453,9 @@ function syncCredentialsReadOnly(
     return false
   })
   if (refEntries.length === 0 && recordEntries.length === 0) {
-    warnings.push(`deals-butler: no credentials for the selected model provider were found in ${srcPath}; no credentials were copied.`)
+    if (!options?.optional) {
+      warnings.push(`deals-butler: no credentials for the selected model provider were found in ${srcPath}; no credentials were copied.`)
+    }
     return { syncedRefCount: 0, syncedRecordCount: 0, warnings }
   }
 
@@ -689,7 +695,7 @@ export function prepareInheritedModelOverlay({
     refs: credentialRefs,
     recordKeys,
     recordScopes,
-  })
+  }, { optional: externalPlugin?.isAgyLink === true })
 
   const overlayPath = join(targetHome, 'inherited-model.patch.yml')
   const header = '# Generated from ~/.dsh after explicit --inherit-default-model opt-in.\n# Copies only the selected provider credential references; do not commit or edit manually.\n'
@@ -703,6 +709,7 @@ export function prepareInheritedModelOverlay({
       ...(model ? { model } : {}),
       ...(reasoningEffort ? { reasoningEffort } : {}),
       ...(externalPlugin ? { providerPlugin: externalPlugin.pkgName } : {}),
+      ...(externalPlugin?.isAgyLink ? { externalCliAuth: true } : {}),
       syncedRefCount: credCounts.syncedRefCount,
       syncedRecordCount: credCounts.syncedRecordCount,
     },

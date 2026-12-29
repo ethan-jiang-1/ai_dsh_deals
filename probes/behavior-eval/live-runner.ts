@@ -274,7 +274,7 @@ async function main(): Promise<number> {
       for (const warning of inherited.warnings) {
         console.error(`behavior-eval-live-runner warning: ${redactForReport(warning)}`)
       }
-      if (!inherited.overlayPath || (inherited.summary.syncedRefCount === 0 && inherited.summary.syncedRecordCount === 0)) {
+      if (!inherited.overlayPath || (!inherited.summary.externalCliAuth && inherited.summary.syncedRefCount === 0 && inherited.summary.syncedRecordCount === 0)) {
         throw new Error('no inherited model overlay or credentials found under ~/.dsh (read-only)')
       }
       modelOverlayPath = inherited.overlayPath
