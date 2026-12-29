@@ -2,6 +2,8 @@
 
 > 本文件是按日期追加的历史验证日志；较早段落只代表当时 commit，不覆盖后续结果。**当前机器可读状态只看 [current-verification.json](current-verification.json)**：它绑定当前源码 digest，`pnpm verify` 会拒绝过期记录。最新日期条目提供上下文；计数以复跑命令输出为准。检查逻辑见 [checks/verify.ts](../../checks/verify.ts) 与各测试文件。
 
+**2026-12-29 What & Eval 第四轮最终取舍：剩余项正式放弃，不再扩展** 落地并归档 [issue](../../_backlog/_archived/settled_issues/2026-12-29-round-4-final-disposition.md)。正式放弃：B2 三分身/branded types、B3 其余（24 client-hooks 引用/15 regressions/runtime）、B4 其余（25 个 >800L）、C3 真模型 Smoke（无凭据 blocked）。已落地部分保持：B2-6 三入口 ≤15（15 入口全 ≤15）、B3-2 deal-canvas SSR、B4-2 styles 62 死类清理。`pnpm verify` ok；1384/1384 历史保持；无代码改动；未派生双轴（审查：跳过）。
+
 **2026-12-29 What & Eval 第四轮追令收口：** 追令后新增 B2-6（三入口 15 公共子入口全 ≤15，`f1d44d1`）、B3-2（deal-canvas 真 React SSR 去 client-hooks，`1668e5f`）、B4-2（styles 62 死类清理，`a2da597`）；剩余 B2 三分身/品牌类型、B3/B4 其余、C3 真模型 Smoke blocked 仍为实测否决/未验证。`pnpm verify` ok；各切片 1384/1384、gate 106、checkfull exit0；未派生双轴（审查：跳过）。归档 [issue](../../_backlog/_archived/settled_issues/2026-12-29-what-and-eval-round-4-followup-close.md)。
 
 **2026-12-29 What & Eval 第四轮 B4-2：`styles.ts` 62 死类/70 死规则清理（B4 原子切片 1）** 落地并归档 [issue](../../_backlog/_archived/settled_issues/2026-12-29-what-and-eval-round-4-b4-2-styles-dead.md)。按 src 引用集合删除 `styles.ts` 中 62 个零引用 `.dbt-*` 死类的 70 条全死规则并 trim 2 条混合规则；3,945→3,769 行，死类 62→0，活类 740 保留。首次脚本因相邻 span 重叠误删活类，被 `no-undefined-dbt-class` 抓住并回退重做。`test` 1384/1384、verify ok、gate 106/68.8s、check:full exit0（tests 65.59s、interaction 74.5s、dist ok）；未派生双轴（审查：跳过）。重复选择器/B4 其余巨石未做。
