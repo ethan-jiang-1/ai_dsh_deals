@@ -3,7 +3,7 @@
   "status": "unverified",
   "verifiedAt": "2026-12-29",
   "owner": "@deals-owner",
-  "triggerDigest": "e28e85a736f9935400e7c248b157c0f17e92a84db04173c6a5daa92b68731c70",
-  "unverifiedReason": "C2-12 新增失败路径 F9 真多轮 what-if（27 场景）；未重跑真模型，保持 unverified。",
+  "triggerDigest": "4180094e73192bb9ad01123860f4ca0dabcbdfb34ac810738130df17df5b6ef6",
+  "unverifiedReason": "C2-13 S4/S7/A3–A7 strict 读 res.text 信封并补 fixture headers；未重跑真模型，保持 unverified。",
   "rerunCommand": "pnpm probe:behavior-eval:live --tier release --trials 3 --inherit-default-model --keep --out docs/verification/behavior-eval-current-report.json"
 }

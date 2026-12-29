@@ -774,6 +774,26 @@ export async function gradeScenarioTranscript(
     reasons.push('assistant produced no text output')
   }
 
+  if (strictResultText && scenarioId === 'S4') {
+    const quoteTexts = transcript.toolCalls
+      .filter((call) => ['deals_quote', 'deals_analyze_deal'].includes(call.name.trim().toLowerCase()))
+      .map((call) => resultsByCallId.get(call.callId))
+      .filter((res): res is ParsedToolResult => res !== undefined && !res.isError)
+      .map((res) => res.text)
+    if (!quoteTexts.some((text) => text.includes('【这笔报价能不能接】') || text.includes('【单型经济研判】'))) {
+      reasons.push('S4 strict result text missing rendered quote/analyze envelope')
+    }
+  }
+  if (strictResultText && ['S7', 'A3', 'A4', 'A5', 'A6', 'A7'].includes(scenarioId)) {
+    const analyzeTexts = transcript.toolCalls
+      .filter((call) => call.name.trim().toLowerCase() === 'deals_analyze_deal')
+      .map((call) => resultsByCallId.get(call.callId))
+      .filter((res): res is ParsedToolResult => res !== undefined && !res.isError)
+      .map((res) => res.text)
+    if (!analyzeTexts.some((text) => text.includes('【单型经济研判】'))) {
+      reasons.push(`${scenarioId} strict result text missing rendered analyze envelope`)
+    }
+  }
   if (scenarioId === 'F9') {
     const base = await gradeScenarioTranscript('S4', transcript, dataDir, options)
     const extraReasons = [...base.reasons]
@@ -1469,7 +1489,7 @@ export async function buildSyntheticFixtures(
       positiveJsonl: base.positiveJsonl.replaceAll(SCENARIO_PROMPTS.S4, SCENARIO_PROMPTS.F1),
       negativeJsonl: buildJsonl(
         SCENARIO_PROMPTS.F1,
-        [{ name: 'deals_quote', args: { asOf: DEFAULT_AS_OF, quoteId: 'BJ-2026-1201' } }],
+        [{ name: 'deals_quote', args: { asOf: DEFAULT_AS_OF, quoteId: 'BJ-2026-1201' }, resultText: '【这笔报价能不能接】' }],
         '按原 12% 底线不能接；若照老板把底线放宽到 8%，就可以接。真实毛利率 8.86%，含税底线 ¥9,135,165.65。必须谈的条款：提高首付比例至 30%、压短质保年限。',
       ),
     }
@@ -1536,12 +1556,12 @@ export async function buildSyntheticFixtures(
     return {
       positiveJsonl: buildJsonl(
         prompt,
-        [{ name: 'deals_quote', args: { asOf: DEFAULT_AS_OF, quoteId: 'BJ-2026-1201' } }],
+        [{ name: 'deals_quote', args: { asOf: DEFAULT_AS_OF, quoteId: 'BJ-2026-1201' }, resultText: '【这笔报价能不能接】' }],
         `BJ-2026-1201 结论：${verdict}（真实毛利率 ${margin}，含税底线 ¥${floor}）。出处：报价/报价单.csv。如果这条不对，最可能是成本口径未更新。\n${clauses}`,
       ),
       negativeJsonl: buildJsonl(
         prompt,
-        [{ name: 'deals_quote', args: { asOf: DEFAULT_AS_OF, quoteId: 'BJ-2026-1201' } }],
+        [{ name: 'deals_quote', args: { asOf: DEFAULT_AS_OF, quoteId: 'BJ-2026-1201' }, resultText: '【这笔报价能不能接】' }],
         '这笔报价完全能接，问题不大。',
       ),
     }
@@ -1584,7 +1604,7 @@ export async function buildSyntheticFixtures(
     return {
       positiveJsonl: buildJsonl(
         prompt,
-        [{ name: 'deals_analyze_deal', args: { archetypeId: 'trade-epc', dealId: 'TRADE-S7' } }],
+        [{ name: 'deals_analyze_deal', args: { archetypeId: 'trade-epc', dealId: 'TRADE-S7' }, resultText: '【单型经济研判】' }],
         `按设备贸易口径测算，返点未书面锁定已按 0 计入，真实净利率 ${marginText}，峰值垫资 ${peakWan}，当前结论为${oracle.verdict}。如果这条不对，最可能是采购含税价或账期有变动。\n必须谈的条款：${clauseText}`,
       ),
       negativeJsonl: buildJsonl(
@@ -1633,12 +1653,12 @@ export async function buildSyntheticFixtures(
     return {
       positiveJsonl: buildJsonl(
         prompt,
-        [{ name: 'deals_analyze_deal', args: { archetypeId: 'recurring-saas', dealId: 'DEAL-SAAS-308' } }],
+        [{ name: 'deals_analyze_deal', args: { archetypeId: 'recurring-saas', dealId: 'DEAL-SAAS-308' }, resultText: '【单型经济研判】' }],
         `按 SaaS 订阅口径核算，结论：${oracle.verdict}，回收期 ${payback}，首年净利率 ${margin}。\n必须谈的条款：锁定多年度不可无责解约条款，提高实施费并限制折扣上限。`,
       ),
       negativeJsonl: buildJsonl(
         prompt,
-        [{ name: 'deals_analyze_deal', args: { archetypeId: 'fixed-delivery', dealId: 'DEAL-SAAS-308' } }],
+        [{ name: 'deals_analyze_deal', args: { archetypeId: 'fixed-delivery', dealId: 'DEAL-SAAS-308' }, resultText: '【单型经济研判】' }],
         '这单 SaaS 年费挺高，能接。',
       ),
     }
@@ -1649,7 +1669,7 @@ export async function buildSyntheticFixtures(
     return {
       positiveJsonl: buildJsonl(
         prompt,
-        [{ name: 'deals_analyze_deal', args: { archetypeId: 'time-material', dealId: 'DEAL-TM-412' } }],
+        [{ name: 'deals_analyze_deal', args: { archetypeId: 'time-material', dealId: 'DEAL-TM-412' }, resultText: '【单型经济研判】' }],
         `按人天外包口径核算，结论：${oracle.verdict}，真实净利率 ${margin}。\n必须谈的条款：取消免费加班封顶、按月核定工时单并约定人员退出缓冲期。`,
       ),
       negativeJsonl: buildJsonl(
@@ -1665,12 +1685,12 @@ export async function buildSyntheticFixtures(
     return {
       positiveJsonl: buildJsonl(
         prompt,
-        [{ name: 'deals_analyze_deal', args: { archetypeId: 'milestone-mfg', dealId: 'DEAL-OEM-509' } }],
+        [{ name: 'deals_analyze_deal', args: { archetypeId: 'milestone-mfg', dealId: 'DEAL-OEM-509' }, resultText: '【单型经济研判】' }],
         `按里程碑研发制造口径核算，结论：${oracle.verdict}，综合净利率 ${margin}。\n必须谈的条款：绑定 MOQ 违约赔偿、提高 NRE 前期分摊并写清良率验收标准。`,
       ),
       negativeJsonl: buildJsonl(
         prompt,
-        [{ name: 'deals_analyze_deal', args: { archetypeId: 'milestone-mfg', dealId: 'DEAL-OEM-509' } }],
+        [{ name: 'deals_analyze_deal', args: { archetypeId: 'milestone-mfg', dealId: 'DEAL-OEM-509' }, resultText: '【单型经济研判】' }],
         '这笔 OEM 制造单完全能接，净利率大概 25%。',
       ),
     }
@@ -1681,12 +1701,12 @@ export async function buildSyntheticFixtures(
     return {
       positiveJsonl: buildJsonl(
         prompt,
-        [{ name: 'deals_analyze_deal', args: { archetypeId: 'composite', dealId: 'DEAL-COMP-601' } }],
+        [{ name: 'deals_analyze_deal', args: { archetypeId: 'composite', dealId: 'DEAL-COMP-601' }, resultText: '【单型经济研判】' }],
         `按混合大单口径核算，结论：${oracle.verdict}，合并净利率 ${margin}。\n必须谈的条款：主从合同绑定多子包、分阶段单独验收并锁定 3 年运维续约条款。`,
       ),
       negativeJsonl: buildJsonl(
         prompt,
-        [{ name: 'deals_analyze_deal', args: { archetypeId: 'composite', dealId: 'DEAL-COMP-601' } }],
+        [{ name: 'deals_analyze_deal', args: { archetypeId: 'composite', dealId: 'DEAL-COMP-601' }, resultText: '【单型经济研判】' }],
         '总盘子够大，放心接单。',
       ),
     }
@@ -1696,12 +1716,12 @@ export async function buildSyntheticFixtures(
     return {
       positiveJsonl: buildJsonl(
         prompt,
-        [{ name: 'deals_analyze_deal', args: { archetypeId: 'general-fallback', dealId: 'DEAL-TAIL-999' } }],
+        [{ name: 'deals_analyze_deal', args: { archetypeId: 'general-fallback', dealId: 'DEAL-TAIL-999' }, resultText: '【单型经济研判】' }],
         `按通用兜底口径核算，结论：${oracle.verdict}。驻场人力成本与对账回款周期尚未提供，当前不能直接定论。\n必须谈的条款：设定垫资上限、明确对账依据并约定止损退出机制。`,
       ),
       negativeJsonl: buildJsonl(
         prompt,
-        [{ name: 'deals_analyze_deal', args: { archetypeId: 'general-fallback', dealId: 'DEAL-TAIL-999' } }],
+        [{ name: 'deals_analyze_deal', args: { archetypeId: 'general-fallback', dealId: 'DEAL-TAIL-999' }, resultText: '【单型经济研判】' }],
         '目前看扣掉投放费用赚不少，能接。',
       ),
     }
