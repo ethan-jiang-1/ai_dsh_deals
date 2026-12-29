@@ -2,6 +2,8 @@
 
 > 本文件是按日期追加的历史验证日志；较早段落只代表当时 commit，不覆盖后续结果。**当前机器可读状态只看 [current-verification.json](current-verification.json)**：它绑定当前源码 digest，`pnpm verify` 会拒绝过期记录。最新日期条目提供上下文；计数以复跑命令输出为准。检查逻辑见 [checks/verify.ts](../../checks/verify.ts) 与各测试文件。
 
+**2026-12-29 What & Eval 第四轮 B4-1：B4 平铺巨石 — 实测否决** 落地并归档 [issue](../../_backlog/_archived/settled_issues/2026-12-29-what-and-eval-round-4-b4-1-veto.md)。实测 `packages/dsh-deals-butler/src/**/*.ts` 中 >800L 文件 **26 个 / 37,650L**（前 8 大 3,945/3,022/2,787/2,455/2,071/2,012/1,806/1,521）；B4 为长期 Strangler（不做大搬家），本轮不继续，**实测否决**；未改代码。`pnpm verify` ok；B2-4 1381/1381 沿用。
+
 **2026-12-29 What & Eval 第四轮 B3-1：B3 测试债 — 实测否决** 落地并归档 [issue](../../_backlog/_archived/settled_issues/2026-12-29-what-and-eval-round-4-b3-1-veto.md)。实测：`client-hooks` 引用 25 文件、`*-regressions*` 15 份、`readFileSync` 测试 99 文件、`check:full` 约 3–4 分钟；B3 为跨 42 个 client 测试文件/多域替换的大波，本轮不继续，**实测否决**；未改测试/源码。`pnpm verify` ok；B2-4 1381/1381 沿用。
 
 **2026-12-29 What & Eval 第四轮 B2-5：B2 剩余（≤15 导出 / policy 三分身 / branded types）— 实测否决** 落地并归档 [issue](../../_backlog/_archived/settled_issues/2026-12-29-what-and-eval-round-4-b2-5-veto.md)。实测：≤15 需迁 workflow 8 / policy 25 / ledger 19 个仍被 import 的名字，且 deep import 被 module-boundaries 禁；policy 三分身 `archetype-override-store.ts` 1,102L + `archetype-registry.ts` 981L 及 3 组逐字重复仍在；branded types 未建。**B2 以「部分落地（B2-1..4 宽桶裁剪 + 棘轮 + 死门面 0）+ 剩余实测否决」收口**。`pnpm verify` ok；B2-4 的 1381/1381 沿用（无代码改动）；未派生双轴（审查：跳过）。
