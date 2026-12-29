@@ -130,7 +130,7 @@ pnpm start
 ```
 
 - 未设置 `DEALS_DATA_DIR` 时默认读取仓库合成演示目录 `deals-workspace/生意管家/`；查看真实本地目录可传 `DEALS_DATA_DIR=/absolute/path/to/公司/生意管家`。
-- 默认**不读取 `~/.dsh` 凭据**；如需在隔离 home 中只读复用当前默认模型 provider 的最小凭据引用，可显式追加 `--inherit-default-model`。
+- 默认隔离 `runtime/harness-home/` 启动时优先**只读**复用 `~/.dsh` 中的 DSH 内置 DeepSeek provider（`deepseek-official` / `deepseek-account` 最小凭据引用；无凭据时再回退 `~/.dsh` 默认模型，零写入 `~/.dsh`；传 `--no-inherit-model` 可关闭，自定义 `--home` 仍默认不读 `~/.dsh`）。
 
 ### 方式 B：导出预构建 TGZ 装进专用 profile
 

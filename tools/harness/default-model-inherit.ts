@@ -30,6 +30,7 @@ import { pathToFileURL } from 'node:url'
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 
 const BUILTIN_PROVIDERS = new Set(['deepseek-official', 'deepseek-account'])
+const DEFAULT_BUILTIN_DEEPSEEK_MODEL = 'deepseek-flash'
 const MODEL_ENTRY_IDS = new Set([
   'agent-default-model',
   'llm-pi-ai',
@@ -373,6 +374,16 @@ function discoverExternalProviderPlugin(
   return null
 }
 
+const AGY_ISOLATED_OVERRIDES: Readonly<Record<string, unknown>> = Object.freeze({
+  imageTool: false,
+  askTool: false,
+  mcpBridge: true,
+  mcpConfigScope: 'acp',
+  mcpBridgeScope: 'all',
+  forwardSystemPrompt: true,
+  syncAccountCustomizations: false,
+})
+
 function copyAgyCacheFiles(sourceDshHome: string, targetHome: string): void {
   const srcDir = join(sourceDshHome, 'agy-link')
   if (!existsSync(srcDir)) return
@@ -385,6 +396,20 @@ function copyAgyCacheFiles(sourceDshHome: string, targetHome: string): void {
       const st = lstatSync(src)
       if (!st.isFile() || st.isSymbolicLink()) continue
       const content = readFileSync(src, 'utf8')
+      if (filename === 'runtime-overrides.json') {
+        let base: Record<string, unknown> = {}
+        try {
+          const parsed: unknown = JSON.parse(content)
+          if (isPlainObject(parsed)) base = parsed
+        } catch {
+          base = {}
+        }
+        writeFileAtomicPrivate(
+          join(dstDir, filename),
+          JSON.stringify({ ...base, ...AGY_ISOLATED_OVERRIDES }, null, 2) + '\n',
+        )
+        continue
+      }
       writeFileAtomicPrivate(join(dstDir, filename), content)
     } catch {
       // Optional cache file copy failure should not block startup.
@@ -523,6 +548,27 @@ function collectApiKeyEnvRefs(value: unknown, out: Set<string>): void {
   }
 }
 
+function detectSourceBuiltinDeepSeek(
+  sourceDshHome: string,
+  officialApiKeyEnv: string,
+): { hasOfficialKey: boolean; hasAccountRecord: boolean } {
+  const srcPath = join(sourceDshHome, '.credentials.yaml')
+  if (!existsSync(srcPath)) return { hasOfficialKey: false, hasAccountRecord: false }
+  try {
+    const parsed = parseYaml(readFileSync(srcPath, 'utf8'))
+    if (!isPlainObject(parsed)) return { hasOfficialKey: false, hasAccountRecord: false }
+    const refs = isPlainObject(parsed.refs) ? parsed.refs : {}
+    const records = isPlainObject(parsed.records) ? parsed.records : {}
+    const hasOfficialKey = typeof refs[officialApiKeyEnv] === 'string' && refs[officialApiKeyEnv].length > 0
+    const hasAccountRecord = Object.keys(records).some(
+      (key) => !shouldSkipRecordKey(key) && key.startsWith('deepseek-account-platform/'),
+    )
+    return { hasOfficialKey, hasAccountRecord }
+  } catch {
+    return { hasOfficialKey: false, hasAccountRecord: false }
+  }
+}
+
 export function prepareInheritedModelOverlay({
   targetHome,
   targetProfile = DEFAULT_TARGET_PROFILE,
@@ -530,6 +576,7 @@ export function prepareInheritedModelOverlay({
   sourceProfile = 'web',
   overrideProvider,
   overrideModel,
+  preferBuiltinDeepSeek = false,
 }: {
   targetHome: string
   targetProfile?: string
@@ -537,6 +584,7 @@ export function prepareInheritedModelOverlay({
   sourceProfile?: string
   overrideProvider?: string
   overrideModel?: string
+  preferBuiltinDeepSeek?: boolean
 }): InheritedModelResult {
   const hasOverrideProvider = overrideProvider !== undefined
   const hasOverrideModel = overrideModel !== undefined
@@ -578,19 +626,48 @@ export function prepareInheritedModelOverlay({
 
   const defaultEntry = entriesById.get('agent-default-model')
   const defaultCfg = isPlainObject(defaultEntry?.config) ? defaultEntry.config : undefined
-  const provider = hasOverrideProvider
-    ? cleanOverrideProvider
-    : (typeof defaultCfg?.provider === 'string' && defaultCfg.provider.trim() !== ''
-      ? defaultCfg.provider.trim()
-      : undefined)
-  const model = hasOverrideModel
-    ? cleanOverrideModel
-    : (typeof defaultCfg?.model === 'string' && defaultCfg.model.trim() !== ''
-      ? defaultCfg.model.trim()
-      : undefined)
-  const reasoningEffort = !hasOverrideProvider && typeof defaultCfg?.reasoningEffort === 'string' && defaultCfg.reasoningEffort.trim() !== ''
+  const configuredProvider = typeof defaultCfg?.provider === 'string' && defaultCfg.provider.trim() !== ''
+    ? defaultCfg.provider.trim()
+    : undefined
+  const configuredModel = typeof defaultCfg?.model === 'string' && defaultCfg.model.trim() !== ''
+    ? defaultCfg.model.trim()
+    : undefined
+  const configuredReasoningEffort = typeof defaultCfg?.reasoningEffort === 'string' && defaultCfg.reasoningEffort.trim() !== ''
     ? defaultCfg.reasoningEffort.trim()
     : undefined
+
+  let provider = configuredProvider
+  let model = configuredModel
+  let reasoningEffort = configuredReasoningEffort
+  let selectedViaBuiltinDeepSeek = false
+
+  if (hasOverrideProvider) {
+    provider = cleanOverrideProvider
+    model = cleanOverrideModel
+    reasoningEffort = undefined
+  } else if (preferBuiltinDeepSeek) {
+    const rawOfficialApiKeyEnv = entriesById.get('llm-deepseek')?.config?.apiKeyEnv
+    const officialApiKeyEnv = typeof rawOfficialApiKeyEnv === 'string' && rawOfficialApiKeyEnv.trim() !== ''
+      ? rawOfficialApiKeyEnv.trim()
+      : 'DEEPSEEK_API_KEY'
+    const detected = detectSourceBuiltinDeepSeek(sourceDshHome, officialApiKeyEnv)
+    if (configuredProvider === 'deepseek-account' && detected.hasAccountRecord) {
+      provider = 'deepseek-account'
+      model = configuredModel ?? DEFAULT_BUILTIN_DEEPSEEK_MODEL
+      reasoningEffort = configuredReasoningEffort
+      selectedViaBuiltinDeepSeek = true
+    } else if (detected.hasOfficialKey) {
+      provider = 'deepseek-official'
+      model = (configuredProvider === 'deepseek-official' ? configuredModel : undefined) ?? DEFAULT_BUILTIN_DEEPSEEK_MODEL
+      reasoningEffort = configuredProvider === 'deepseek-official' ? configuredReasoningEffort : undefined
+      selectedViaBuiltinDeepSeek = true
+    } else if (detected.hasAccountRecord) {
+      provider = 'deepseek-account'
+      model = (configuredProvider === 'deepseek-account' ? configuredModel : undefined) ?? DEFAULT_BUILTIN_DEEPSEEK_MODEL
+      reasoningEffort = configuredProvider === 'deepseek-account' ? configuredReasoningEffort : undefined
+      selectedViaBuiltinDeepSeek = true
+    }
+  }
 
   const piConfig = entriesById.get('llm-pi-ai')?.config
   const piProviders = isPlainObject(piConfig?.providers) ? piConfig.providers : undefined
@@ -601,14 +678,23 @@ export function prepareInheritedModelOverlay({
     externalPlugin = discoverExternalProviderPlugin(profileDir, provider)
   }
 
+  if (!externalPlugin) {
+    assertSafeSegment(targetProfile, 'targetProfile')
+    const staleProvidersDir = join(targetHome, 'profiles', targetProfile, '.inherited-providers')
+    if (existsSync(staleProvidersDir)) {
+      rmSync(staleProvidersDir, { recursive: true, force: true })
+    }
+  }
+
   const overlayEntries: PatchEntry[] = []
-  const defaultEntryForOverlay = hasOverrideProvider
+  const defaultEntryForOverlay = (hasOverrideProvider || selectedViaBuiltinDeepSeek)
     ? {
       id: 'agent-default-model',
-      ...(typeof defaultEntry?.name === 'string' ? { name: defaultEntry.name } : {}),
+      name: typeof defaultEntry?.name === 'string' ? defaultEntry.name : '@deepseek-ai/dsh-agent-default-model',
       config: {
         provider,
         model,
+        ...(reasoningEffort ? { reasoningEffort } : {}),
       },
     }
     : entriesById.get('agent-default-model')
@@ -647,10 +733,7 @@ export function prepareInheritedModelOverlay({
       ? {
         ...sourcePluginCfg,
         enabled: 'true',
-        imageTool: false,
-        askTool: false,
-        mcpBridge: false,
-        syncAccountCustomizations: false,
+        ...AGY_ISOLATED_OVERRIDES,
       }
       : sourcePluginCfg
     const stagedHostFile = stageExternalProviderHostOnly(externalPlugin, targetHome, targetProfile)
@@ -698,7 +781,7 @@ export function prepareInheritedModelOverlay({
   }, { optional: externalPlugin?.isAgyLink === true })
 
   const overlayPath = join(targetHome, 'inherited-model.patch.yml')
-  const header = '# Generated from ~/.dsh after explicit --inherit-default-model opt-in.\n# Copies only the selected provider credential references; do not commit or edit manually.\n'
+  const header = '# Generated read-only from ~/.dsh (default repository home or explicit --inherit-default-model).\n# Copies only the selected provider credential references; do not commit or edit manually.\n'
   writeFileAtomicPrivate(overlayPath, header + stringifyYaml(overlayEntries))
 
   return {

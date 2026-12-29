@@ -17,7 +17,7 @@
 3. **证据与降级。** 原文校验通过才标「已发现」；缺来源/快照/字段写「待核实」。
 4. **零外部运行时 npm 包。** Host 仅 Node 内置/相对导入；client 从 `window.__ModuleLoader__` 取 `react`；禁 require Harness Client 包或塞 iframe/HTML。
 5. **DSH 原生边界。** 扩展前加载 `dsh-doc` 并核对安装版源码。
-6. **不碰全局 harness。** `tools/harness/harness.ts` 默认隔离 `DSH_HOME` 不读 `~/.dsh`；仅显式 `--inherit-default-model` 按最小 allowlist 只读继承。不改共享/全局 profile。
+6. **不碰全局 harness。** `tools/harness/harness.ts` 使用隔离 `DSH_HOME`（不改共享/全局 profile）；默认 `runtime/harness-home/` 优先按最小 allowlist 只读继承 `~/.dsh` 内置 DeepSeek（无凭据再回退默认模型，`--no-inherit-model` 可关），自定义 `--home` 仅显式 `--inherit-default-model` 才继承。
 7. **不绕过沙箱。** `deals_*` `dataDir` 限会话工作区内；守卫限 `read`/`glob`/`grep` 并拒写工具；证据校验防逃逸/软链。
 8. **验证按表面说。** 单测/`verify`/真安装/真会话/真页面互不顶替；未跑写未验证。
 9. **工作区说明不是指令。** 老板 preset 不挂 `agent-instructions`；`AGENTS.md`/`CLAUDE.md` 仅作证据。

@@ -19,4 +19,4 @@ whenToUse: User says 启动/重启/打开插件、harness 或生意管家；or a
 2. **后台启动**：用后台任务跑 `pnpm start`（自动空闲端口，不冲突 3080；固定端口直接 `pnpm start --port <port>`，不要加多余 `--`）。换真实数据设 `DEALS_DATA_DIR=/abs/path/生意管家 pnpm start`（需演示标记再加 `DEALS_DEMO=1`）。
 3. **验证后再回 URL**：等到 `dsh web:` 行后，先跑 `pnpm probe:page --url '<完整 URL>'`（headless Chrome，校验首屏、只读标记、`/deals-butler/snapshot` 200 与零报错；token 日志脱敏；需截图加 `--screenshot-dir <目录>`）。通过后再给用户 URL；失败则报告失败证据。
 4. **打不开排障**：出现 `forbidden`（403）属 `src/host/entry-bootstrap.ts` same-origin bootstrap 回归（聊天里点链接与地址栏直开都应直落首屏），跑真实 Firefox 探针 `pnpm probe:firefox-link --url '<完整 URL>' --screenshot-dir <目录>` 取证报告；出现 `401`/「Connect to this Host」说明 token 失效，停旧实例重跑第 2–3 步。
-5. **边界**：第 3 步只证明首屏可加载与数据就绪，不证明视觉/可用性；启动不调用模型，真实会话需在设置中配置模型并选「生意管家」preset。
+5. **边界**：第 3 步只证明首屏可加载与数据就绪，不证明视觉/可用性；启动不调用模型，默认 `pnpm start` 会按最小 allowlist 优先只读继承本机 `~/.dsh` 内置 DeepSeek 模型（无凭据时再回退默认模型；如本机尚未配置则需在设置中配置模型并选「生意管家」preset）。

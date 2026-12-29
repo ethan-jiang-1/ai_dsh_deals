@@ -121,7 +121,12 @@ test('discovers external LLM provider plugin (e.g. dsh-agy-link) as host-only fi
     model: gemini-pro-orchestrator-neon
 `)
     writeFileSync(join(agyStateDir, 'model-catalog.json'), '{"models":["gemini-pro-orchestrator-neon"]}\n')
-    writeFileSync(join(agyStateDir, 'runtime-overrides.json'), '{"defaultEffort":"high"}\n')
+    writeFileSync(join(agyStateDir, 'runtime-overrides.json'), JSON.stringify({
+      defaultEffort: 'high',
+      mcpBridge: false,
+      mcpConfigScope: 'global',
+      forwardSystemPrompt: false,
+    }) + '\n')
     writeFileSync(join(agyStateDir, 'context-windows.json'), '{}\n')
     writeFileSync(join(agyStateDir, 'effort-unsupported.json'), '[]\n')
     writeFileSync(join(agyStateDir, 'agy-version-cache.json'), '{"version":"1.5.25"}\n')
@@ -158,7 +163,10 @@ test('discovers external LLM provider plugin (e.g. dsh-agy-link) as host-only fi
 
     assert.equal(agyRow.config.imageTool, false)
     assert.equal(agyRow.config.askTool, false)
-    assert.equal(agyRow.config.mcpBridge, false)
+    assert.equal(agyRow.config.mcpBridge, true)
+    assert.equal(agyRow.config.mcpConfigScope, 'acp')
+    assert.equal(agyRow.config.mcpBridgeScope, 'all')
+    assert.equal(agyRow.config.forwardSystemPrompt, true)
     assert.equal(agyRow.config.syncAccountCustomizations, false)
 
     for (const file of ['model-catalog.json', 'runtime-overrides.json', 'context-windows.json', 'effort-unsupported.json', 'agy-version-cache.json']) {
@@ -166,6 +174,15 @@ test('discovers external LLM provider plugin (e.g. dsh-agy-link) as host-only fi
       assert.equal(existsSync(dst), true, `expected ${file} copied`)
       assert.equal(lstatSync(dst).isSymbolicLink(), false, `${file} must be a plain copy, not a symlink`)
     }
+    const copiedOverrides = JSON.parse(readFileSync(join(targetHome, 'agy-link', 'runtime-overrides.json'), 'utf8'))
+    assert.equal(copiedOverrides.defaultEffort, 'high')
+    assert.equal(copiedOverrides.mcpBridge, true)
+    assert.equal(copiedOverrides.mcpConfigScope, 'acp')
+    assert.equal(copiedOverrides.mcpBridgeScope, 'all')
+    assert.equal(copiedOverrides.forwardSystemPrompt, true)
+    assert.equal(copiedOverrides.imageTool, false)
+    assert.equal(copiedOverrides.askTool, false)
+    assert.equal(copiedOverrides.syncAccountCustomizations, false)
     assert.equal(existsSync(join(targetHome, 'agy-link', 'sessions.json')), false)
   } finally {
     rmSync(root, { recursive: true, force: true })
@@ -723,6 +740,249 @@ records: {}
     assert.equal(result.summary.syncedRecordCount, 0)
     assert.deepEqual(result.warnings, [])
     assert.equal(existsSync(join(targetHome, '.credentials.yaml')), false)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('preferBuiltinDeepSeek prioritizes deepseek-official over third-party profile default, copies only DEEPSEEK_API_KEY, and cleans stale .inherited-providers', () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-inherit-prefer-ds-'))
+  const sourceHome = join(root, 'src-dsh')
+  const targetHome = join(root, 'target-dsh')
+  const webDir = join(sourceHome, 'profiles', 'web')
+  const agyPkgDir = join(webDir, 'node_modules', 'dsh-agy-link')
+  const agyDistDir = join(agyPkgDir, 'dist')
+  const staleDir = join(targetHome, 'profiles', 'business-butler', '.inherited-providers', 'agy-link')
+  try {
+    mkdirSync(agyDistDir, { recursive: true })
+    mkdirSync(staleDir, { recursive: true })
+    writeFileSync(join(staleDir, 'stale.js'), '// stale provider copy\n')
+
+    writeFileSync(join(webDir, 'package.json'), JSON.stringify({
+      name: 'dsh-profile-web',
+      dependencies: { 'dsh-agy-link': '0.6.200' },
+      dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-agy-link'] } },
+    }, null, 2))
+    writeFileSync(join(agyPkgDir, 'package.json'), JSON.stringify({
+      name: 'dsh-agy-link',
+      version: '0.6.200',
+      description: 'Google Antigravity (agy CLI) models for DeepSeek Harness',
+      exports: { '.': './dist/index.js' },
+      peerDependencies: { '@deepseek-ai/dsh-llm': '^0.1.0' },
+      dsh: { bundle: { patch: './cordis.patch.yml' } },
+    }, null, 2))
+    writeFileSync(join(agyDistDir, 'index.js'), 'export const name = "antigravity"; export function apply() {}\n')
+    writeYamlFile(join(agyPkgDir, 'cordis.patch.yml'), `
+- insert:
+    - id: agy-link
+      name: 'dsh-agy-link'
+      config:
+        enabled: 'true'
+`)
+    writeYamlFile(join(webDir, 'cordis.patch.yml'), `
+- id: agent-default-model
+  name: '@deepseek-ai/dsh-agent-default-model'
+  config:
+    provider: antigravity
+    model: gemini-pro-orchestrator-neon
+`)
+    writeYamlFile(join(sourceHome, '.credentials.yaml'), `version: 1
+refs:
+  DEEPSEEK_API_KEY: sk-ds-primary
+  OPENROUTER_API_KEY: sk-openrouter-skip
+records: {}
+`)
+
+    const result = prepareInheritedModelOverlay({
+      targetHome,
+      sourceDshHome: sourceHome,
+      sourceProfile: 'web',
+      preferBuiltinDeepSeek: true,
+    })
+    assert.equal(result.enabled, true)
+    assert.equal(result.summary.provider, 'deepseek-official')
+    assert.equal(result.summary.model, 'deepseek-flash')
+    assert.equal(result.summary.providerPlugin, undefined)
+    assert.equal(result.summary.externalCliAuth, undefined)
+    assert.equal(result.summary.syncedRefCount, 1)
+    assert.equal(result.summary.syncedRecordCount, 0)
+    assert.deepEqual(result.warnings, [])
+
+    const overlayText = readFileSync(result.overlayPath!, 'utf8')
+    const overlay = parseYaml(overlayText) as Array<{ id?: string; insert?: unknown[]; config?: Record<string, unknown> }>
+    assert.equal(overlay.some((entry) => Array.isArray(entry.insert)), false)
+    assert.equal(overlayText.includes('agy-link'), false)
+    assert.deepEqual(overlay.find((entry) => entry.id === 'agent-default-model')?.config, {
+      provider: 'deepseek-official',
+      model: 'deepseek-flash',
+    })
+
+    const creds = parseYaml(readFileSync(join(targetHome, '.credentials.yaml'), 'utf8')) as { refs: Record<string, string> }
+    assert.deepEqual(Object.keys(creds.refs), ['DEEPSEEK_API_KEY'])
+    assert.equal(existsSync(join(targetHome, 'profiles', 'business-butler', '.inherited-providers')), false)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('preferBuiltinDeepSeek covers fresh DSH user without agent-default-model, account-only DeepSeek, preserving DeepSeek model choice, and fallback when absent', () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-inherit-prefer-ds-cases-'))
+  try {
+    // 1. Fresh DSH user: no web/cordis.patch.yml at all, only DEEPSEEK_API_KEY
+    {
+      const sourceHome = join(root, 'fresh-src')
+      const targetHome = join(root, 'fresh-target')
+      mkdirSync(join(sourceHome, 'profiles', 'web'), { recursive: true })
+      mkdirSync(targetHome, { recursive: true })
+      writeYamlFile(join(sourceHome, '.credentials.yaml'), 'version: 1\nrefs:\n  DEEPSEEK_API_KEY: sk-fresh\nrecords: {}\n')
+      const res = prepareInheritedModelOverlay({
+        targetHome,
+        sourceDshHome: sourceHome,
+        sourceProfile: 'web',
+        preferBuiltinDeepSeek: true,
+      })
+      assert.equal(res.enabled, true)
+      assert.equal(res.summary.provider, 'deepseek-official')
+      assert.equal(res.summary.model, 'deepseek-flash')
+      assert.equal(res.summary.syncedRefCount, 1)
+      assert.equal(res.summary.syncedRecordCount, 0)
+    }
+
+    // 2. Account-only DeepSeek when web profile points to antigravity
+    {
+      const sourceHome = join(root, 'acct-src')
+      const targetHome = join(root, 'acct-target')
+      mkdirSync(join(sourceHome, 'profiles', 'web'), { recursive: true })
+      mkdirSync(targetHome, { recursive: true })
+      writeYamlFile(join(sourceHome, 'profiles', 'web', 'cordis.patch.yml'), `
+- id: agent-default-model
+  name: '@deepseek-ai/dsh-agent-default-model'
+  config:
+    provider: antigravity
+    model: gemini-pro-orchestrator-neon
+`)
+      writeYamlFile(join(sourceHome, '.credentials.yaml'), `version: 1
+refs:
+  OPENROUTER_API_KEY: sk-skip
+records:
+  deepseek-account-platform/default:
+    kind: grant
+    payload:
+      token: acct-token
+`)
+      const res = prepareInheritedModelOverlay({
+        targetHome,
+        sourceDshHome: sourceHome,
+        sourceProfile: 'web',
+        preferBuiltinDeepSeek: true,
+      })
+      assert.equal(res.enabled, true)
+      assert.equal(res.summary.provider, 'deepseek-account')
+      assert.equal(res.summary.model, 'deepseek-flash')
+      assert.equal(res.summary.syncedRefCount, 0)
+      assert.equal(res.summary.syncedRecordCount, 1)
+    }
+
+    // 3. Preserves user's DeepSeek official model and reasoningEffort
+    {
+      const sourceHome = join(root, 'pro-src')
+      const targetHome = join(root, 'pro-target')
+      mkdirSync(join(sourceHome, 'profiles', 'web'), { recursive: true })
+      mkdirSync(targetHome, { recursive: true })
+      writeYamlFile(join(sourceHome, 'profiles', 'web', 'cordis.patch.yml'), `
+- id: agent-default-model
+  name: '@deepseek-ai/dsh-agent-default-model'
+  config:
+    provider: deepseek-official
+    model: deepseek-v4-pro
+    reasoningEffort: high
+`)
+      writeYamlFile(join(sourceHome, '.credentials.yaml'), 'version: 1\nrefs:\n  DEEPSEEK_API_KEY: sk-pro\nrecords: {}\n')
+      const res = prepareInheritedModelOverlay({
+        targetHome,
+        sourceDshHome: sourceHome,
+        sourceProfile: 'web',
+        preferBuiltinDeepSeek: true,
+      })
+      assert.equal(res.enabled, true)
+      assert.equal(res.summary.provider, 'deepseek-official')
+      assert.equal(res.summary.model, 'deepseek-v4-pro')
+      assert.equal(res.summary.reasoningEffort, 'high')
+      const overlay = parseYaml(readFileSync(res.overlayPath!, 'utf8')) as Array<{ id?: string; config?: Record<string, unknown> }>
+      assert.deepEqual(overlay.find((entry) => entry.id === 'agent-default-model')?.config, {
+        provider: 'deepseek-official',
+        model: 'deepseek-v4-pro',
+        reasoningEffort: 'high',
+      })
+    }
+
+    // 4. Preserves deepseek-account selection when both official key and account record exist
+    {
+      const sourceHome = join(root, 'both-src')
+      const targetHome = join(root, 'both-target')
+      mkdirSync(join(sourceHome, 'profiles', 'web'), { recursive: true })
+      mkdirSync(targetHome, { recursive: true })
+      writeYamlFile(join(sourceHome, 'profiles', 'web', 'cordis.patch.yml'), `
+- id: agent-default-model
+  name: '@deepseek-ai/dsh-agent-default-model'
+  config:
+    provider: deepseek-account
+    model: deepseek-v4-pro
+`)
+      writeYamlFile(join(sourceHome, '.credentials.yaml'), `version: 1
+refs:
+  DEEPSEEK_API_KEY: sk-also-present
+records:
+  deepseek-account-platform/default:
+    kind: grant
+    payload:
+      token: acct-token
+`)
+      const res = prepareInheritedModelOverlay({
+        targetHome,
+        sourceDshHome: sourceHome,
+        sourceProfile: 'web',
+        preferBuiltinDeepSeek: true,
+      })
+      assert.equal(res.enabled, true)
+      assert.equal(res.summary.provider, 'deepseek-account')
+      assert.equal(res.summary.model, 'deepseek-v4-pro')
+      assert.equal(res.summary.syncedRefCount, 0)
+      assert.equal(res.summary.syncedRecordCount, 1)
+    }
+
+    // 5. Fallback to configured llm-pi-ai provider when no built-in DeepSeek credentials exist
+    {
+      const sourceHome = join(root, 'fallback-src')
+      const targetHome = join(root, 'fallback-target')
+      mkdirSync(join(sourceHome, 'profiles', 'web'), { recursive: true })
+      mkdirSync(targetHome, { recursive: true })
+      writeYamlFile(join(sourceHome, 'profiles', 'web', 'cordis.patch.yml'), `
+- id: llm-pi-ai
+  config:
+    providers:
+      custom-gw:
+        apiKeyEnv: CUSTOM_GW_KEY
+        api: openai-completions
+        baseURL: https://gw.example.com/v1
+- id: agent-default-model
+  name: '@deepseek-ai/dsh-agent-default-model'
+  config:
+    provider: custom-gw
+    model: gw-fast
+`)
+      writeYamlFile(join(sourceHome, '.credentials.yaml'), 'version: 1\nrefs:\n  CUSTOM_GW_KEY: sk-gw\nrecords: {}\n')
+      const res = prepareInheritedModelOverlay({
+        targetHome,
+        sourceDshHome: sourceHome,
+        sourceProfile: 'web',
+        preferBuiltinDeepSeek: true,
+      })
+      assert.equal(res.enabled, true)
+      assert.equal(res.summary.provider, 'custom-gw')
+      assert.equal(res.summary.model, 'gw-fast')
+      assert.equal(res.summary.syncedRefCount, 1)
+    }
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

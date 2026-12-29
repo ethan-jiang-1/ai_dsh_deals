@@ -35,10 +35,14 @@ start  Start that dedicated harness. Uses an OS-assigned free port unless
        --port is passed, so another DSH Web UI can keep its port. It prints
        the URL without opening a browser; pass --open to open the default
        browser. Applies tools/harness/harness.patch.yml to keep the landing view clear
-       of automatic model-credential onboarding. Model/provider inheritance
-       from ~/.dsh is opt-in: pass --inherit-default-model (or set
-       DEALS_INHERIT_DEFAULT_MODEL=1) to copy only the selected provider's
-       credential references; --no-inherit-model always wins.
+       of automatic model-credential onboarding. For the default repository
+       home (runtime/harness-home/), DSH's built-in DeepSeek provider
+       (deepseek-official / deepseek-account) is inherited read-only from ~/.dsh
+       first when credentials exist (falling back to ~/.dsh's configured default
+       model otherwise; only the selected provider's credential references are
+       copied), unless --no-inherit-model (or DEALS_INHERIT_DEFAULT_MODEL=0) is
+       passed. Custom --home runs stay keyless unless --inherit-default-model
+       (or DEALS_INHERIT_DEFAULT_MODEL=1) is passed.
 
 Defaults: profile=${defaultProfile}, home=${defaultHome}
 The default home is isolated under this repository; re-running setup there
@@ -256,6 +260,7 @@ if (command === 'setup') {
     explicitFlag: values['inherit-default-model'] === true,
     noInheritFlag: values['no-inherit-model'] === true,
     envValue: process.env.DEALS_INHERIT_DEFAULT_MODEL,
+    defaultHome: isolatedHome,
   })
   if (shouldInherit) {
     const { prepareInheritedModelOverlay } = await import('./default-model-inherit.ts')
@@ -263,6 +268,7 @@ if (command === 'setup') {
       targetHome: home,
       targetProfile: profile,
       sourceDshHome: join(homedir(), '.dsh'),
+      preferBuiltinDeepSeek: true,
     })
     if (inherited.overlayPath) {
       args.push('--patch', inherited.overlayPath)

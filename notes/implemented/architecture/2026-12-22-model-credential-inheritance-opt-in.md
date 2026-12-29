@@ -2,6 +2,8 @@
 
 Status: implemented
 
+> 2026-12-29 更新：仓库默认隔离 `runtime/harness-home/` 的 `pnpm start` 已改为默认自动只读继承 `~/.dsh` 当前默认 provider（自定义 `--home` 仍严格默认不继承），且 `dsh-agy-link` 启用会话级 ACP 工具桥与指令转发；见 [新 Note](2026-12-29-default-home-readonly-model-inheritance.md)。下文保留为历史决定。
+
 ## Problem
 
 [2026-12-21 默认模型继承 Note](2026-12-21-default-model-inheritance-and-workbench-elevation.md) 让默认 `pnpm start` 直接读取 `~/.dsh` 并复制全部非宿主认证凭据到仓库 `runtime/harness-home/`。这把「日用 DSH 的登录态」默认带进开发目录，与根 `AGENTS.md` 的「不碰全局 harness」、README 的「复用登录态需明确授权」以及 tools/AGENTS 的「默认不读取真实凭据」相互冲突；实际 runtime 里已出现 27,620B 的 `.credentials.yaml` 副本。即使该文件 0600 且 gitignored，默认读取与整份复制也不是授权，更不该是 fresh agent 的默认动作。
