@@ -7,7 +7,7 @@ description: 解释生意管家的报价判断：四类成本、真实毛利、�
 
 ## 先算账，再说话
 
-- **账表里的标准工程/集成报价单（`报价/报价单.csv`）**：优先调用 `deals_quote`；要跑 fixed-delivery 多角色核查时，给 `deals_audit_workflow` 直接传 `quoteId` 自动读表水合（不要再手填 `dealInput`；仅 fixed-delivery 工作流适用）。
+- **账表里的标准工程/集成报价单（`报价/报价单.csv`）**：优先调用 `deals_quote`；要跑 fixed-delivery 多角色核查时，给 `deals_audit_workflow` 直接传 `quoteId` 自动读表水合（与 `dealInput` 互斥，自动保留历史基线、证据与未知项；仅 fixed-delivery 工作流适用）。
 - **设备分销/背靠背贸易、订阅/运维续费、按人月驻场、定制生产 OEM、软硬+运维混合大单，或老板在对话里临时粘贴的非标/未知形态单**：调用 `deals_analyze_deal`（`fixed-delivery` / `trade-epc` / `recurring-saas` / `time-material` / `milestone-mfg` / `composite` / `general-fallback`）。公司底线阈值可省略，省略时由合并后的随包蓝图与 `定制叠加/archetypes/` 自动注入并在 `rulesSource` 回显。
 - **查询商业形态蓝图、默认阈值、条款规则、多角色工作流挂点或执行零模型 MOQ 压力扫盘**：调用只读工具 `deals_archetypes`（`action: 'list' | 'get' | 'stress' | 'workflow' | 'workflow-dry-run'`）。
 - **混合拆包大单或贸易资质/返点需要多角色核验原文并由宿主确定性算账**：调用只读工具 `deals_audit_workflow`（如 `wf-composite-parallel-audit`、`wf-trade-compliance-cashflow-audit`；可先 `mode="dry-run"` 预演波次与入口门禁，确认无缺料后再 `mode="live"`；若返回 `status="clarified"`，按 `askUserQuestions` 先向老板澄清再运行）。
@@ -22,7 +22,7 @@ description: 解释生意管家的报价判断：四类成本、真实毛利、�
 
 ## `deals_analyze_deal` 载荷字段
 
-7 个 `archetypeId`（5 类专用单型 + 1 类混合拆包 `composite` + 1 个通用兜底 `general-fallback`，合称 6+1 类）的嵌套载荷字段与单位以工具 parameters schema 为准：金额一律整数分，比例一律基点（10000 = 100%）；`fixedDelivery.quoteInput` 与 `deals_quote` 同口径，`timeMaterial.roles[]` 每项含 `role/count/months/monthlyRateCents/monthlyCostCents`。缺关键成本就放进 `unknowns`（`general-fallback` 设 `hasCriticalCostUnknown: true`），不要猜字段或填假 0。
+7 个 `archetypeId`（5 类专用单型 + 1 类混合拆包 `composite` + 1 个通用兜底 `general-fallback`，合称 6+1 类）的嵌套载荷均为强类型 JSON Schema（严格拒绝未知键与跨单型载荷），字段、必填项、枚举与单位以工具 parameters schema 为准：金额一律整数分，比例一律基点（10000 = 100%）；仅 `fixedDelivery.quoteInput.personDaysHundredths` 使用人天 × 100；`timeMaterial.roles[]` 每项含 `role/count/months/monthlyRateCents/monthlyCostCents`；`recurringSaas.billingFrequency` 枚举 `annual|quarterly|monthly`。缺关键成本就放进 `unknowns`（`general-fallback` 设 `hasCriticalCostUnknown: true`），如实标注缺失而不填假 0。
 
 ## 给老板的解释顺序
 

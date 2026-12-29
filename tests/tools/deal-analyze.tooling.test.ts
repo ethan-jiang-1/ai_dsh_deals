@@ -227,28 +227,25 @@ test('deals_analyze_deal result stays lossless JSON and presentationMeta survive
   assert.equal(meta.summary.netProfitCents, value.summary.netProfitCents)
 })
 
-test('C1-2: deals_analyze_deal exposes compact payload field hints instead of 29KB nested schemas', () => {
+test('C1-2: deals_analyze_deal exposes strongly typed nested JSON Schemas with additionalProperties: false', () => {
   const { tools } = mockTools()
   const analyze = tools.find((t) => t.name === 'deals_analyze_deal')
   const props = analyze.parameters.properties
   for (const key of ['fixedDelivery', 'tradeEpc', 'recurringSaas', 'timeMaterial', 'milestoneMfg', 'composite', 'generalFallback']) {
     assert.equal(props[key].type, 'object')
-    assert.equal(props[key].additionalProperties, undefined, `${key} must not advertise arbitrary keys; runtime validator owns the shape`)
-    assert.match(String(props[key].description), /分\/基点/)
-    assert.equal(JSON.stringify(props[key]).length < 1000, true, `${key} must stay compact`)
+    assert.equal(props[key].additionalProperties, false, `${key} must advertise additionalProperties: false`)
+    assert.ok(props[key].properties && typeof props[key].properties === 'object', `${key} must expose typed properties`)
+    const serialized = JSON.stringify(props[key])
+    assert.equal(serialized.includes('{…}'), false, `${key} must not truncate nested schema with {…}`)
+    if (key !== 'fixedDelivery' && key !== 'composite') {
+      assert.equal(serialized.includes('人天×100'), false, `${key} must not advertise blanket 人天×100`)
+    }
   }
-  const fd = String(props.fixedDelivery.description)
-  assert.match(fd, /quoteInput\*\{quoteAmountCents\*/, 'nested required quoteInput fields must be marked')
-  assert.match(fd, /scopeDefined\(:bool\|:null\)/, 'oneOf nullable field must keep its types')
-  assert.match(fd, /historyBaseline\{projectType\*.*thresholdBps\*\}/, 'nested required baseline fields must be marked')
-  const trade = String(props.tradeEpc.description)
-  for (const f of ['bomCostCents*', 'customerAdvanceBps*', 'rebateLocked*']) assert.ok(trade.includes(f), `tradeEpc hint must mark ${f}`)
-  assert.match(String(props.recurringSaas.description), /billingFrequency\*\[annual\|quarterly\|monthly\]/)
-  assert.match(String(props.timeMaterial.description), /roles\*\[\]\{role\*,count\*,months\*,monthlyRateCents\*,monthlyCostCents\*\}/)
-  assert.match(String(props.composite.description), /subPackages\*\[\]\{id\*,label\*,lockedByContract\*,lockNote,archetypeId\*\[fixed-delivery\|.*\],fixedDelivery\{…\}/)
-  assert.match(String(props.generalFallback.description), /knownCosts\*\[\]\{label\*,amountCents\*,verified\*,exVat\}/)
-  assert.match(String(props.generalFallback.description), /knownFundingDays\*\(:num\|:null\)/)
-  assert.ok(String(props.milestoneMfg.description).includes('moqBindingClause*'))
+  assert.deepEqual(props.recurringSaas.properties.billingFrequency.enum, ['annual', 'quarterly', 'monthly'])
+  assert.deepEqual(props.fixedDelivery.properties.quoteInput.properties.scopeDefined.oneOf, [{ type: 'boolean' }, { type: 'null' }])
+  assert.deepEqual(props.generalFallback.properties.knownFundingDays.oneOf, [{ type: 'integer' }, { type: 'null' }])
+  assert.ok(props.timeMaterial.properties.roles.items.properties.monthlyRateCents)
+  assert.ok(props.composite.properties.subPackages.items.properties.fixedDelivery.properties.quoteInput)
 })
 
 test('C1-2: analyze runtime still enforces the full payload schema (types/enum/oneOf) before evaluation', async () => {
@@ -262,13 +259,13 @@ test('C1-2: analyze runtime still enforces the full payload schema (types/enum/o
   await assert.rejects(execTool(analyze, { ...badScope, asOf: '2026-12-21' }, 'call_c1_2_bad_scope'), /fixedDelivery\.quoteInput\.scopeDefined must match exactly one oneOf branch/)
 })
 
-test('C1-2: total registered tool schema budget stays under 10KB', () => {
+test('C1-2: total registered tool schema budget stays bounded under 40KB with full typed schemas', () => {
   const { tools } = mockTools()
   let total = 0
   for (const tool of tools) {
     total += Buffer.byteLength(JSON.stringify({ name: tool.name, description: tool.description, parameters: tool.parameters }))
   }
-  assert.ok(total < 10_000, `tool schema total is ${total} bytes (target <10,000)`)
+  assert.ok(total < 40_000, `tool schema total is ${total} bytes (target <40,000)`)
 })
 
 

@@ -94,7 +94,7 @@ async function runSelfCheck(): Promise<number> {
       }
       passed += 1
     }
-    console.log(`behavior-eval-transcript-probe: ok — ${passed}/${SCENARIO_IDS.length} organic scenarios verified (zero exam words, positive pass, negative fail)`)
+    console.log(`behavior-eval-transcript-probe: ok — synthetic-grader-unit-check (NOT live model evidence) — ${passed}/${SCENARIO_IDS.length} synthetic fixture pairs passed (zero exam words, positive pass, negative fail)`)
     return 0
   } finally {
     rmSync(scratch, { recursive: true, force: true })

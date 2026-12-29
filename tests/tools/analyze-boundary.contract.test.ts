@@ -56,7 +56,7 @@ test('BUG-216: scopeDefined and knownFundingDays use DSH-supported oneOf schemas
   assert.match(ANALYZE_PAYLOAD_SCHEMAS.recurringSaas.properties.seats.description, /1\.\.10000000/)
 })
 
-test('BUG-217: renderDealAnalysis includes evidenceChecks, sources, sha256 before mustNegotiateText', () => {
+test('BUG-217: renderDealAnalysis includes evidenceChecks and sources without sha256= noise before mustNegotiateText', () => {
   const out = renderDealAnalysis({
     asOf: '2026-12-17', dealId: 'D', title: 'T', customer: 'C', archetypeId: 'general-fallback',
     verdict: '待核实', confidence: '缺失',
@@ -67,7 +67,8 @@ test('BUG-217: renderDealAnalysis includes evidenceChecks, sources, sha256 befor
   })
   assert.ok(out.includes('原文校验'))
   assert.ok(out.includes('数据源'))
-  assert.ok(out.includes('deadbeef'))
+  assert.equal(out.includes('sha256='), false)
+  assert.equal(out.includes('deadbeef'), false)
   assert.ok(out.trimEnd().endsWith('必须谈的条款：无。'))
 })
 

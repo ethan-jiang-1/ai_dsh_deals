@@ -1,9 +1,10 @@
 /**
  * Pure helpers for the opt-in live model behavior evaluation runner (`probes/behavior-eval/live-runner.ts`).
- * Strictly zero explicit `any` and zero external dependencies.
+ * Strictly zero explicit `any` and zero plugin runtime dependencies (uses devDep `yaml`).
  */
-import { lstatSync, readdirSync } from 'node:fs'
-import { basename, join, relative } from 'node:path'
+import { chmodSync, lstatSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join, relative } from 'node:path'
+import { stringify as stringifyYaml } from 'yaml'
 import { redactSecrets } from '../../tools/governance/behavior-eval-redact.ts'
 import { computePassAllK } from './blind-ab-protocol.ts'
 import { SCENARIO_IDS, type GradeResult, type ScenarioId } from './organic-scenarios.ts'
@@ -17,9 +18,37 @@ import {
 } from './scenario-ids.ts'
 import { parseSessionLogFile, type ParsedTranscript } from './transcript-parser.ts'
 
-const KNOWN_VALUE_FLAGS = new Set(['--trials', '--scenarios', '--tier', '--slice', '--timeout-ms', '--out', '--provider', '--model', '--concurrency'])
+const KNOWN_VALUE_FLAGS = new Set(['--trials', '--scenarios', '--tier', '--slice', '--timeout-ms', '--out', '--provider', '--model', '--api-key-env', '--concurrency'])
 const KNOWN_BOOL_FLAGS = new Set(['--inherit-default-model', '--keep', '--dry-run'])
 const SKIPPED_SCAN_DIRS = new Set(['profiles', 'node_modules'])
+const ENV_NAME_RE = /^[A-Z_][A-Z0-9_]*$/
+const CREDENTIAL_ENV_SUFFIX_RE = /(?:_KEY|_TOKEN|_SECRET|_CREDENTIAL)$/
+const FORBIDDEN_ENV_NAMES: ReadonlySet<string> = new Set([
+  'PATH', 'HOME', 'SHELL', 'USER', 'LOGNAME', 'PWD', 'OLDPWD', 'TMPDIR',
+  'NODE_OPTIONS', 'NODE_PATH', 'DSH_HOME', 'SSH_AUTH_SOCK', 'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY',
+])
+const FORBIDDEN_ENV_PREFIXES: readonly string[] = ['LD_', 'DYLD_', 'DEALS_', 'NPM_']
+const DEFAULT_API_KEY_ENV_BY_PROVIDER: Readonly<Record<string, string>> = Object.freeze({
+  'deepseek-official': 'DEEPSEEK_API_KEY',
+  openai: 'OPENAI_API_KEY',
+  anthropic: 'ANTHROPIC_API_KEY',
+})
+const DOCUMENTED_PROVIDER_ENV_NAMES: ReadonlySet<string> = new Set(Object.values(DEFAULT_API_KEY_ENV_BY_PROVIDER))
+
+function validateApiKeyEnvName(rawEnv: string): string {
+  const trimmed = rawEnv.trim()
+  const safeShown = redactSecrets(trimmed)
+  if (!ENV_NAME_RE.test(trimmed)) {
+    throw new Error(`invalid --api-key-env "${safeShown}" (expected uppercase env var name matching /^[A-Z_][A-Z0-9_]*$/)`)
+  }
+  if (FORBIDDEN_ENV_NAMES.has(trimmed) || FORBIDDEN_ENV_PREFIXES.some((prefix) => trimmed.startsWith(prefix))) {
+    throw new Error(`invalid --api-key-env "${safeShown}" (refusing non-credential or security-sensitive env var)`)
+  }
+  if (!DOCUMENTED_PROVIDER_ENV_NAMES.has(trimmed) && !CREDENTIAL_ENV_SUFFIX_RE.test(trimmed)) {
+    throw new Error(`invalid --api-key-env "${safeShown}" (expected documented provider key env or *_KEY/*_TOKEN/*_SECRET/*_CREDENTIAL)`)
+  }
+  return trimmed
+}
 
 export interface LiveRunnerOptions {
   readonly tier: EvalTier
@@ -33,7 +62,96 @@ export interface LiveRunnerOptions {
   readonly dryRun: boolean
   readonly provider: string | null
   readonly model: string | null
+  readonly apiKeyEnv: string | null
   readonly concurrency: number
+}
+
+export function resolveApiKeyEnvName(provider: string, explicitEnv: string | null): string {
+  if (explicitEnv !== null) {
+    return validateApiKeyEnvName(explicitEnv)
+  }
+  const mapped = DEFAULT_API_KEY_ENV_BY_PROVIDER[provider]
+  if (mapped) return mapped
+  throw new Error(`custom provider "${provider}" requires explicit --api-key-env <ENV_VAR>`)
+}
+
+export interface IsolatedEnvModelOverlayResult {
+  readonly overlayPath: string
+  readonly provider: string
+  readonly model: string
+  readonly apiKeyEnv: string
+}
+
+/**
+ * Generate a minimal Cordis patch inside an isolated temp `$DSH_HOME` leveraging
+ * upstream DSH's native `process.env` credential fallback (zero read/write to `~/.dsh`,
+ * and secret values are never written to disk).
+ */
+export function buildIsolatedEnvModelOverlay({
+  targetHome,
+  provider,
+  model,
+  apiKeyEnv,
+  env = process.env,
+}: {
+  readonly targetHome: string
+  readonly provider: string
+  readonly model: string
+  readonly apiKeyEnv: string
+  readonly env?: NodeJS.ProcessEnv
+}): IsolatedEnvModelOverlayResult {
+  const cleanProvider = provider.trim()
+  const cleanModel = model.trim()
+  if (cleanProvider === '' || cleanModel === '') {
+    throw new Error('provider and model must be non-empty strings')
+  }
+  const checkedEnvName = resolveApiKeyEnvName(cleanProvider, apiKeyEnv)
+  const rawVal = env[checkedEnvName]
+  if (typeof rawVal !== 'string' || rawVal.trim() === '') {
+    throw new Error(`required API key env var ${checkedEnvName} is unset or empty; export ${checkedEnvName} before running isolated live eval`)
+  }
+  const entries: Array<Record<string, unknown>> = [
+    {
+      id: 'agent-default-model',
+      name: '@deepseek-ai/dsh-agent-default-model',
+      config: {
+        provider: cleanProvider,
+        model: cleanModel,
+      },
+    },
+  ]
+  if (cleanProvider === 'deepseek-official') {
+    entries.push({
+      id: 'llm-deepseek',
+      name: '@deepseek-ai/dsh-llm-deepseek-api-key',
+      config: {
+        apiKeyEnv: checkedEnvName,
+      },
+    })
+  } else {
+    entries.push({
+      id: 'llm-pi-ai',
+      name: '@deepseek-ai/dsh-llm-pi-ai',
+      config: {
+        providers: {
+          [cleanProvider]: {
+            apiKeyEnv: checkedEnvName,
+          },
+        },
+      },
+    })
+  }
+  const overlayPath = join(targetHome, 'env-model.patch.yml')
+  mkdirSync(dirname(overlayPath), { recursive: true })
+  const header = '# Generated for isolated process.env live eval (zero read/write to ~/.dsh).\n# References env var name only; secret value is never persisted.\n'
+  writeFileSync(overlayPath, header + stringifyYaml(entries), { encoding: 'utf8', mode: 0o600 })
+  chmodSync(overlayPath, 0o600)
+  return {
+    overlayPath,
+    provider: cleanProvider,
+    model: cleanModel,
+    apiKeyEnv: checkedEnvName,
+  }
 }
 
 export interface LiveRunTrialRecord {
@@ -233,16 +351,26 @@ export function parseLiveRunnerArgs(argv: readonly string[]): LiveRunnerOptions 
     throw new Error('--provider and --model must be non-empty values')
   }
 
-  const concurrency = values.has('--concurrency')
-    ? parsePositiveInt(values.get('--concurrency')!, '--concurrency', 1)
-    : 4
-
   const inheritDefaultModel = seen.has('--inherit-default-model')
   const dryRun = seen.has('--dry-run')
   const keep = seen.has('--keep')
 
-  if (!dryRun && !inheritDefaultModel) {
-    throw new Error('live online runs require explicit --inherit-default-model (or pass --dry-run to validate workspaces offline)')
+  const hasApiKeyEnv = values.has('--api-key-env')
+  if (inheritDefaultModel && hasApiKeyEnv) {
+    throw new Error('--inherit-default-model and --api-key-env cannot be combined')
+  }
+  const rawApiKeyEnv = hasApiKeyEnv ? validateApiKeyEnvName(values.get('--api-key-env')!) : null
+  let apiKeyEnv: string | null = rawApiKeyEnv
+  if (!inheritDefaultModel && provider !== null) {
+    apiKeyEnv = resolveApiKeyEnvName(provider, rawApiKeyEnv)
+  }
+
+  const concurrency = values.has('--concurrency')
+    ? parsePositiveInt(values.get('--concurrency')!, '--concurrency', 1)
+    : 4
+
+  if (!dryRun && !inheritDefaultModel && (provider === null || model === null)) {
+    throw new Error('live online runs require either --inherit-default-model or isolated --provider <id> --model <id> [--api-key-env <ENV>] (or pass --dry-run to validate workspaces offline)')
   }
 
   return {
@@ -257,6 +385,7 @@ export function parseLiveRunnerArgs(argv: readonly string[]): LiveRunnerOptions 
     dryRun,
     provider,
     model,
+    apiKeyEnv,
     concurrency,
   }
 }

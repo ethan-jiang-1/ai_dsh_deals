@@ -1,19 +1,19 @@
 ---
-status: 待落地
+status: 已结
 opened: 2026-12-29
 ---
 
 # Wave 1C：运行态 AI 工具 Schema / 渲染修复、评测 20 缺陷清零与真模型破冰
 
-> 立卡：2026-12-29 ｜ 状态：待落地 ｜ 类型：Feature ｜ 结论倾向：现在做 ｜ 可关闭：否
+> 立卡：2026-12-29 ｜ 状态：已结 ｜ 类型：Feature ｜ 结论倾向：现在做 ｜ 可关闭：是
 
-去向：proposed — 落地后并入 `notes/implemented/architecture/2026-12-29-what-and-eval-root-mechanics-reset.md`（支撑研究：[what-and-eval-root-mechanics-reset](../research/what-and-eval-root-mechanics-reset/README.md) · [取证总账 Part E](../research/what-and-eval-root-mechanics-reset/2026-12-29-forensic-evidence-ledger.md)）
+去向：implemented — 持久决定将于 Wave 2 并入 `notes/implemented/architecture/2026-12-29-what-and-eval-root-mechanics-reset.md`（支撑研究：[what-and-eval-root-mechanics-reset](../../research/what-and-eval-root-mechanics-reset/README.md) · [取证总账 Part E](../../research/what-and-eval-root-mechanics-reset/2026-12-29-forensic-evidence-ledger.md)）
 
 **问题与期望结果：** Round 4 在运行态 AI 面制造了三重倒退：① C1-2 拆掉 `deals_analyze_deal` 的强类型 JSON Schema、洗白 `additionalProperties: false` 且让 `stress` 零校验；② C1-1 `quoteId` 水合漏 `archetypeRegistry`/`historyBaseline`/`unknowns` 且 `render.ts` 丢 `auditDelta` 与 `composite` 子包拆解并逼近 `tool-result-pruner` 8,192 字符；③ `behavior-eval` 膨至 10,001L（80 条中文正则）却含 20 个实测 FP/FN 与事实颠倒的 `F8` 正例，且 `live-runner.ts` 人为锁死 DSH 原生支持的 `process.env` API Key 通路。本卡一次性修对运行态工具面、评测正位与真模型入口。
 
 ## 已知与未决
 
-- **Blocked by:** [01 快速诚实闭环与反剧场门禁](../_archived/settled_issues/2026-12-29-01-fast-honest-loop-and-anti-goodhart-gates.md)（Wave 1C — **与 Issues 02 / 03 文件归属互斥，可并行**）。
+- **Blocked by:** [01 快速诚实闭环与反剧场门禁](2026-12-29-01-fast-honest-loop-and-anti-goodhart-gates.md)（已结 `16f3143`）。
 - **文件归属（与 02/03 零重叠）：** `packages/dsh-deals-butler/src/tools/**`、`packages/dsh-deals-butler/archetypes/**/roles/**`、`packages/dsh-deals-butler/presets/deals/skills/**`（仅修死引用/矛盾，**不碰 `presets/deals.patch.yml`**）、`probes/behavior-eval/**`、`tools/harness/**`、`tests/tools/**`、`tests/probes/**`。
 - **授权边界：** **默认不修改 `presets/deals.patch.yml`**（如用户 A3 明确授权精炼可再另行处理）；**绝不写入或读取 `~/.dsh` 以外私密凭据**；真模型 Smoke 需用户在运行环境提供 API Key（如 `DEEPSEEK_API_KEY`/`OPENAI_API_KEY`/`ANTHROPIC_API_KEY`）或显式 `--provider/--model`；无凭据时交付一键可复跑命令并诚实记录 `blocked`/`unverified`。
 
@@ -44,7 +44,7 @@ opened: 2026-12-29
 
 - 默认不改 `presets/deals.patch.yml`（需用户 A3 单独明确授权）。
 - 不改 `src/engine/`（归 Issue 02）或 `src/client/`/`src/host/`（归 Issue 03）。
-- 无真实模型凭据时绝不伪造 `verified` 或调松 Release `pass^3` 硬门槛（遵守 [2026-12-27 负知识 Note](../../notes/rejected/process/2026-12-27-mechanical-comment-stripping-and-same-model-debate-proof.md)）。
+- 无真实模型凭据时绝不伪造 `verified` 或调松 Release `pass^3` 硬门槛（遵守 [2026-12-27 负知识 Note](../../../notes/rejected/process/2026-12-27-mechanical-comment-stripping-and-same-model-debate-proof.md)）。
 
 ### 落地执行计划
 
@@ -79,16 +79,88 @@ opened: 2026-12-29
 
 ## 落地记录
 
-- 准备就绪：2026-12-29（等待 Issue 01 落地及用户确认 A2/A3 授权后，与 Issues 02 / 03 并行启动）。
-- 预期触及面：`packages/dsh-deals-butler/src/tools/**`、`archetypes/**/roles/**`、`presets/deals/skills/**`、`probes/behavior-eval/**`、`tools/harness/**`、`tests/{tools,probes}/**`。
+- 落地日期：2026-12-29（基线 `21dc052`，Commit 4）。
+- 量化收益与关键修复：
+  - **C1-2 & Schema 严格性**：删除 `COMPACT_ANALYZE_PAYLOADS`/`relaxSchemaAdditionalProperties`；恢复全部 7 单型强类型 `ANALYZE_PAYLOAD_SCHEMAS`（零 `{…}` 截断、零非人天单型 `人天×100`、`additionalProperties: false` 全严格，总工具 Schema `34,841B` 经真实 DSH `0.3.0-rc.4` `dsh-contract-smoke` 通过）；`COMPOSITE_CALLER_SCHEMA` 复用 `FIXED_DELIVERY_CALLER_SCHEMA`；`deals_archetypes(action="stress")` 恢复完整 `validateDshSubsetValue`；错误键名/`quoteId` 统一经 `redactErrorText` 脱敏；`src/tools/` 浮点格式化清零。
+  - **C1-1 `quoteId` 水合**：先校验 `workflowId`/单型适用性再读 `报价单.csv`；传 `activeRegistry`；完整水合 `historyBaseline`/`evidence`/`unknowns`（含缺失 `scopeDefined`）；`dry-run` 与 `live` 均返回 `quoteId` 与真实 `archetypeId`。
+  - **`render.ts`、`roles/*.md` 与 Skill 对齐**：`deals_health` 单顶层只读声明，25 单合成输出 **`4,354` 字符 `< 8,192`**；`deals_analyze_deal` 去 `sha256=` 并输出 `compositeSubPackages`；`deals_audit_workflow` 呈现 `auditDelta`（含 `prePrimaryValue→postPrimaryValue` 与 `safeFormatTenthsMonths`）及未核验 chips；`deals_scan` 去绝对宿主机路径并去重 9 表；`deals_quote` 重复 ID 警示优先；`deals_archetypes(get)` 输出调整项数值；全部 **16 份** `archetypes/**/roles/*.md`（含 13 份活跃工作流角色）对齐 `evidence.ts:357`；修正 `deals-health-triage` / `deals-quote-negotiation` SKILL 矛盾。
+  - **20 例 FP/FN 归零与去中文正则**：`organic-scenarios.ts` 中 `cjkRegexLit` **`80 → 11`（净减 `-69`）**、`regexLit` `93 → 31`；10 FP + 10 FN 全部固化进 `tests/probes/behavior-eval-fp-fn-matrix.unit.test.ts`（修正事实颠倒的 `F8` 正例 `1201: 8.86%/500万/180天 vs 1202: 4.19%/300万/120天`、封堵 `hasBareAcceptVerdict` 条件洗白、`F6` 去裸 `'65%'`、`S6` 恢复双重否定、`F9`/`S9` 核对工具 verdict）；`transcript-cli.ts --self-check` 诚实输出 `synthetic-grader-unit-check (NOT live model evidence)`。
+  - **真模型 `process.env` 隔离通道与单角色 CLI**：`live-runner-core.ts` 新增 `--api-key-env` + 危险/非凭据变量黑名单 + `redactSecrets`（零 `~/.dsh` 读写、零密钥落盘）；新增 `probes/behavior-eval/single-role-cli.ts`（POSIX 引号转义 + model token 校验；`--live` 诚实 exit 2 `unverified`，真单角色在线执行延后复用 `live-runner --scenarios S9`）。
+- **真模型在线状态（`unverified`）**：当前环境 `DEEPSEEK_API_KEY`、`OPENAI_API_KEY`、`ANTHROPIC_API_KEY` 均未设置；未读取 `~/.dsh`。一键复跑命令：
+  ```bash
+  DEEPSEEK_API_KEY="<your-key>" node probes/behavior-eval/live-runner.ts --tier smoke --provider deepseek-official --model deepseek-chat --api-key-env DEEPSEEK_API_KEY --out /tmp/deals-smoke.json
+  ```
+- 实测验证（全部 exit 0）：`node probes/behavior-eval/transcript-cli.ts --self-check`、`compare-cli.ts --self-check`、`single-role-cli.ts --self-check`；`pnpm check:full` exit 0（`373.41s` @ `loadavg 25.67`：`tests 1367/1367` `42.46s`、`verify` ok、`gate-negative 112/112` `47.8s`、`dsh-contract-smoke`/`harness-smoke`/全部 9 运行时探针 `interaction-invariants 49.1s`/`dist-smoke` 全绿）。
+- 禁止改动核对：`git diff 21dc052 -- AGENTS.md packages/dsh-deals-butler/presets/deals.patch.yml` 为空。
+
+审查：通过 — 独立 Fresh-Context `Spec ∥ Standards` 双轴审查首轮检出 9 项 P1（13 份工作流角色 md、错误键名/`quoteId` 脱敏、`COMPOSITE_CALLER_SCHEMA` 复用、`--api-key-env` 危险变量黑名单与脱敏、`single-role-cli` POSIX 引号、`hasBareAcceptVerdict` 条件洗白、`F6` `'65%'`、`S6` 双重否定、测试内 AST 计数）全部修复；Delta 复核 **`PASS`（0 open P1s，10/10 CLOSED）**。
+
+```json issue-evidence
+{
+  "changes": [
+    "docs/verification/current-verification.json",
+    "packages/dsh-deals-butler/archetypes/01-fixed-delivery/workflows/fixed-delivery-sow-audit/roles/delivery-payment-reviewer.md",
+    "packages/dsh-deals-butler/archetypes/01-fixed-delivery/workflows/fixed-delivery-sow-audit/roles/sow-scope-auditor.md",
+    "packages/dsh-deals-butler/archetypes/02-trade-epc/workflows/trade-compliance-cashflow-audit/roles/cashflow-risk-reviewer.md",
+    "packages/dsh-deals-butler/archetypes/02-trade-epc/workflows/trade-compliance-cashflow-audit/roles/trade-evidence-collector.md",
+    "packages/dsh-deals-butler/archetypes/03-recurring-saas/workflows/saas-retention-sla-audit/roles/saas-sla-boundary-reviewer.md",
+    "packages/dsh-deals-butler/archetypes/03-recurring-saas/workflows/saas-retention-sla-audit/roles/saas-term-lock-auditor.md",
+    "packages/dsh-deals-butler/archetypes/04-time-material/workflows/tm-utilization-rate-audit/roles/tm-bench-risk-reviewer.md",
+    "packages/dsh-deals-butler/archetypes/04-time-material/workflows/tm-utilization-rate-audit/roles/tm-rate-settlement-auditor.md",
+    "packages/dsh-deals-butler/archetypes/05-milestone-mfg/workflows/mfg-moq-tooling-audit/roles/mfg-moq-tooling-auditor.md",
+    "packages/dsh-deals-butler/archetypes/05-milestone-mfg/workflows/mfg-moq-tooling-audit/roles/mfg-supply-credit-reviewer.md",
+    "packages/dsh-deals-butler/archetypes/06a-composite/workflows/parallel-subpackage-audit/roles/delivery-ops-auditor.md",
+    "packages/dsh-deals-butler/archetypes/06a-composite/workflows/parallel-subpackage-audit/roles/scope-auditor.md",
+    "packages/dsh-deals-butler/archetypes/06a-composite/workflows/parallel-subpackage-audit/roles/trade-subpkg-auditor.md",
+    "packages/dsh-deals-butler/archetypes/_shared/roles/INDEX.md",
+    "packages/dsh-deals-butler/archetypes/_shared/roles/evidence-collector.md",
+    "packages/dsh-deals-butler/archetypes/_shared/roles/unknowns-triager.md",
+    "packages/dsh-deals-butler/presets/deals/skills/deals-health-triage/SKILL.md",
+    "packages/dsh-deals-butler/presets/deals/skills/deals-quote-negotiation/SKILL.md",
+    "packages/dsh-deals-butler/src/tools/render.ts",
+    "packages/dsh-deals-butler/src/tools/tooling.ts",
+    "probes/behavior-eval/live-runner-core.ts",
+    "probes/behavior-eval/live-runner.ts",
+    "probes/behavior-eval/organic-scenarios.ts",
+    "probes/behavior-eval/single-role-cli.ts",
+    "probes/behavior-eval/transcript-cli.ts",
+    "tests/probes/behavior-eval-env-and-role-cli.unit.test.ts",
+    "tests/probes/behavior-eval-fp-fn-matrix.unit.test.ts",
+    "tests/probes/behavior-eval-multiturn.unit.test.ts",
+    "tests/probes/behavior-eval-transcript-probe.unit.test.ts",
+    "tests/tools/ai-tool-schemas-and-render.contract.test.ts",
+    "tests/tools/analyze-boundary.contract.test.ts",
+    "tests/tools/deal-analyze.tooling.test.ts"
+  ],
+  "criteria": [
+    { "criterion": "AC-1 C1-2 & Schema 严格性（强类型、零截断、删 relaxSchemaAdditionalProperties、stress 校验、零浮点）", "result": "pass", "evidence": "tests/tools/ai-tool-schemas-and-render.contract.test.ts + dsh-contract-smoke ok (34,841B)" },
+    { "criterion": "AC-2 C1-1 水合一致性（前置校验、activeRegistry、historyBaseline/evidence/unknowns、quoteId/archetypeId）", "result": "pass", "evidence": "tests/tools/deal-analyze.tooling.test.ts + ai-tool-schemas-and-render.contract.test.ts" },
+    { "criterion": "AC-3 render.ts 与全部 16 份角色提示词及技能对齐（25 单 <8,192 字符）", "result": "pass", "evidence": "renderHealth 25 deals = 4,354 chars + tests/tools/ai-tool-schemas-and-render.contract.test.ts" },
+    { "criterion": "AC-4 20 例 FP/FN 归零、cjkRegexLit 80->11、诚实 --self-check", "result": "pass", "evidence": "tests/probes/behavior-eval-fp-fn-matrix.unit.test.ts + transcript-cli.ts --self-check" },
+    { "criterion": "AC-5 解除真模型死锁（隔离 process.env 模式 + single-role-cli；无凭据诚实 unverified）", "result": "pass", "evidence": "tests/probes/behavior-eval-env-and-role-cli.unit.test.ts + single-role-cli.ts --self-check（在线 Smoke 无 Key 保持 unverified）" },
+    { "criterion": "AC-6 真安装与审查", "result": "pass", "evidence": "Fresh-Context Spec ∥ Standards + Delta PASS (10/10 CLOSED) + pnpm check:full exit 0 (1367/1367, harness-smoke, dsh-contract-smoke, dist-smoke)" }
+  ],
+  "gates": [
+    { "command": "pnpm check:full", "exit": 0 },
+    { "command": "node probes/behavior-eval/transcript-cli.ts --self-check", "exit": 0 },
+    { "command": "node probes/behavior-eval/compare-cli.ts --self-check", "exit": 0 },
+    { "command": "node probes/behavior-eval/single-role-cli.ts --self-check", "exit": 0 }
+  ],
+  "unverified": [
+    "在线真实 LLM Smoke 与 Release pass^3（DEEPSEEK_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY 未设置，behavior-eval-current.json 保持 unverified）",
+    "single-role-cli.ts --live 独立远侧子代理在线执行（当前 honest exit 2 引导至 live-runner.ts --scenarios S9）",
+    "主观商业品味与语气人工盲评"
+  ]
+}
+```
 
 ## 反例走查
 
-- **执行者：** 待派独立 Fresh-Context 只读双轴子代理（`Spec ∥ Standards`）于落地收口时执行。
-- **命令：** 待运行（`git diff` 对照本卡 AC + `CODING_STANDARDS.md`）。
-- **结果：** 待执行。
-- **发现：** 待执行。
-- **未覆盖：** 无凭据时的在线真模型 `pass^3`、主观商业品味人工抽验。
+- **执行者：** 独立 Fresh-Context 只读 `research` 子代理（首轮 `a178188d` Spec、`5dbe7bd4` Standards；Delta `b6dde673`）。
+- **命令：** 静态源码与 DSH `0.3.0-rc.4` 安装版 schema 核对 + 15/15 定向测试 + 集成后 `pnpm check:full`。
+- **结果：** 首轮检出 9 项 P1 全修，Delta 复核 **`PASS`（10/10 CLOSED，0 open P1s）**。
+- **发现：** 低风险备注（`live-runner-core.ts:76` provider 文案、`F6` 无采信动词的裸百分比句式），不阻塞收口。
+- **未覆盖：** 无凭据下的在线真模型 `Smoke`/`pass^3` 与人工商业品味抽验。
 
 ## 关闭条件
 

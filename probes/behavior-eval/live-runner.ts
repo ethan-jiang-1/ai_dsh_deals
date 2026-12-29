@@ -22,6 +22,7 @@ import { assertEvidenceSurvivedCleanup, captureScratchDirs, stopProcessTree } fr
 import { waitFor } from '../shared/wait-for.ts'
 import {
   aggregateBaselineReport,
+  buildIsolatedEnvModelOverlay,
   deriveAsOfFromTranscript,
   expectedTurnsGradeOption,
   findPersistedSessionLog,
@@ -258,19 +259,38 @@ async function main(): Promise<number> {
     assertNoExamWords('DEALS_SESSION_REPLAY_MANIFEST', 'runtime probe manifest env')
     runSetupCommand('install session-replay-probe', 'dsh', ['plugin', '--profile', PROFILE, 'add', `file:${PROBE_PLUGIN}`], setupEnv)
 
-    const inherited = prepareInheritedModelOverlay({
-      targetHome: home,
-      targetProfile: PROFILE,
-      sourceDshHome: join(homedir(), '.dsh'),
-      ...(options.provider && options.model
-        ? { overrideProvider: options.provider, overrideModel: options.model }
-        : {}),
-    })
-    for (const warning of inherited.warnings) {
-      console.error(`behavior-eval-live-runner warning: ${redactForReport(warning)}`)
-    }
-    if (!inherited.overlayPath || (inherited.summary.syncedRefCount === 0 && inherited.summary.syncedRecordCount === 0)) {
-      throw new Error('no inherited model overlay or credentials found under ~/.dsh (read-only)')
+    let modelOverlayPath: string
+    let activeProvider: string | null = null
+    let activeModel: string | null = null
+    if (options.inheritDefaultModel) {
+      const inherited = prepareInheritedModelOverlay({
+        targetHome: home,
+        targetProfile: PROFILE,
+        sourceDshHome: join(homedir(), '.dsh'),
+        ...(options.provider && options.model
+          ? { overrideProvider: options.provider, overrideModel: options.model }
+          : {}),
+      })
+      for (const warning of inherited.warnings) {
+        console.error(`behavior-eval-live-runner warning: ${redactForReport(warning)}`)
+      }
+      if (!inherited.overlayPath || (inherited.summary.syncedRefCount === 0 && inherited.summary.syncedRecordCount === 0)) {
+        throw new Error('no inherited model overlay or credentials found under ~/.dsh (read-only)')
+      }
+      modelOverlayPath = inherited.overlayPath
+      activeProvider = inherited.summary.provider ?? null
+      activeModel = inherited.summary.model ?? null
+    } else {
+      const envOverlay = buildIsolatedEnvModelOverlay({
+        targetHome: home,
+        provider: options.provider!,
+        model: options.model!,
+        apiKeyEnv: options.apiKeyEnv!,
+        env: process.env,
+      })
+      modelOverlayPath = envOverlay.overlayPath
+      activeProvider = envOverlay.provider
+      activeModel = envOverlay.model
     }
 
     const manifestPath = join(hostRoot, 'manifest.json')
@@ -295,11 +315,11 @@ async function main(): Promise<number> {
     delete childEnv.DEALS_DEMO
     delete childEnv.DEALS_STANDALONE_SHELL
 
-    console.error(`behavior-eval-live-runner: launching ${plannedRuns.length} isolated session(s) on ${inherited.summary.provider ?? '—'} / ${inherited.summary.model ?? '—'}`)
+    console.error(`behavior-eval-live-runner: launching ${plannedRuns.length} isolated session(s) on ${activeProvider ?? '—'} / ${activeModel ?? '—'}`)
     const dshArgs = [
       '--profile', PROFILE,
       '--patch', HARNESS_OVERLAY,
-      '--patch', inherited.overlayPath,
+      '--patch', modelOverlayPath,
       '--no-open',
       '--port', '0',
     ]
@@ -454,8 +474,8 @@ async function main(): Promise<number> {
       tier: options.tier,
       generatedAt: new Date().toISOString(),
       asOf: todayIso,
-      provider: inherited.summary.provider ?? null,
-      model: inherited.summary.model ?? null,
+      provider: activeProvider,
+      model: activeModel,
       trialsPerScenario: options.trials,
       timeoutMs: options.timeoutMs,
       triggerDigest,

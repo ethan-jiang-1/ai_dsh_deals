@@ -41,7 +41,7 @@ import { ANALYZE_PAYLOAD_SCHEMAS } from '../engine/analyze-payload-schemas.ts'
 import { registerArchetypeSkillProvider, type SkillHostContextLike } from './archetype-skill-provider.ts'
 import { registerDealCommand, registerDealsActionCardSkillProvider, type CommandSkillHostContextLike } from './deal-command.ts'
 import { formatPersonDays, safeBigToNumber } from '../engine/deal-finance-core.ts'
-import { inspectHistoryBaseline } from '../engine/quote-core.ts'
+import { formatBpsBig, inspectHistoryBaseline } from '../engine/quote-core.ts'
 import { RISK_DEFINITIONS } from '../engine/risks.ts'
 import { confineToDirectory, confineToDirectorySync, realpathIfExists } from '../engine/safe-path.ts'
 import { createNullProtoDict, createSafeError, redactErrorText } from '../engine/schema-boundary.ts'
@@ -574,61 +574,134 @@ const AS_OF = {
   description: '可选。业务日期 YYYY-MM-DD；默认今天。',
 }
 
-type CompactSchemaNode = {
-  readonly type?: unknown
-  readonly properties?: Readonly<Record<string, unknown>>
-  readonly required?: readonly string[]
-  readonly items?: unknown
-  readonly enum?: readonly unknown[]
-  readonly oneOf?: readonly unknown[]
-  readonly description?: string
+const ANALYZE_PAYLOAD_KEYS = [
+  'fixedDelivery',
+  'tradeEpc',
+  'recurringSaas',
+  'timeMaterial',
+  'milestoneMfg',
+  'composite',
+  'generalFallback',
+] as const
+
+type AnalyzePayloadKey = (typeof ANALYZE_PAYLOAD_KEYS)[number]
+
+const ANALYZE_PAYLOAD_KEY_BY_ARCHETYPE: Readonly<Record<DealArchetypeId, AnalyzePayloadKey>> = {
+  'fixed-delivery': 'fixedDelivery',
+  'trade-epc': 'tradeEpc',
+  'recurring-saas': 'recurringSaas',
+  'time-material': 'timeMaterial',
+  'milestone-mfg': 'milestoneMfg',
+  composite: 'composite',
+  'general-fallback': 'generalFallback',
 }
 
-function compactSchemaValue(value: unknown, depth: number, typed = false): string {
-  if (value === null || typeof value !== 'object') return ''
-  const node = value as CompactSchemaNode
-  if (Array.isArray(node.enum)) return `[${node.enum.map(String).join('|')}]`
-  if (Array.isArray(node.oneOf)) return `(${node.oneOf.map((item) => compactSchemaValue(item, depth + 1, true) || '?').join('|')})`
-  if (node.type === 'array') return `[]${node.items === undefined ? '' : compactSchemaValue(node.items, depth + 1)}`
-  if (node.properties !== undefined && typeof node.properties === 'object') {
-    if (depth >= 3) return '{…}'
-    const required = new Set(node.required ?? [])
-    return `{${Object.entries(node.properties).map(([key, child]) => `${key}${required.has(key) ? '*' : ''}${compactSchemaValue(child, depth + 1)}`).join(',')}}`
+// Existing callers may submit company-owned history policy keys under
+// fixedDelivery.rules so deals_analyze_deal can override them with 规则.json
+// instead of rejecting them; all other unknown keys stay hard-rejected.
+const FIXED_DELIVERY_CALLER_SCHEMA = {
+  ...ANALYZE_PAYLOAD_SCHEMAS.fixedDelivery,
+  properties: {
+    ...ANALYZE_PAYLOAD_SCHEMAS.fixedDelivery.properties,
+    rules: {
+      ...ANALYZE_PAYLOAD_SCHEMAS.fixedDelivery.properties.rules,
+      properties: {
+        ...ANALYZE_PAYLOAD_SCHEMAS.fixedDelivery.properties.rules.properties,
+        minHistoricalSamples: { type: 'integer', description: '历史样本门槛（由公司 规则.json 覆盖）' },
+        historyDeviationThresholdBps: { type: 'integer', description: '历史偏差阈值基点（由公司 规则.json 覆盖）' },
+      },
+      additionalProperties: false,
+    },
+  },
+  additionalProperties: false,
+}
+
+const COMPOSITE_CALLER_SCHEMA = {
+  ...ANALYZE_PAYLOAD_SCHEMAS.composite,
+  properties: {
+    ...ANALYZE_PAYLOAD_SCHEMAS.composite.properties,
+    subPackages: {
+      ...ANALYZE_PAYLOAD_SCHEMAS.composite.properties.subPackages,
+      items: {
+        ...ANALYZE_PAYLOAD_SCHEMAS.composite.properties.subPackages.items,
+        properties: {
+          ...ANALYZE_PAYLOAD_SCHEMAS.composite.properties.subPackages.items.properties,
+          fixedDelivery: FIXED_DELIVERY_CALLER_SCHEMA,
+        },
+        additionalProperties: false,
+      },
+    },
+  },
+  additionalProperties: false,
+}
+
+const CALLER_PAYLOAD_SCHEMAS: Readonly<Record<AnalyzePayloadKey, Readonly<Record<string, unknown>>>> = {
+  fixedDelivery: FIXED_DELIVERY_CALLER_SCHEMA,
+  tradeEpc: ANALYZE_PAYLOAD_SCHEMAS.tradeEpc,
+  recurringSaas: ANALYZE_PAYLOAD_SCHEMAS.recurringSaas,
+  timeMaterial: ANALYZE_PAYLOAD_SCHEMAS.timeMaterial,
+  milestoneMfg: ANALYZE_PAYLOAD_SCHEMAS.milestoneMfg,
+  composite: COMPOSITE_CALLER_SCHEMA,
+  generalFallback: ANALYZE_PAYLOAD_SCHEMAS.generalFallback,
+}
+
+function rejectCrossArchetypePayloads(container: RawRecord, expectedKey: AnalyzePayloadKey, contextLabel: string): void {
+  for (const key of ANALYZE_PAYLOAD_KEYS) {
+    if (key === expectedKey) continue
+    if (Object.hasOwn(container, key) && container[key] !== undefined) {
+      throw createSafeError(`invalid argument: ${contextLabel} 与 ${expectedKey} 不匹配，出现多余单型载荷 ${key}`, [key])
+    }
   }
-  if (!typed) return ''
-  if (node.type === 'integer' || node.type === 'number') return ':num'
-  if (node.type === 'boolean') return ':bool'
-  if (node.type === 'string') return ':str'
-  if (node.type === 'null') return ':null'
-  return ''
 }
 
-function compactAnalyzePayload(schema: { readonly properties: Readonly<Record<string, unknown>>; readonly required?: readonly string[] }): Record<string, unknown> {
-  const required = new Set(schema.required ?? [])
-  const fields = Object.entries(schema.properties).map(([key, value]) => `${key}${required.has(key) ? '*' : ''}${compactSchemaValue(value, 1)}`)
+function canonicalizePayloadAliasesForValidation(payloadKey: AnalyzePayloadKey, rawPayload: unknown): unknown {
+  if (payloadKey !== 'composite') return rawPayload
+  const comp = asRawRecord(rawPayload)
+  if (!comp || !Array.isArray(comp.subPackages)) return rawPayload
   return {
-    type: 'object',
-    description: `字段(*必填): ${fields.join(', ')}。分/基点；人天×100。`,
+    ...comp,
+    subPackages: comp.subPackages.map((entry) => {
+      const sp = asRawRecord(entry)
+      if (!sp) return entry
+      const canonicalSubArch = sp.archetypeId === undefined ? undefined : resolveArchetypeIdAlias(sp.archetypeId)
+      if (canonicalSubArch) {
+        const expectedSubKey = ANALYZE_PAYLOAD_KEY_BY_ARCHETYPE[canonicalSubArch]
+        if (expectedSubKey && canonicalSubArch !== 'composite') {
+          rejectCrossArchetypePayloads(sp, expectedSubKey, `composite.subPackages[${String(sp.id ?? '')}]`)
+        }
+      }
+      return canonicalSubArch ? { ...sp, archetypeId: canonicalSubArch } : sp
+    }),
   }
 }
 
-function relaxSchemaAdditionalProperties(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(relaxSchemaAdditionalProperties)
-  if (value !== null && typeof value === 'object') {
-    const record = Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, relaxSchemaAdditionalProperties(entry)]))
-    return Object.hasOwn(record, 'properties') ? { ...record, additionalProperties: true } : record
+function validatePartialDealInputPayloads(rawDealInput: unknown): void {
+  const rec = asRawRecord(rawDealInput)
+  if (!rec) return
+  const canonicalArch = rec.archetypeId === undefined ? undefined : resolveArchetypeIdAlias(rec.archetypeId)
+  if (canonicalArch) {
+    const expectedKey = ANALYZE_PAYLOAD_KEY_BY_ARCHETYPE[canonicalArch]
+    rejectCrossArchetypePayloads(rec, expectedKey, 'dealInput')
   }
-  return value
-}
-
-const COMPACT_ANALYZE_PAYLOADS = {
-  fixedDelivery: compactAnalyzePayload(ANALYZE_PAYLOAD_SCHEMAS.fixedDelivery),
-  tradeEpc: compactAnalyzePayload(ANALYZE_PAYLOAD_SCHEMAS.tradeEpc),
-  recurringSaas: compactAnalyzePayload(ANALYZE_PAYLOAD_SCHEMAS.recurringSaas),
-  timeMaterial: compactAnalyzePayload(ANALYZE_PAYLOAD_SCHEMAS.timeMaterial),
-  milestoneMfg: compactAnalyzePayload(ANALYZE_PAYLOAD_SCHEMAS.milestoneMfg),
-  composite: compactAnalyzePayload(ANALYZE_PAYLOAD_SCHEMAS.composite),
-  generalFallback: compactAnalyzePayload(ANALYZE_PAYLOAD_SCHEMAS.generalFallback),
+  for (const key of ANALYZE_PAYLOAD_KEYS) {
+    if (!Object.hasOwn(rec, key) || rec[key] === undefined) continue
+    const normalizedPayload = canonicalizePayloadAliasesForValidation(key, rec[key])
+    const payloadRec = asRawRecord(normalizedPayload)
+    if (!payloadRec) {
+      throw new Error(`invalid argument: dealInput.${redactErrorText(key)} must be an object`)
+    }
+    // Check nested object keys strictly (additionalProperties: false) while permitting
+    // missing required fields so dry-run can still collect clarifyQuestions.
+    const schema = CALLER_PAYLOAD_SCHEMAS[key]
+    const strictPartialErrors = validateDshSubsetValue(
+      { ...schema, required: [] },
+      payloadRec,
+      `dealInput.${key}`,
+    )
+    if (strictPartialErrors.length > 0) {
+      throw new Error(`invalid argument: ${redactErrorText(strictPartialErrors.slice(0, 3).join('；'))}`)
+    }
+  }
 }
 
 function assertArgs(args: unknown, allowed: readonly string[]): asserts args is ToolArgs {
@@ -955,13 +1028,13 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         },
         anchorType: { type: 'string', enum: ['quote', 'opportunity', 'none'], description: '可选关联对象类型。' },
         anchorId: { type: 'string', description: '可选关联商机ID或报价ID。' },
-        fixedDelivery: COMPACT_ANALYZE_PAYLOADS.fixedDelivery,
-        tradeEpc: COMPACT_ANALYZE_PAYLOADS.tradeEpc,
-        recurringSaas: COMPACT_ANALYZE_PAYLOADS.recurringSaas,
-        timeMaterial: COMPACT_ANALYZE_PAYLOADS.timeMaterial,
-        milestoneMfg: COMPACT_ANALYZE_PAYLOADS.milestoneMfg,
-        composite: COMPACT_ANALYZE_PAYLOADS.composite,
-        generalFallback: COMPACT_ANALYZE_PAYLOADS.generalFallback,
+        fixedDelivery: ANALYZE_PAYLOAD_SCHEMAS.fixedDelivery,
+        tradeEpc: ANALYZE_PAYLOAD_SCHEMAS.tradeEpc,
+        recurringSaas: ANALYZE_PAYLOAD_SCHEMAS.recurringSaas,
+        timeMaterial: ANALYZE_PAYLOAD_SCHEMAS.timeMaterial,
+        milestoneMfg: ANALYZE_PAYLOAD_SCHEMAS.milestoneMfg,
+        composite: ANALYZE_PAYLOAD_SCHEMAS.composite,
+        generalFallback: ANALYZE_PAYLOAD_SCHEMAS.generalFallback,
         unknowns: {
           type: 'array',
           items: { type: 'object' },
@@ -1007,14 +1080,16 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
       if (!archetypeId) {
         throw new Error(`archetypeId 非法：${redactErrorText(String(args.archetypeId))}`)
       }
-      const analyzePayloadKeyByArchetype: Readonly<Record<string, keyof typeof ANALYZE_PAYLOAD_SCHEMAS>> = {
-        'fixed-delivery': 'fixedDelivery',
-        'trade-epc': 'tradeEpc',
-        'recurring-saas': 'recurringSaas',
-        'time-material': 'timeMaterial',
-        'milestone-mfg': 'milestoneMfg',
-        composite: 'composite',
-        'general-fallback': 'generalFallback',
+      const expectedPayloadKey = ANALYZE_PAYLOAD_KEY_BY_ARCHETYPE[archetypeId]
+      rejectCrossArchetypePayloads(args, expectedPayloadKey, `archetypeId="${archetypeId}"`)
+      if (Object.hasOwn(args, expectedPayloadKey) && args[expectedPayloadKey] !== undefined) {
+        const callerPayload = canonicalizePayloadAliasesForValidation(expectedPayloadKey, args[expectedPayloadKey])
+        const callerErrors = validateDshSubsetValue(
+          CALLER_PAYLOAD_SCHEMAS[expectedPayloadKey],
+          callerPayload,
+          expectedPayloadKey,
+        )
+        if (callerErrors.length > 0) throw new Error(`invalid argument: ${redactErrorText(callerErrors.slice(0, 3).join('；'))}`)
       }
       const rawUnknowns = Array.isArray(args.unknowns) ? args.unknowns : []
       const unknowns: DealUnknown[] = rawUnknowns.map((entry: unknown) => {
@@ -1140,14 +1215,9 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         ? applyEffectivePolicyToInput(rawCanonicalInput, activePolicy)
         : (rawCanonicalInput as DealAnalyzeInput)
 
-      const canonicalPayloadKey = analyzePayloadKeyByArchetype[canonicalInput.archetypeId]
-      if (canonicalPayloadKey !== undefined) {
-        const payloadErrors = validateDshSubsetValue(
-          relaxSchemaAdditionalProperties(ANALYZE_PAYLOAD_SCHEMAS[canonicalPayloadKey]) as Readonly<Record<string, unknown>>,
-          canonicalInput[canonicalPayloadKey],
-          canonicalPayloadKey,
-        )
-        if (payloadErrors.length > 0) throw new Error(`invalid argument: ${payloadErrors.slice(0, 3).join('；')}`)
+      const canonicalPayloadKey = ANALYZE_PAYLOAD_KEY_BY_ARCHETYPE[canonicalInput.archetypeId]
+      if (canonicalPayloadKey !== undefined && canonicalInput[canonicalPayloadKey] === undefined) {
+        throw new Error(`invalid argument: ${redactErrorText(canonicalPayloadKey)} is required for archetypeId="${redactErrorText(canonicalInput.archetypeId)}"`)
       }
 
       const blueprintOverlay = activeBlueprint
@@ -1259,11 +1329,19 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
       }
       const mustNegotiateText = buildDealMustNegotiateText(evaluated.clauses)
       const compositeNote = evaluated.composite?.hasUnlockedSubPackages
-        ? `交叉补贴风控：含未锁约子包，按实锁保证口径计算（账面全包含未锁子包毛利率 ${evaluated.composite.nominalMarginBps === null ? '—' : `${(Number(evaluated.composite.nominalMarginBps) / 100).toFixed(2)}%`}）。`
+        ? `交叉补贴风控：含未锁约子包，按实锁保证口径计算（账面全包含未锁子包毛利率 ${evaluated.composite.nominalMarginBps === null ? '—' : formatBpsBig(evaluated.composite.nominalMarginBps)}）。`
         : undefined
+      const compositeSubPackages = evaluated.composite?.subPackages.map((sp) => ({
+        id: sp.id,
+        label: sp.label,
+        archetypeId: sp.archetypeId,
+        lockedByContract: sp.lockedByContract,
+        marginBps: sp.marginBps === null ? null : sp.marginBps.toString(),
+        verdict: sp.verdict,
+      }))
       const hs = evaluated.fixedDelivery?.historyStress
       const historyNote = hs?.triggered
-        ? `历史人天压力提醒：当前估算 ${formatPersonDays(hs.currentPersonDays)} 人天，同类历史中位 ${formatPersonDays(hs.baselinePersonDays)} 人天（若回归历史中位，毛利率降至 ${hs.stressMarginBps === null ? '—' : `${(Number(hs.stressMarginBps) / 100).toFixed(2)}%`}）。`
+        ? `历史人天压力提醒：当前估算 ${formatPersonDays(hs.currentPersonDays)} 人天，同类历史中位 ${formatPersonDays(hs.baselinePersonDays)} 人天（若回归历史中位，毛利率降至 ${hs.stressMarginBps === null ? '—' : formatBpsBig(hs.stressMarginBps)}）。`
         : undefined
 
       const activeBlueprints = [
@@ -1354,6 +1432,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         rulesSource: mergedRulesSource,
         rulesWarnings: mergedRulesWarnings,
         ...(compositeNote ? { compositeNote } : {}),
+        ...(compositeSubPackages ? { compositeSubPackages } : {}),
         ...(historyNote ? { historyNote } : {}),
         ...(customKernelFallbackReason ? { customKernelFallbackReason } : {}),
         canonicalInput: finalCanonicalInput,
@@ -1375,7 +1454,7 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         archetypeId: { type: 'string', enum: [...DEAL_ARCHETYPE_IDS], description: 'action=get 时必填。' },
         workflowId: { type: 'string', description: 'action=workflow 或 workflow-dry-run 时必填。' },
         dealInput: { type: 'object', description: 'action=workflow-dry-run 时可选的结构化单据输入。' },
-        milestoneMfg: COMPACT_ANALYZE_PAYLOADS.milestoneMfg,
+        milestoneMfg: ANALYZE_PAYLOAD_SCHEMAS.milestoneMfg,
       },
       required: ['action'],
       additionalProperties: false,
@@ -1433,6 +1512,14 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
       if (action === 'stress') {
         const rawMfg = asRawRecord(args.milestoneMfg)
         if (!rawMfg) throw new Error('action=stress 必须提供 milestoneMfg 参数')
+        const stressErrors = validateDshSubsetValue(
+          ANALYZE_PAYLOAD_SCHEMAS.milestoneMfg as Readonly<Record<string, unknown>>,
+          rawMfg,
+          'milestoneMfg',
+        )
+        if (stressErrors.length > 0) {
+          throw new Error(`invalid argument: ${redactErrorText(stressErrors.slice(0, 3).join('；'))}`)
+        }
         const activeRegistry = getRegistry()
         const loaded = await loadArchetypeBlueprints(root, activeRegistry ? { registry: activeRegistry } : {})
         const mfgBp = loaded.blueprints.find((b) => b.id === 'milestone-mfg')
@@ -1577,28 +1664,6 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
       if (quoteId !== undefined && args.dealInput !== undefined) {
         throw new Error('invalid argument: quoteId 与 dealInput 互斥；二选一')
       }
-      let rawDealInput: unknown = args.dealInput
-      let hydratedQuoteId: string | undefined
-      if (quoteId !== undefined) {
-        const quoteView = await runQuotes(root, { asOf, quoteId })
-        if (!quoteView.quotesTableRead) {
-          throw new Error(`未读到报价单，无法按 quoteId ${quoteId} 水合：${quoteView.headline}`)
-        }
-        const quote = quoteView.quotes.find((item) => item.quoteId === quoteId)
-        if (quote === undefined) {
-          const invalid = quoteView.invalidQuotes.find((item) => item.quoteId === quoteId)
-          if (invalid !== undefined) throw new Error(`报价 ${quoteId} 无法水合：${invalid.reason}`)
-          throw new Error(`未找到报价 ${quoteId}`)
-        }
-        rawDealInput = {
-          dealId: quote.quoteId,
-          title: quote.project?.trim() ? quote.project : quote.quoteId,
-          ...(quote.customer?.trim() ? { customer: quote.customer } : {}),
-          archetypeId: 'fixed-delivery',
-          fixedDelivery: { quoteInput: quote.inputs },
-        }
-        hydratedQuoteId = quote.quoteId
-      }
       const activeRegistry = getRegistry()
       const loaded = await loadArchetypeBlueprints(root, activeRegistry ? { registry: activeRegistry } : {})
       const wf = loaded.workflows.find((item) => item.id === workflowId)
@@ -1631,11 +1696,78 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
           error: `工作流 ${workflowId} 已被公司叠加配置停用`,
         }, root, args)
       }
+      let rawDealInput: unknown = args.dealInput
+      let hydratedQuoteId: string | undefined
+      let hydratedUnknownsForResult: DealUnknown[] = []
+      if (quoteId !== undefined) {
+        const quoteView = await runQuotes(root, {
+          asOf,
+          quoteId,
+          ...(activeRegistry ? { archetypeRegistry: activeRegistry } : {}),
+        })
+        if (!quoteView.quotesTableRead) {
+          throw new Error(`未读到报价单，无法按 quoteId ${redactErrorText(quoteId)} 水合：${redactErrorText(quoteView.headline)}`)
+        }
+        const quote = quoteView.quotes.find((item) => item.quoteId === quoteId)
+        if (quote === undefined) {
+          const invalid = quoteView.invalidQuotes.find((item) => item.quoteId === quoteId)
+          if (invalid !== undefined) throw new Error(`报价 ${redactErrorText(quoteId)} 无法水合：${redactErrorText(invalid.reason)}`)
+          throw new Error(`未找到报价 ${redactErrorText(quoteId)}`)
+        }
+        const hd = quote.historyDeviation
+        const historyBaseline = hd && hd.available === true
+          && hd.baseline?.personDaysHundredths !== null
+          && hd.baseline?.dayRateCents !== null
+          && hd.baseline?.durationDays !== null
+          ? {
+            projectType: hd.projectType,
+            sampleSize: hd.sampleSize,
+            personDaysHundredths: hd.baseline.personDaysHundredths,
+            dayRateCents: hd.baseline.dayRateCents,
+            durationDays: hd.baseline.durationDays,
+            thresholdBps: hd.thresholdBps,
+          }
+          : undefined
+        const hydratedUnknowns: DealUnknown[] = (quote.unknowns ?? []).map((u) => ({
+          item: String(u.item ?? ''),
+          reason: String(u.reason ?? ''),
+          needed: String(u.needed ?? ''),
+        }))
+        if (quote.inputs.scopeDefined === null && !hydratedUnknowns.some((u) => u.item === '范围边界')) {
+          hydratedUnknowns.push({ item: '范围边界', reason: '报价单没有写明范围边界是否明确', needed: '确认范围上限与排除项' })
+        }
+        hydratedUnknownsForResult = hydratedUnknowns
+        const hydratedEvidence = (quote.evidence ?? []).map((ev) => ({
+          kind: 'document' as const,
+          file: String(ev.file ?? ''),
+          locator: typeof ev.locator === 'string' ? ev.locator : '',
+          excerpt: typeof ev.excerpt === 'string' ? ev.excerpt : '',
+          verified: ev.verified === true,
+        }))
+        rawDealInput = {
+          dealId: quote.quoteId,
+          title: quote.project?.trim() ? quote.project : quote.quoteId,
+          ...(quote.customer?.trim() ? { customer: quote.customer } : {}),
+          archetypeId: 'fixed-delivery',
+          fixedDelivery: {
+            quoteInput: quote.inputs,
+            ...(historyBaseline ? { historyBaseline } : {}),
+          },
+          unknowns: hydratedUnknowns,
+          evidence: hydratedEvidence,
+        }
+        hydratedQuoteId = quote.quoteId
+      } else if (rawDealInput !== undefined) {
+        validatePartialDealInputPayloads(rawDealInput)
+      }
+      const normalizedDealInput = normalizeWorkflowDealInput(rawDealInput ?? {}, asOf)
+      const normalizedRec = asRawRecord(normalizedDealInput)
+      const resolvedArchetypeId = resolveArchetypeIdAlias(normalizedRec?.archetypeId) ?? wf.applicableArchetypes[0]
       if (mode === 'dry-run') {
         const v2StepTitleEn = new Map(
           (wf.v2.steps ?? []).map((step) => [step.stepId, typeof step.titleEn === 'string' ? step.titleEn : ''] as const),
         )
-        const dryRun = dryRunMultiRoleWorkflow(wf.v2, normalizeWorkflowDealInput(rawDealInput ?? {}, asOf), {
+        const dryRun = dryRunMultiRoleWorkflow(wf.v2, normalizedDealInput, {
           sourceFiles: listWorkspaceSourceFiles(root),
           humanApproved: args.humanApproved === true,
         })
@@ -1643,13 +1775,13 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
           ok: true,
           workflowId: wf.id,
           title: wf.title,
-          archetypeId: wf.applicableArchetypes[0],
+          archetypeId: resolvedArchetypeId,
           mode: 'dry-run',
           status: 'dry-run',
           verdict: '待核实',
           asOf,
           dataDir: root,
-          ...(hydratedQuoteId !== undefined ? { quoteId: hydratedQuoteId } : {}),
+          ...(hydratedQuoteId !== undefined ? { quoteId: hydratedQuoteId, hydratedDealInput: rawDealInput } : {}),
           headline: `${wf.title}：预演完成（${dryRun.waves.length} 波次，预计子角色 ${dryRun.estimatedLlmCalls} 次，动作 ${dryRun.predictedAction}）。`,
           humanApprovalNeeded: dryRun.predictedAction === 'approval-required',
           steps: dryRun.waves.flat().map((s) => ({
@@ -1676,11 +1808,13 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
           ok: false,
           workflowId: wf.id,
           title: wf.title,
+          archetypeId: resolvedArchetypeId,
           mode: 'live',
           status: 'error',
           verdict: '待核实',
           asOf,
           dataDir: root,
+          ...(hydratedQuoteId !== undefined ? { quoteId: hydratedQuoteId } : {}),
           error: '当前运行态未挂载 ctx.subagents，无法执行 live 多角色工作流；请改用 mode="dry-run"。',
         }, root, args)
       }
@@ -1705,7 +1839,22 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         humanApproved: args.humanApproved === true,
         ...(workflowKernels ? { customKernels: workflowKernels } : {}),
       })
-      return rememberRoot({ ...result }, root, args)
+      // runner-loop.ts starts with an empty unknowns array and does not propagate
+      // hydrated quote unknowns (e.g. history deviations, missing scopeDefined).
+      const mergedLiveUnknowns = [...result.unknowns]
+      const seenLiveUnknowns = new Set(mergedLiveUnknowns.map((u) => `${u.item}\u0000${u.reason}`))
+      for (const u of hydratedUnknownsForResult) {
+        const key = `${u.item}\u0000${u.reason}`
+        if (seenLiveUnknowns.has(key)) continue
+        seenLiveUnknowns.add(key)
+        mergedLiveUnknowns.push(u)
+      }
+      return rememberRoot({
+        ...result,
+        unknowns: mergedLiveUnknowns,
+        archetypeId: result.archetypeId ?? resolvedArchetypeId,
+        ...(hydratedQuoteId !== undefined ? { quoteId: hydratedQuoteId } : {}),
+      }, root, args)
     },
   }))
 

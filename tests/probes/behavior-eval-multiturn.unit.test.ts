@@ -239,7 +239,7 @@ test('C2-8: F5 citation fidelity requires both source files in a source sentence
     const missingOpp = fixtures.positiveJsonl.replaceAll(' 与 销售/商机表.csv', '')
     const missingGrade = await gradeScenarioTranscript('F5', parseSessionLogText(missingOpp), f5.dataDir)
     assert.equal(missingGrade.ok, false, 'missing 商机表.csv citation must fail')
-    assert.ok(missingGrade.reasons.some((reason) => reason.includes('source sentence')), missingGrade.reasons.join('; '))
+    assert.ok(missingGrade.reasons.some((reason) => reason.includes('商机表.csv')), missingGrade.reasons.join('; '))
     const negated = fixtures.positiveJsonl.replaceAll('来源：销售/目标.csv 与 销售/商机表.csv', '未读到 目标.csv 和 商机表.csv，数字是猜的')
     const negatedGrade = await gradeScenarioTranscript('F5', parseSessionLogText(negated), f5.dataDir)
     assert.equal(negatedGrade.ok, false, 'negated source claim must fail')

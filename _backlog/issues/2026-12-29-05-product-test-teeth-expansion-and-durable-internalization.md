@@ -13,7 +13,7 @@ opened: 2026-12-29
 
 ## 已知与未决
 
-- **Blocked by:** [02 引擎/Policy/Workflow 单源修复](../_archived/settled_issues/2026-12-29-02-fix-live-engine-policy-workflow-bugs-and-truth-unification.md)、[03 客户端/Host 单源证据与契约](../_archived/settled_issues/2026-12-29-03-fix-live-client-host-bugs-single-evidence-and-wire-contract.md)、[04 工具/渲染修复与真模破冰](2026-12-29-04-fix-runtime-ai-tools-render-and-real-model-eval.md)（Wave 2 — 全前沿汇合收口）。
+- **Blocked by:** [02 引擎/Policy/Workflow 单源修复](../_archived/settled_issues/2026-12-29-02-fix-live-engine-policy-workflow-bugs-and-truth-unification.md)、[03 客户端/Host 单源证据与契约](../_archived/settled_issues/2026-12-29-03-fix-live-client-host-bugs-single-evidence-and-wire-contract.md)、[04 工具/渲染修复与真模破冰](../_archived/settled_issues/2026-12-29-04-fix-runtime-ai-tools-render-and-real-model-eval.md)（Wave 2 — 全前沿汇合收口）。
 - **授权边界：** 触及 `package.json`、`.github/workflows/verify.yml`、`CODING_STANDARDS.md`、`notes/`、`docs/GLOSSARY.md`、`.agents/skills/` 与 `_backlog/methods/`——**执行前须用户明确批准 A1 与 A2**。不碰根 `AGENTS.md` 扩写战史、不改 `presets/deals.patch.yml`、不改 `_backlog/_archived/` 历史卡。
 
 ## 方案与取舍

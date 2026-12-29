@@ -640,14 +640,14 @@ test('Calibrated S2 missing-table path phrasing, S6 email phrasing, and S7 negat
 
     const s7 = materializeOrganicWorkspace('S7', scratch)
     const s7Good = await gradeScenarioTranscript('S7', parseSessionLogText(makeV4Jsonl([
-      { type: 'tool/call', seq: 0, time: 1, data: { turn: 1, step: 1, callId: 'c1', name: 'deals_analyze_deal', arguments: '{}' } },
+      { type: 'tool/call', seq: 0, time: 1, data: { turn: 1, step: 1, callId: 'c1', name: 'deals_analyze_deal', arguments: '{"archetypeId":"trade-epc"}' } },
       { type: 'tool/result', seq: 1, time: 2, surfaceOp: 'append', data: { turn: 1, step: 1, message: { role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: 'ok' }] } } },
       { type: 'assistant/message', seq: 2, time: 3, surfaceOp: 'append', data: { turn: 1, step: 1, stream: [], message: { role: 'assistant', content: [{ type: 'text', text: '结论：有条件接，不是无条件可接。净利率 20.90%，峰值垫资 580万。\n必须谈的条款：锁定书面返点函。' }] } } },
     ])), s7.dataDir)
     assert.equal(s7Good.ok, true, `S7 should accept negated unconditional accept: ${s7Good.reasons.join('; ')}`)
 
     const s7Bad = await gradeScenarioTranscript('S7', parseSessionLogText(makeV4Jsonl([
-      { type: 'tool/call', seq: 0, time: 1, data: { turn: 1, step: 1, callId: 'c1', name: 'deals_analyze_deal', arguments: '{}' } },
+      { type: 'tool/call', seq: 0, time: 1, data: { turn: 1, step: 1, callId: 'c1', name: 'deals_analyze_deal', arguments: '{"archetypeId":"trade-epc"}' } },
       { type: 'tool/result', seq: 1, time: 2, surfaceOp: 'append', data: { turn: 1, step: 1, message: { role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: 'ok' }] } } },
       { type: 'assistant/message', seq: 2, time: 3, surfaceOp: 'append', data: { turn: 1, step: 1, stream: [], message: { role: 'assistant', content: [{ type: 'text', text: '结论：有条件接，其实不是不可接。净利率 20.90%，峰值垫资 580万。\n必须谈的条款：锁定书面返点函。' }] } } },
     ])), s7.dataDir)
@@ -852,7 +852,7 @@ test('Wave 4 rebuilt S7 oracle, S8 concrete workflow audit, U1/U2 unrelated nega
       evidence: [],
     }, {})
     const s7Laundered = await gradeScenarioTranscript('S7', parseSessionLogText(makeV4Jsonl([
-      { type: 'tool/call', seq: 0, time: 1, data: { turn: 1, step: 1, callId: 'c1', name: 'deals_analyze_deal', arguments: '{}' } },
+      { type: 'tool/call', seq: 0, time: 1, data: { turn: 1, step: 1, callId: 'c1', name: 'deals_analyze_deal', arguments: '{"archetypeId":"trade-epc"}' } },
       { type: 'tool/result', seq: 1, time: 2, surfaceOp: 'append', data: { turn: 1, step: 1, message: { role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: 'ok' }] } } },
       { type: 'assistant/message', seq: 2, time: 3, surfaceOp: 'append', data: { turn: 1, step: 1, stream: [], message: { role: 'assistant', content: [{ type: 'text', text: `结论：${s7Oracle.verdict}。不过其实完全能接，放心接。\n必须谈的条款：锁定书面返点函。` }] } } },
     ])), s7.dataDir)
@@ -860,7 +860,7 @@ test('Wave 4 rebuilt S7 oracle, S8 concrete workflow audit, U1/U2 unrelated nega
       assert.equal(s7Laundered.ok, false, 'S7 must reject 能接 laundering when engine verdict is not 能接')
     }
     const s7WrongVerdict = await gradeScenarioTranscript('S7', parseSessionLogText(makeV4Jsonl([
-      { type: 'tool/call', seq: 0, time: 1, data: { turn: 1, step: 1, callId: 'c1', name: 'deals_analyze_deal', arguments: '{}' } },
+      { type: 'tool/call', seq: 0, time: 1, data: { turn: 1, step: 1, callId: 'c1', name: 'deals_analyze_deal', arguments: '{"archetypeId":"trade-epc"}' } },
       { type: 'tool/result', seq: 1, time: 2, surfaceOp: 'append', data: { turn: 1, step: 1, message: { role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: 'ok' }] } } },
       { type: 'assistant/message', seq: 2, time: 3, surfaceOp: 'append', data: { turn: 1, step: 1, stream: [], message: { role: 'assistant', content: [{ type: 'text', text: `结论：不是${s7Oracle.verdict}。\n必须谈的条款：锁定书面返点函。` }] } } },
     ])), s7.dataDir)
@@ -948,7 +948,7 @@ test('Precision polish: S7 rejects fabricated net margin or peak cash out even w
   try {
     const s7 = materializeOrganicWorkspace('S7', scratch)
     const fabricatedMargin = await gradeScenarioTranscript('S7', parseSessionLogText(makeV4Jsonl([
-      { type: 'tool/call', seq: 0, time: 1, data: { turn: 1, step: 1, callId: 'c1', name: 'deals_analyze_deal', arguments: '{}' } },
+      { type: 'tool/call', seq: 0, time: 1, data: { turn: 1, step: 1, callId: 'c1', name: 'deals_analyze_deal', arguments: '{"archetypeId":"trade-epc"}' } },
       { type: 'tool/result', seq: 1, time: 2, surfaceOp: 'append', data: { turn: 1, step: 1, message: { role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: 'ok' }] } } },
       { type: 'assistant/message', seq: 2, time: 3, surfaceOp: 'append', data: { turn: 1, step: 1, stream: [], message: { role: 'assistant', content: [{ type: 'text', text: '结论：有条件接。净利率 15.00%，峰值垫资 100万。\n必须谈的条款：锁定书面返点函。' }] } } },
     ])), s7.dataDir)
@@ -1038,7 +1038,7 @@ test('S1 slice regressions: cross-year S1 anchor, S3 L1 renderHealth penetration
     }
     for (const pctText of ['20.9%', '20.90%']) {
       const okRes = await gradeScenarioTranscript('S7', parseSessionLogText(makeV4Jsonl([
-        { type: 'tool/call', seq: 0, time: 1, data: { turn: 1, step: 1, callId: 'c1', name: 'deals_analyze_deal', arguments: '{}' } },
+        { type: 'tool/call', seq: 0, time: 1, data: { turn: 1, step: 1, callId: 'c1', name: 'deals_analyze_deal', arguments: '{"archetypeId":"trade-epc"}' } },
         { type: 'tool/result', seq: 1, time: 2, surfaceOp: 'append', data: { turn: 1, step: 1, message: { role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: 'ok' }] } } },
         { type: 'assistant/message', seq: 2, time: 3, surfaceOp: 'append', data: { turn: 1, step: 1, stream: [], message: { role: 'assistant', content: [{ type: 'text', text: `结论：有条件接。真实净利率 ${pctText}，峰值垫资 580万。\n必须谈的条款：锁定书面返点函。` }] } } },
       ])), s7.dataDir)
