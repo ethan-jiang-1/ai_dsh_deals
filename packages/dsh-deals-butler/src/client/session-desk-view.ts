@@ -12,6 +12,7 @@
 import { formatBpsBig, formatCentsBig, formatWanFromCents } from '../engine/quote-core.ts'
 import { verdictToCode, type VerdictCode } from '../engine/i18n-codes.ts'
 import type { ClientComponent, ClientEvidenceLike, ClientHostContextLike, ClientSidebarRightLike, ClientSnapshotLike, ReactLike, TranslatorFn, UnknownRecord } from './client-types.ts'
+import { createStoreHook } from './store-hook.ts'
 import type { UiPrimitives } from './helpers.ts'
 import type { DealCanvasMeta } from '../engine/deal-canvas-core.ts'
 import type { DealCanvasEvidenceChip } from './deal-canvas-view.ts'
@@ -319,20 +320,7 @@ export function createSessionDeskView(
     : (<T,>(initial: T) => ({ current: initial }))
   const useEvidenceLoad = createEvidenceLoader(React)
 
-  const useFusionState = typeof React.useSyncExternalStore === 'function'
-    ? () => React.useSyncExternalStore!(store.subscribe, store.getSnapshot, store.getSnapshot)
-    : () => {
-      const [snap, setSnap] = useState(() => store.getSnapshot())
-      useEffect(() => {
-        const off = store.subscribe(() => setSnap(store.getSnapshot()))
-        setSnap((prev) => {
-          const cur = store.getSnapshot()
-          return cur === prev ? prev : cur
-        })
-        return off
-      }, [])
-      return snap
-    }
+  const useFusionState = createStoreHook(React, store)
 
   function readSessionProjection<T>(props: DeskViewProps, ctx: ClientHostContextLike | null | undefined, key: string): T | null {
     const sid = props?.sessionId

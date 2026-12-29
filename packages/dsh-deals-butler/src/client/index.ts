@@ -34,6 +34,7 @@ import { createCustomizationStudio } from './customization-view.ts'
 import { createArchetypeHubView } from './archetype-hub-view.ts'
 import { createSessionFusion, sessionMatchesMatterAnchor } from './session-fusion.ts'
 import { createAskDraftOwner, createSessionStore } from './session-store/index.ts'
+import { createStoreHook } from './store-hook.ts'
 import {
   buildHeroDecisionCards,
   buildLedgerSources,
@@ -1943,28 +1944,8 @@ window.__ModuleLoader__.load({
         cockpitDock.registerSettingsSection(ctx, NS, t)
         cockpitDock.registerOptionalServices(ctx, t)
         registerDealsActionCard(ctx, NS, React, ui)
-        const useOverlayFusion = typeof React.useSyncExternalStore === 'function'
-          ? () => React.useSyncExternalStore!(fusionStore.subscribe, fusionStore.getSnapshot, fusionStore.getSnapshot)
-          : () => {
-            const [s, setS] = useState(() => fusionStore.getSnapshot())
-            useEffect(() => {
-              const off = fusionStore.subscribe(() => setS(fusionStore.getSnapshot()))
-              setS((prev) => { const cur = fusionStore.getSnapshot(); return cur === prev ? prev : cur })
-              return off
-            }, [])
-            return s
-          }
-        const useOverlayConn = typeof React.useSyncExternalStore === 'function'
-          ? () => React.useSyncExternalStore!(connectorStore.subscribe, connectorStore.getSnapshot, connectorStore.getSnapshot)
-          : () => {
-            const [s, setS] = useState(() => connectorStore.getSnapshot())
-            useEffect(() => {
-              const off = connectorStore.subscribe(() => setS(connectorStore.getSnapshot()))
-              setS((prev) => { const cur = connectorStore.getSnapshot(); return cur === prev ? prev : cur })
-              return off
-            }, [])
-            return s
-          }
+        const useOverlayFusion = createStoreHook(React, fusionStore)
+        const useOverlayConn = createStoreHook(React, connectorStore)
         ctx.slots?.inject?.('shell.overlay', () => ctx.slots?.register?.({
           name: 'shell.overlay',
           id: 'deals-connector-overlay',

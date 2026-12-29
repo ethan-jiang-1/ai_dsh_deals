@@ -7,6 +7,7 @@
  * 4. Advanced & Guided Setup (inline AI Concierge 64/36 + IT 4-tab console)
  */
 import type { ClientComponent, ClientSnapshotLike, ReactLike, TranslatorFn, UnknownRecord } from './client-types.ts'
+import { createStoreHook } from './store-hook.ts'
 import type { ConfigHubTab, ConnectorOverlayStore } from './connector-model.ts'
 import type { RulesConfigDraft } from './customization-view.ts'
 import type { UiPrimitives } from './helpers.ts'
@@ -34,34 +35,8 @@ export function createConfigHubView(
   const { h, Badge, Icon } = ui
   const { useEffect, useState } = React
 
-  const useFusionState = typeof React.useSyncExternalStore === 'function'
-    ? () => React.useSyncExternalStore!(deps.fusionStore.subscribe, deps.fusionStore.getSnapshot, deps.fusionStore.getSnapshot)
-    : () => {
-      const [fusion, setFusion] = useState(() => deps.fusionStore.getSnapshot())
-      useEffect(() => {
-        const off = deps.fusionStore.subscribe(() => setFusion(deps.fusionStore.getSnapshot()))
-        setFusion((prev) => {
-          const cur = deps.fusionStore.getSnapshot()
-          return cur === prev ? prev : cur
-        })
-        return off
-      }, [])
-      return fusion
-    }
-  const useConnectorState = typeof React.useSyncExternalStore === 'function'
-    ? () => React.useSyncExternalStore!(deps.connectorStore.subscribe, deps.connectorStore.getSnapshot, deps.connectorStore.getSnapshot)
-    : () => {
-      const [conn, setConn] = useState(() => deps.connectorStore.getSnapshot())
-      useEffect(() => {
-        const off = deps.connectorStore.subscribe(() => setConn(deps.connectorStore.getSnapshot()))
-        setConn((prev) => {
-          const cur = deps.connectorStore.getSnapshot()
-          return cur === prev ? prev : cur
-        })
-        return off
-      }, [])
-      return conn
-    }
+  const useFusionState = createStoreHook(React, deps.fusionStore)
+  const useConnectorState = createStoreHook(React, deps.connectorStore)
 
   return function ConfigHubView(props: UnknownRecord) {
     const fusion = useFusionState()

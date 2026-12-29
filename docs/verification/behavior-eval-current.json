@@ -4,6 +4,6 @@
   "verifiedAt": "2026-12-29",
   "owner": "@deals-owner",
   "triggerDigest": "a06f989b7d7df6162191d52b6ee1edab21099dd4979810b0ff4fbe446de6b179",
-  "unverifiedReason": "C3-2 尝试真实 Smoke：--inherit-default-model 无模型凭据（exit1，两条 warning），blocked；无真模型报告，保持 unverified。",
+  "unverifiedReason": "B1-1 共享 createStoreHook 收口 6 份 useSyncExternalStore 垫片（行为不变）；未重跑真模型，保持 unverified。",
   "rerunCommand": "pnpm probe:behavior-eval:live --tier release --trials 3 --inherit-default-model --keep --out docs/verification/behavior-eval-current-report.json"
 }

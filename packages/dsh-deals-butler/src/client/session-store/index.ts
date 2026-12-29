@@ -4,6 +4,7 @@
  * zero global `focusAnchorId` or `focusAnchorOwner` state.
  */
 import type { ReactLike } from '../client-types.ts'
+import { createStoreHook } from '../store-hook.ts'
 import { createDraftsAndPrefill } from './lib/drafts-and-prefill.ts'
 import { createSessionSlices, evidenceCacheKey } from './lib/session-slices.ts'
 import { computeSnapshotVersion, createSnapshotLifecycle } from './lib/snapshot-lifecycle.ts'
@@ -82,19 +83,5 @@ export function createSessionStore() {
 export type SessionStore = ReturnType<typeof createSessionStore>
 
 export function createSessionStoreHook(React: ReactLike, store: Pick<SessionStore, 'subscribe' | 'getSnapshot'>): () => SessionStoreState {
-  if (typeof React.useSyncExternalStore === 'function') {
-    return () => React.useSyncExternalStore!(store.subscribe, store.getSnapshot, store.getSnapshot)
-  }
-  return () => {
-    const [snap, setSnap] = React.useState(() => store.getSnapshot())
-    React.useEffect(() => {
-      const off = store.subscribe(() => setSnap(store.getSnapshot()))
-      setSnap((prev) => {
-        const cur = store.getSnapshot()
-        return cur === prev ? prev : cur
-      })
-      return off
-    }, [])
-    return snap
-  }
+  return createStoreHook(React, store)
 }

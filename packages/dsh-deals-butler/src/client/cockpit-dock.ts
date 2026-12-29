@@ -58,6 +58,7 @@ import {
   insertDraftWithFeedback,
 } from './interaction-primitives.ts'
 import type { ClientComponent, ClientDocumentPortalLike, ClientEventLike, ClientHostContextLike, ClientSidebarRightLike, ClientSnapshotLike, ClientTabInfoLike, ReactLike, TranslatorFn, UnknownRecord } from './client-types.ts'
+import { createStoreHook } from './store-hook.ts'
 import type { DealCanvasMeta } from '../engine/deal-canvas-core.ts'
 import type { DealCanvasEvidenceChip } from './deal-canvas-view.ts'
 import type { UiPrimitives } from './helpers.ts'
@@ -284,20 +285,7 @@ export function createCockpitDock(
     activeTimers.clear()
   }
 
-  const useFusionState = typeof React.useSyncExternalStore === 'function'
-    ? () => React.useSyncExternalStore!(store.subscribe, store.getSnapshot, store.getSnapshot)
-    : () => {
-      const [snap, setSnap] = useState(() => store.getSnapshot())
-      useEffect(() => {
-        const off = store.subscribe(() => setSnap(store.getSnapshot()))
-        setSnap((prev) => {
-          const cur = store.getSnapshot()
-          return cur === prev ? prev : cur
-        })
-        return off
-      }, [])
-      return snap
-    }
+  const useFusionState = createStoreHook(React, store)
 
   function safeOpenRightTab(ctx: DockContextLike | null | undefined, kind: string, opts?: { readonly replaceTab?: string; readonly preferNewPane?: boolean }): boolean {
     return openRightbarTab(ctx, kind, opts).ok
