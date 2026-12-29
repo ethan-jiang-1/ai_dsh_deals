@@ -12,7 +12,7 @@ import {
 import { runHealth } from '../engine/health.ts'
 import { runOverview } from '../engine/overview.ts'
 import { runQuotes } from '../engine/quote.ts'
-import { createEvidenceChecker, evidenceIdOf } from '../engine/ledger/index.ts'
+import { createEvidenceChecker, evidenceIdOf } from '../engine/ledger/evidence.ts'
 import { rememberSessionEvidence } from '../engine/session-evidence.ts'
 import {
   DEAL_ARCHETYPE_IDS,
@@ -34,19 +34,9 @@ import {
 } from '../engine/deal-economics-core.ts'
 import type { DealsArchetypeRegistry } from '../engine/archetype-registry.ts'
 import { loadArchetypeBlueprints } from '../engine/policy/loader.ts'
-import {
-  applyEffectivePolicyToInput,
-  collectExplicitCompositeSubKeysFromDeal,
-  collectExplicitThresholdKeysFromDeal,
-  evaluateDealWithPolicy,
-  extractBlueprintOverlay,
-  isBlueprintCustomized,
-  normalizeCanonicalDealInput,
-  resolveArchetypeIdAlias,
-  resolveEffectivePolicy,
-  runMoqStressSweep,
-  type DealArchetypeBlueprintRecord,
-} from '../engine/policy/index.ts'
+import { normalizeCanonicalDealInput, resolveArchetypeIdAlias } from '../engine/policy/values.ts'
+import { type DealArchetypeBlueprintRecord } from '../engine/policy/types.ts'
+import { applyEffectivePolicyToInput, collectExplicitCompositeSubKeysFromDeal, collectExplicitThresholdKeysFromDeal, evaluateDealWithPolicy, extractBlueprintOverlay, isBlueprintCustomized, resolveEffectivePolicy, runMoqStressSweep } from '../engine/policy/index.ts'
 import { ANALYZE_PAYLOAD_SCHEMAS } from '../engine/analyze-payload-schemas.ts'
 import { registerArchetypeSkillProvider, type SkillHostContextLike } from './archetype-skill-provider.ts'
 import { registerDealCommand, registerDealsActionCardSkillProvider, type CommandSkillHostContextLike } from './deal-command.ts'
@@ -79,7 +69,9 @@ import {
   runWorkflow,
   type SubagentsServiceLike,
 } from '../engine/workflow/runner.ts'
-import { SUBAGENT_FORBIDDEN_TOOLS, dryRunMultiRoleWorkflow, validateDshSubsetValue } from '../engine/workflow/index.ts'
+import { validateDshSubsetValue } from '../engine/workflow/schema.ts'
+import { SUBAGENT_FORBIDDEN_TOOLS } from '../engine/workflow/waves.ts'
+import { dryRunMultiRoleWorkflow } from '../engine/workflow/runtime.ts'
 import { buildDealCanvasMeta, buildHealthMeta, buildOverviewMeta, buildQuoteMeta } from './presentation-meta.ts'
 import { runScan } from '../engine/scan.ts'
 import { captureSnapshot } from '../engine/snapshot.ts'

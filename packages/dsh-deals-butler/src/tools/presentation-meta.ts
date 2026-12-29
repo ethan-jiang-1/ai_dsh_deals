@@ -8,7 +8,8 @@
  */
 import { realpathIfExistsSync } from '../engine/safe-path.ts'
 import { basename, dirname, posix, resolve } from 'node:path'
-import { clipUtf16Safe, computeLedgerSignature, evidenceIdOf } from '../engine/ledger/index.ts'
+import { clipUtf16Safe, evidenceIdOf } from '../engine/ledger/evidence.ts'
+import { computeLedgerSignature } from '../engine/ledger/workspace.ts'
 import { formatBpsBig, formatCentsBig } from '../engine/quote-core.ts'
 import { quarterOfDate } from '../engine/dates.ts'
 import { serializeBoundedCanvasMeta } from '../engine/deal-canvas-core.ts'

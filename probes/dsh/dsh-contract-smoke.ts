@@ -16,7 +16,7 @@ import ts from 'typescript'
 import { parseDocument } from 'yaml'
 import { registerTools, type RegisteredToolShape } from '../../packages/dsh-deals-butler/src/tools/tooling.ts'
 import { MAX_CANVAS_META_BYTES } from '../../packages/dsh-deals-butler/src/engine/deal-canvas-core.ts'
-import { validateDshSubsetValue } from '../../packages/dsh-deals-butler/src/engine/workflow/index.ts'
+import { validateDshSubsetValue } from '../../packages/dsh-deals-butler/src/engine/workflow/schema.ts'
 import {
   loadDshSnapshotJsonValue,
   loadDshToolSchemaOracle,

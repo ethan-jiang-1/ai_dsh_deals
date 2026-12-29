@@ -24,20 +24,10 @@ import {
   type VerdictCode,
 } from './i18n-codes.ts'
 import { loadL1Sources } from './l1.ts'
-import {
-  createEvidenceChecker,
-  disambiguateEntityIds,
-  documentEvidence,
-  loadContext,
-  loadHybridIntakeConfig,
-  sliceLoadedContext,
-  summarizeContractRecords,
-  summarizeOpportunityRecords,
-  summarizeReceivableRecords,
-  tableEvidence,
-  type SummarizedValidReceivable,
-  type WorkspaceLedger,
-} from './ledger/index.ts'
+import { createEvidenceChecker, documentEvidence, tableEvidence } from './ledger/evidence.ts'
+import { loadContext, loadHybridIntakeConfig, sliceLoadedContext } from './ledger/context.ts'
+import { type WorkspaceLedger } from './ledger/workspace.ts'
+import { disambiguateEntityIds, summarizeContractRecords, summarizeOpportunityRecords, summarizeReceivableRecords, type SummarizedValidReceivable } from './ledger/index.ts'
 import { parseHistoryRecord } from './quote.ts'
 
 const MAX_SAFE_BIG = BigInt(Number.MAX_SAFE_INTEGER)

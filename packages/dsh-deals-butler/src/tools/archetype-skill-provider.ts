@@ -20,11 +20,8 @@ import {
   resolveSafeOverlayDirSync,
 } from '../engine/policy/loader.ts'
 import { resolveDefaultDataDir } from '../engine/data-dir.ts'
-import {
-  sanitizeShortLabel,
-  type DealArchetypeBlueprintRecord,
-  type WorkflowSpec,
-} from '../engine/policy/index.ts'
+import { sanitizeShortLabel } from '../engine/policy/values.ts'
+import { type DealArchetypeBlueprintRecord, type WorkflowSpec } from '../engine/policy/types.ts'
 import { confineToDirectorySync } from '../engine/safe-path.ts'
 
 export const ARCHETYPE_SKILL_PROVIDER_NAME = 'deals-archetypes'

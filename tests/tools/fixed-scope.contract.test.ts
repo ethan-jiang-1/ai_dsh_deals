@@ -7,7 +7,7 @@ import { registerTools } from '../../packages/dsh-deals-butler/src/tools/tooling
 import { evaluateDealEconomics } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
 import { loadArchetypeBlueprints } from '../../packages/dsh-deals-butler/src/engine/policy/loader.ts'
 import { evaluateDealWithBlueprint } from '../../packages/dsh-deals-butler/src/engine/policy/index.ts'
-import { runHostDeterministicOperator } from '../../packages/dsh-deals-butler/src/engine/workflow/index.ts'
+import { runHostDeterministicOperator } from '../../packages/dsh-deals-butler/src/engine/workflow/runtime.ts'
 
 const quote = {
   quoteAmountCents: 1_000_000, vatRateBps: 900, directCostCents: 500_000,

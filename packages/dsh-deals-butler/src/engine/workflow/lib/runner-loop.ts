@@ -12,8 +12,8 @@ import type {
   DealUnknown,
   DealVerdict,
 } from '../../deal-economics-core.ts'
-import type { DealArchetypeBlueprintRecord } from '../../policy/index.ts'
-import { isPlainRecord } from '../../policy/index.ts'
+import type { DealArchetypeBlueprintRecord } from '../../policy/types.ts'
+import { isPlainRecord } from '../../policy/values.ts'
 import { redactErrorText } from '../../schema-boundary.ts'
 import type { MultiRoleWorkflowSpec, WorkflowStepSpec } from '../contract.ts'
 import { buildStepInputSlice, deriveDealMetrics, stripDowngradedStepOutput } from './deal-slice.ts'

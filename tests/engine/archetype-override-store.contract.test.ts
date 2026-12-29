@@ -13,7 +13,7 @@ import {
 import { createArchetypeRegistry } from '../../packages/dsh-deals-butler/src/engine/archetype-registry.ts'
 import { buildArchetypeProjection, loadArchetypeBlueprints } from '../../packages/dsh-deals-butler/src/engine/policy/loader.ts'
 import { buildHomeSnapshot } from '../../packages/dsh-deals-butler/src/engine/home.ts'
-import { computeLedgerSignature } from '../../packages/dsh-deals-butler/src/engine/ledger/index.ts'
+import { computeLedgerSignature } from '../../packages/dsh-deals-butler/src/engine/ledger/workspace.ts'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const DEMO_SRC = join(REPO_ROOT, 'deals-workspace', '生意管家')

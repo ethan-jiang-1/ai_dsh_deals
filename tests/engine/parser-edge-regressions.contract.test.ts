@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { buildXlsx, inlineRow, makeZip, worksheetXml } from '../../tools/test/xlsx-builder.ts'
-import { loadTable } from '../../packages/dsh-deals-butler/src/engine/ledger/index.ts'
+import { loadTable } from '../../packages/dsh-deals-butler/src/engine/ledger/context.ts'
 import { loadL1Sources } from '../../packages/dsh-deals-butler/src/engine/l1.ts'
 import { readXlsxTable } from '../../packages/dsh-deals-butler/src/engine/xlsx.ts'
 import { parseMoneyToCents, parsePercentToBps } from '../../packages/dsh-deals-butler/src/engine/money.ts'

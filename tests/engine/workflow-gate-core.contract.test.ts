@@ -4,26 +4,18 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writ
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import {
-  MAX_WORKFLOW_AGENTS,
-  MAX_WORKFLOW_RETRIES,
-  applyWorkflowOverride,
-  assertDshSubsetObjectSchema,
-  buildWorkflowOverrideJson,
-  computeWorkflowWaves,
-  dryRunMultiRoleWorkflow,
-  evaluateEntryGate,
-  evaluateExitGate,
-  runHostDeterministicOperator,
-  validateDshSubsetValue,
-  validateMultiRoleWorkflowSpec,
-  type MultiRoleWorkflowSpec,
-} from '../../packages/dsh-deals-butler/src/engine/workflow/index.ts'
+import { assertDshSubsetObjectSchema, validateDshSubsetValue } from '../../packages/dsh-deals-butler/src/engine/workflow/schema.ts'
+import { MAX_WORKFLOW_AGENTS, MAX_WORKFLOW_RETRIES, computeWorkflowWaves, validateMultiRoleWorkflowSpec } from '../../packages/dsh-deals-butler/src/engine/workflow/waves.ts'
+import { evaluateEntryGate, evaluateExitGate } from '../../packages/dsh-deals-butler/src/engine/workflow/gates.ts'
+import { applyWorkflowOverride } from '../../packages/dsh-deals-butler/src/engine/workflow/override.ts'
+import { dryRunMultiRoleWorkflow, runHostDeterministicOperator } from '../../packages/dsh-deals-butler/src/engine/workflow/runtime.ts'
+import { buildWorkflowOverrideJson, type MultiRoleWorkflowSpec } from '../../packages/dsh-deals-butler/src/engine/workflow/index.ts'
 import { buildArchetypeProjection, loadArchetypeBlueprints } from '../../packages/dsh-deals-butler/src/engine/policy/loader.ts'
 import { createArchetypeRegistry } from '../../packages/dsh-deals-butler/src/engine/archetype-registry.ts'
 import { createArchetypeSkillProvider } from '../../packages/dsh-deals-butler/src/tools/archetype-skill-provider.ts'
-import { computeLedgerSignature } from '../../packages/dsh-deals-butler/src/engine/ledger/index.ts'
-import { assertValidEvaluationResult, evaluateDealWithBlueprint } from '../../packages/dsh-deals-butler/src/engine/policy/index.ts'
+import { computeLedgerSignature } from '../../packages/dsh-deals-butler/src/engine/ledger/workspace.ts'
+import { assertValidEvaluationResult } from '../../packages/dsh-deals-butler/src/engine/policy/values.ts'
+import { evaluateDealWithBlueprint } from '../../packages/dsh-deals-butler/src/engine/policy/index.ts'
 import { evaluateDealEconomics } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
 import {
   PRESET_BUILTIN_ALLOWLIST,

@@ -27,11 +27,8 @@ import {
   loadLayer0Sync,
   resolveLayer0ArchetypesDir,
 } from './blueprint-fs.ts'
-import {
-  applyWorkflowOverride,
-  buildWorkflowSummaryProjection,
-  type WorkflowOverrideEntry,
-} from '../../workflow/index.ts'
+import { applyWorkflowOverride, buildWorkflowSummaryProjection } from '../../workflow/override.ts'
+import { type WorkflowOverrideEntry } from '../../workflow/index.ts'
 import { loadRules, type LoadRulesResult } from '../../rules.ts'
 import { confineRootDir, isPathInside, realpathInside } from '../../safe-path.ts'
 

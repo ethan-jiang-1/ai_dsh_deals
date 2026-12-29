@@ -2,7 +2,7 @@
  * Browser-safe Layer 1 monotonic workflow override merger and summary
  * projection builder. Zero `node:*` imports, zero external packages, zero `any`.
  */
-import { isPlainRecord } from '../../policy/index.ts'
+import { isPlainRecord } from '../../policy/values.ts'
 import type {
   EntryGateFailAction,
   ExitGateFailAction,

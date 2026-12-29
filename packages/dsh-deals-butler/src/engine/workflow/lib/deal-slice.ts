@@ -4,14 +4,8 @@
  */
 import { ANALYZE_PAYLOAD_SCHEMAS } from '../../analyze-payload-schemas.ts'
 import { evaluateDealEconomics, isDealAnalyzeInput } from '../../deal-economics-core.ts'
-import {
-  FIXED_DELIVERY_THRESHOLD_KEYS,
-  MARGIN_THRESHOLD_KEYS,
-  SAAS_THRESHOLD_KEYS,
-  TRADE_EPC_THRESHOLD_KEYS,
-  isPlainRecord,
-  resolveArchetypeIdAlias,
-} from '../../policy/index.ts'
+import { isPlainRecord, resolveArchetypeIdAlias } from '../../policy/values.ts'
+import { FIXED_DELIVERY_THRESHOLD_KEYS, MARGIN_THRESHOLD_KEYS, SAAS_THRESHOLD_KEYS, TRADE_EPC_THRESHOLD_KEYS } from '../../policy/index.ts'
 import type { WorkflowStepSpec } from '../contract.ts'
 import { validateDshSubsetValue } from './dsh-schema.ts'
 

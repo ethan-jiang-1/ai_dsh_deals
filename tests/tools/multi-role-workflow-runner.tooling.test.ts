@@ -20,7 +20,8 @@ import { loadArchetypeBlueprints, loadLayer0ExampleDeals } from '../../packages/
 import { createArchetypeRegistry } from '../../packages/dsh-deals-butler/src/engine/archetype-registry.ts'
 import { evaluateDealWithBlueprint, runMoqStressSweep } from '../../packages/dsh-deals-butler/src/engine/policy/index.ts'
 import { evaluateDealEconomics } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
-import { buildWorkflowOverrideJson, dryRunMultiRoleWorkflow, runHostDeterministicOperator } from '../../packages/dsh-deals-butler/src/engine/workflow/index.ts'
+import { dryRunMultiRoleWorkflow, runHostDeterministicOperator } from '../../packages/dsh-deals-butler/src/engine/workflow/runtime.ts'
+import { buildWorkflowOverrideJson } from '../../packages/dsh-deals-butler/src/engine/workflow/index.ts'
 import { findSessionEvidence } from '../../packages/dsh-deals-butler/src/engine/session-evidence.ts'
 import { renderArchetypes, renderWorkflowAudit } from '../../packages/dsh-deals-butler/src/tools/render.ts'
 import type { DealAnalyzeInput } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
@@ -585,7 +586,7 @@ test('live mode fails closed without ctx.subagents; dry-run, deals_archetypes wo
     const scaffoldWf = scaffoldParsed.files['workflow.json'] as { schemaVersion?: string; steps?: Array<{ kind?: string; promptRef?: string; roleRef?: string }> }
     assert.equal(scaffoldWf.schemaVersion, '2.0.0')
     assert.ok(scaffoldWf.steps?.filter((s) => s.kind === 'llm-subagent').every((s) => s.promptRef?.startsWith('roles/') && !s.roleRef))
-    const { validateMultiRoleWorkflowSpec } = await import('../../packages/dsh-deals-butler/src/engine/workflow/index.ts')
+    const { validateMultiRoleWorkflowSpec } = await import('../../packages/dsh-deals-butler/src/engine/workflow/waves.ts')
     assert.equal(validateMultiRoleWorkflowSpec(scaffoldWf).ok, true)
   } finally {
     rmSync(workspace, { recursive: true, force: true })

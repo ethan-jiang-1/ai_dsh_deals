@@ -6,10 +6,8 @@ import { join, resolve } from 'node:path'
 import { describe, it } from 'node:test'
 import { loadArchetypeBlueprints } from '../../packages/dsh-deals-butler/src/engine/policy/loader.ts'
 import type { DealAnalyzeInput } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
-import {
-  evaluateExitGate,
-  runHostDeterministicOperator,
-} from '../../packages/dsh-deals-butler/src/engine/workflow/index.ts'
+import { evaluateExitGate } from '../../packages/dsh-deals-butler/src/engine/workflow/gates.ts'
+import { runHostDeterministicOperator } from '../../packages/dsh-deals-butler/src/engine/workflow/runtime.ts'
 import {
   buildRoleTaskPrompt,
   ChildRolePolicyStore,

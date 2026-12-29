@@ -25,14 +25,8 @@ import {
   type WorkflowStageId,
   type WorkflowStageSpec,
 } from './types-and-aliases.ts'
-import {
-  MAX_ROLE_MD_BYTES,
-  MAX_WORKFLOW_MD_BYTES,
-  WORKFLOW_V2_SCHEMA_VERSION,
-  buildWorkflowSummaryProjection,
-  isMultiRoleWorkflowSpec,
-  validateMultiRoleWorkflowSpec,
-} from '../../workflow/index.ts'
+import { MAX_ROLE_MD_BYTES, MAX_WORKFLOW_MD_BYTES, WORKFLOW_V2_SCHEMA_VERSION, isMultiRoleWorkflowSpec, validateMultiRoleWorkflowSpec } from '../../workflow/waves.ts'
+import { buildWorkflowSummaryProjection } from '../../workflow/override.ts'
 import { confineRootDirSync, isPathInside, realpathInsideSync } from '../../safe-path.ts'
 import { createNullProtoDict, redactErrorText } from '../../schema-boundary.ts'
 

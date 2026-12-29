@@ -19,20 +19,15 @@ import { randomBytes } from 'node:crypto'
 import { mkdir, lstat, readdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import type { DealArchetypeId } from './deal-economics-core.ts'
-import {
-  ARCHETYPE_DIR_SLUGS,
-  ARCHETYPE_THRESHOLD_LIMITS,
-  isPlainRecord,
-  validateClauseRule,
-  validateCostAdjuster,
-  type DealArchetypeBlueprintRecord,
-} from './policy/index.ts'
+import { ARCHETYPE_DIR_SLUGS, ARCHETYPE_THRESHOLD_LIMITS, isPlainRecord, validateClauseRule, validateCostAdjuster } from './policy/values.ts'
+import { type DealArchetypeBlueprintRecord } from './policy/types.ts'
 import { loadArchetypeBlueprints, hasSymlinkSegmentSync } from './policy/loader.ts'
 type LoadedArchetypes = Awaited<ReturnType<typeof loadArchetypeBlueprints>>
 import type { DealsArchetypeRegistry } from './archetype-registry.ts'
 import { assertPathInside, confineRootDir, confineToDirectory, isPathInside, realpathInside, type ConfinedPath } from './safe-path.ts'
 import { createNullProtoDict, redactErrorText } from './schema-boundary.ts'
-import { applyWorkflowOverride, type WorkflowOverrideEntry } from './workflow/index.ts'
+import { applyWorkflowOverride } from './workflow/override.ts'
+import { type WorkflowOverrideEntry } from './workflow/index.ts'
 
 export const OVERRIDE_HISTORY_LIMIT = 10
 export const MAX_STUDIO_OVERRIDE_FILE_BYTES = 5 * 1024 * 1024

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { loadTable } from '../../packages/dsh-deals-butler/src/engine/ledger/index.ts'
+import { loadTable } from '../../packages/dsh-deals-butler/src/engine/ledger/context.ts'
 import { runHealth } from '../../packages/dsh-deals-butler/src/engine/health.ts'
 import { runScan } from '../../packages/dsh-deals-butler/src/engine/scan.ts'
 import { renderHealth, renderScan } from '../../packages/dsh-deals-butler/src/tools/render.ts'
@@ -263,7 +263,7 @@ test('BUG-296: stripYamlInlineComment preserves escaped quotes inside double and
 
 test('L1 contract attribution routes explicit contractId and unique contract match, rejects missing/ambiguous, and updates ledgerSignature', async () => {
   const { symlinkSync } = await import('node:fs')
-  const { computeLedgerSignature } = await import('../../packages/dsh-deals-butler/src/engine/ledger/index.ts')
+  const { computeLedgerSignature } = await import('../../packages/dsh-deals-butler/src/engine/ledger/workspace.ts')
   const { root, data } = workspace({
     files: {
       '2026-12-16-explicit.md': '---\ndate: 2026-12-16\ncontractId: HT-100\n---\n# 催款\n\n对方财务确认验收单已入账。\n',

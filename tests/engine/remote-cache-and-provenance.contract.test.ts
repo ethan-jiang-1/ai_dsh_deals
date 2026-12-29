@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildHomeSnapshot } from '../../packages/dsh-deals-butler/src/engine/home.ts'
-import { computeLedgerSignature } from '../../packages/dsh-deals-butler/src/engine/ledger/index.ts'
+import { computeLedgerSignature } from '../../packages/dsh-deals-butler/src/engine/ledger/workspace.ts'
 import { apply as applyHost } from '../../packages/dsh-deals-butler/src/host/index.ts'
 
 const DEMO = fileURLToPath(new URL('../../deals-workspace/生意管家/', import.meta.url))

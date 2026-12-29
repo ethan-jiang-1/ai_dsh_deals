@@ -8,7 +8,7 @@ import { createArchetypeRegistry, type CustomDealKernel } from '../../packages/d
 import { loadArchetypeBlueprints, loadLayer0ExampleDeals } from '../../packages/dsh-deals-butler/src/engine/policy/loader.ts'
 import { evaluateDealWithBlueprint } from '../../packages/dsh-deals-butler/src/engine/policy/index.ts'
 import { evaluateDealEconomics, type DealAnalyzeInput, type DealEvaluationResult } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
-import { computeLedgerSignature } from '../../packages/dsh-deals-butler/src/engine/ledger/index.ts'
+import { computeLedgerSignature } from '../../packages/dsh-deals-butler/src/engine/ledger/workspace.ts'
 import { dealsActionCardDetailsSchema } from '../../packages/dsh-deals-butler/src/engine/action-card-contract.ts'
 import { runQuotes } from '../../packages/dsh-deals-butler/src/engine/quote.ts'
 import { registerDealCommandUi } from '../../packages/dsh-deals-butler/src/client/deal-command-ui.ts'

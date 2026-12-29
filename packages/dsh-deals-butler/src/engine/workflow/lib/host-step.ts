@@ -14,14 +14,9 @@ import {
   type DealUnknown,
   type DealVerdict,
 } from '../../deal-economics-core.ts'
-import {
-  collectExplicitCompositeSubKeysFromDeal,
-  collectExplicitThresholdKeysFromDeal,
-  evaluateDealWithBlueprint,
-  isPlainRecord,
-  resolveArchetypeIdAlias,
-  type DealArchetypeBlueprintRecord,
-} from '../../policy/index.ts'
+import { isPlainRecord, resolveArchetypeIdAlias } from '../../policy/values.ts'
+import { type DealArchetypeBlueprintRecord } from '../../policy/types.ts'
+import { collectExplicitCompositeSubKeysFromDeal, collectExplicitThresholdKeysFromDeal, evaluateDealWithBlueprint } from '../../policy/index.ts'
 import type { MultiRoleWorkflowSpec, WorkflowStepSpec } from '../contract.ts'
 import { stripDowngradedStepOutput } from './deal-slice.ts'
 import { evaluateExitGate, type GateReceipt } from './gates.ts'

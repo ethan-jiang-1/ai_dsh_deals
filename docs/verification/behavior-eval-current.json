@@ -3,7 +3,7 @@
   "status": "unverified",
   "verifiedAt": "2026-12-29",
   "owner": "@deals-owner",
-  "triggerDigest": "a06f989b7d7df6162191d52b6ee1edab21099dd4979810b0ff4fbe446de6b179",
-  "unverifiedReason": "R3-余 canary loader/timeout/floor1201 修复（1384 tests）；未重跑真模型，保持 unverified。",
+  "triggerDigest": "bd9d87ee250984230094f0e7a2b1cc85875c8f14c2044c468b00c85f5e68a32a",
+  "unverifiedReason": "B2-6 子入口拆分 + gate-negative 目标迁移到 policy/lib；未重跑真模型，保持 unverified。",
   "rerunCommand": "pnpm probe:behavior-eval:live --tier release --trials 3 --inherit-default-model --keep --out docs/verification/behavior-eval-current-report.json"
 }

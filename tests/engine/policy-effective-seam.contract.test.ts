@@ -3,15 +3,8 @@ import assert from 'node:assert/strict'
 import { cpSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import {
-  applyEffectivePolicyToInput,
-  collectExplicitCompositeSubKeysFromDeal,
-  collectExplicitThresholdKeysFromDeal,
-  evaluateDealWithPolicy,
-  resolveEffectivePolicy,
-  runMoqStressSweep,
-  type DealArchetypeBlueprintRecord,
-} from '../../packages/dsh-deals-butler/src/engine/policy/index.ts'
+import { type DealArchetypeBlueprintRecord } from '../../packages/dsh-deals-butler/src/engine/policy/types.ts'
+import { applyEffectivePolicyToInput, collectExplicitCompositeSubKeysFromDeal, collectExplicitThresholdKeysFromDeal, evaluateDealWithPolicy, resolveEffectivePolicy, runMoqStressSweep } from '../../packages/dsh-deals-butler/src/engine/policy/index.ts'
 import {
   loadArchetypeBlueprints,
   mutateCompanyOverlay,

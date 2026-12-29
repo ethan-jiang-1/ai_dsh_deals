@@ -11,7 +11,7 @@ import {
   autoDraftColumnMapping,
   enforceL1FetchCaps,
 } from '../../packages/dsh-deals-butler/src/engine/connector-mapping.ts'
-import { loadTable } from '../../packages/dsh-deals-butler/src/engine/ledger/index.ts'
+import { loadTable } from '../../packages/dsh-deals-butler/src/engine/ledger/context.ts'
 import { runHealth } from '../../packages/dsh-deals-butler/src/engine/health.ts'
 
 test('BUG-136: L1 frontmatter 带空格的日期规范化为 YYYY-MM-DD，未来接触不算最近实质接触', async () => {

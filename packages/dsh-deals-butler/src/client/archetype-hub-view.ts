@@ -23,19 +23,9 @@ import {
   formatCentsBig,
   parsePercentInputToBps,
 } from '../engine/quote-core.ts'
-import {
-  ARCHETYPE_THRESHOLD_LIMITS,
-  buildArchetypeOverrideFiles,
-  evaluateDealWithBlueprint,
-  resolveEffectivePolicy,
-  runMoqStressSweep,
-  type ArchetypeProjection,
-  type ArchetypeProjectionItem,
-  type DealArchetypeBlueprintRecord,
-  type ThresholdRange,
-  type WorkflowProjectionItem,
-  type WorkflowStageId,
-} from '../engine/policy/index.ts'
+import { ARCHETYPE_THRESHOLD_LIMITS } from '../engine/policy/values.ts'
+import { type ArchetypeProjection, type ArchetypeProjectionItem, type DealArchetypeBlueprintRecord, type ThresholdRange, type WorkflowProjectionItem, type WorkflowStageId } from '../engine/policy/types.ts'
+import { buildArchetypeOverrideFiles, evaluateDealWithBlueprint, resolveEffectivePolicy, runMoqStressSweep } from '../engine/policy/index.ts'
 import {
   buildWorkflowOverrideJson,
   type WorkflowOverrideEntry,

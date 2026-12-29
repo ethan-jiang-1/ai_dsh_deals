@@ -14,12 +14,10 @@ import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadArchetypeBlueprints } from '../../packages/dsh-deals-butler/src/engine/policy/loader.ts'
 import { createArchetypeRegistry } from '../../packages/dsh-deals-butler/src/engine/archetype-registry.ts'
-import { SLUG_TO_ARCHETYPE_ID } from '../../packages/dsh-deals-butler/src/engine/policy/index.ts'
-import {
-  dryRunMultiRoleWorkflow,
-  validateMultiRoleWorkflowSpec,
-  type MultiRoleWorkflowSpec,
-} from '../../packages/dsh-deals-butler/src/engine/workflow/index.ts'
+import { SLUG_TO_ARCHETYPE_ID } from '../../packages/dsh-deals-butler/src/engine/policy/values.ts'
+import { validateMultiRoleWorkflowSpec } from '../../packages/dsh-deals-butler/src/engine/workflow/waves.ts'
+import { dryRunMultiRoleWorkflow } from '../../packages/dsh-deals-butler/src/engine/workflow/runtime.ts'
+import { type MultiRoleWorkflowSpec } from '../../packages/dsh-deals-butler/src/engine/workflow/index.ts'
 import { listWorkspaceSourceFiles } from '../../packages/dsh-deals-butler/src/engine/workflow/runner.ts'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')

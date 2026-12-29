@@ -3,12 +3,7 @@
  * Strictly zero `node:*` imports, zero external packages, zero explicit `any`.
  */
 import { evaluatePredicate, type DealArchetypeId } from '../../deal-economics-core.ts'
-import {
-  assertValidEvaluationResult,
-  isPlainRecord,
-  sanitizeShortLabel,
-  validatePredicate,
-} from '../../policy/index.ts'
+import { assertValidEvaluationResult, isPlainRecord, sanitizeShortLabel, validatePredicate } from '../../policy/values.ts'
 import type {
   EntryGateFailAction,
   ExitGateFailAction,

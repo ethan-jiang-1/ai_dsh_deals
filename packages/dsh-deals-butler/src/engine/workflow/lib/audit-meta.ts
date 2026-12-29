@@ -4,8 +4,8 @@
  */
 import { resolve } from 'node:path'
 import { quarterOfDate } from '../../dates.ts'
-import { computeLedgerSignature } from '../../ledger/index.ts'
-import { isPlainRecord, sanitizeShortLabel } from '../../policy/index.ts'
+import { computeLedgerSignature } from '../../ledger/workspace.ts'
+import { isPlainRecord, sanitizeShortLabel } from '../../policy/values.ts'
 import { realpathIfExistsSync } from '../../safe-path.ts'
 import { MAX_META_CHIPS, MAX_META_EXCERPT, type VerifiedChip } from './workspace-sources.ts'
 

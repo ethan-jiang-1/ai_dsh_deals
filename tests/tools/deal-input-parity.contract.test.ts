@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { loadLayer0ExampleDeals } from '../../packages/dsh-deals-butler/src/engine/policy/loader.ts'
-import { normalizeCanonicalDealInput } from '../../packages/dsh-deals-butler/src/engine/policy/index.ts'
+import { normalizeCanonicalDealInput } from '../../packages/dsh-deals-butler/src/engine/policy/values.ts'
 import { normalizeWorkflowDealInput } from '../../packages/dsh-deals-butler/src/engine/workflow/runner.ts'
 import { registerTools } from '../../packages/dsh-deals-butler/src/tools/tooling.ts'
 

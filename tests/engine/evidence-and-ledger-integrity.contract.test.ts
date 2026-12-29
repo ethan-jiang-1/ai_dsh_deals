@@ -4,7 +4,7 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } fr
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { loadTable } from '../../packages/dsh-deals-butler/src/engine/ledger/index.ts'
+import { loadTable } from '../../packages/dsh-deals-butler/src/engine/ledger/context.ts'
 import { runHealth } from '../../packages/dsh-deals-butler/src/engine/health.ts'
 import { runOverview } from '../../packages/dsh-deals-butler/src/engine/overview.ts'
 import { computeQuoteCosts, runQuotes } from '../../packages/dsh-deals-butler/src/engine/quote.ts'

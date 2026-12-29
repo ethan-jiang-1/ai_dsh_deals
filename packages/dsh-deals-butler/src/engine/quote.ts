@@ -7,15 +7,10 @@ import {
   type StructuredMessage,
   type VerdictCode,
 } from './i18n-codes.ts'
-import {
-  dedupeById,
-  loadContext,
-  sliceLoadedContext,
-  tableEvidence,
-  type LoadedTable,
-  type TableRowRecord,
-  type WorkspaceLedger,
-} from './ledger/index.ts'
+import { tableEvidence, type LoadedTable, type TableRowRecord } from './ledger/evidence.ts'
+import { loadContext, sliceLoadedContext } from './ledger/context.ts'
+import { type WorkspaceLedger } from './ledger/workspace.ts'
+import { dedupeById } from './ledger/index.ts'
 import {
   formatBps,
   formatCents,

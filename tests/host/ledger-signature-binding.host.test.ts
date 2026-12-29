@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { Readable } from 'node:stream'
-import { computeLedgerSignature } from '../../packages/dsh-deals-butler/src/engine/ledger/index.ts'
+import { computeLedgerSignature } from '../../packages/dsh-deals-butler/src/engine/ledger/workspace.ts'
 import {
   apply as applyHost,
   HOME_PATH,

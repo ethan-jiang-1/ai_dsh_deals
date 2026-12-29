@@ -13,23 +13,8 @@ import { lstatSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { loadLayer0ExampleDeals, type ArchetypeRegistryLike, type Layer2ArchetypeOverride } from './policy/loader.ts'
 export type { Layer2ArchetypeOverride }
-import {
-  ARCHETYPE_DIR_SLUGS,
-  ARCHETYPE_THRESHOLD_LIMITS,
-  MAX_OVERRIDE_BYTES,
-  SLUG_TO_ARCHETYPE_ID,
-  assertValidEvaluationResult,
-  isPlainRecord,
-  sanitizeShortLabel,
-  validateClauseRule,
-  validateCostAdjuster,
-  type DeclarativeClauseRule,
-  type DeclarativeCostAdjuster,
-  type ExampleDealSpec,
-  type WorkflowExecutorKind,
-  type WorkflowSpec,
-  type WorkflowStageId,
-} from './policy/index.ts'
+import { ARCHETYPE_DIR_SLUGS, ARCHETYPE_THRESHOLD_LIMITS, MAX_OVERRIDE_BYTES, SLUG_TO_ARCHETYPE_ID, assertValidEvaluationResult, isPlainRecord, sanitizeShortLabel, validateClauseRule, validateCostAdjuster } from './policy/values.ts'
+import { type DeclarativeClauseRule, type DeclarativeCostAdjuster, type ExampleDealSpec, type WorkflowExecutorKind, type WorkflowSpec, type WorkflowStageId } from './policy/types.ts'
 import {
   DEAL_ARCHETYPE_IDS,
   evaluateDealEconomics,
@@ -39,16 +24,9 @@ import {
   type DealEvaluationResult,
   type DealLeverPatch,
 } from './deal-economics-core.ts'
-import {
-  MAX_ROLE_MD_BYTES,
-  MAX_WORKFLOW_MD_BYTES,
-  WORKFLOW_V2_SCHEMA_VERSION,
-  buildWorkflowSummaryProjection,
-  validateMultiRoleWorkflowSpec,
-  isMultiRoleWorkflowSpec,
-  type MultiRoleWorkflowSpec,
-  type WorkflowOverrideEntry,
-} from './workflow/index.ts'
+import { MAX_ROLE_MD_BYTES, MAX_WORKFLOW_MD_BYTES, WORKFLOW_V2_SCHEMA_VERSION, validateMultiRoleWorkflowSpec, isMultiRoleWorkflowSpec } from './workflow/waves.ts'
+import { buildWorkflowSummaryProjection } from './workflow/override.ts'
+import { type MultiRoleWorkflowSpec, type WorkflowOverrideEntry } from './workflow/index.ts'
 import { assertNonSymlinkDirSync, isPathInside, realpathInsideSync } from './safe-path.ts'
 
 export type CustomDealKernel = (

@@ -95,9 +95,21 @@ export interface ModuleBoundariesReport {
 
 /** B2 export-width ratchet: no entry may grow past its measured baseline (target <=15). */
 const ENTRY_EXPORT_BASELINES: Readonly<Record<string, number>> = {
-  'packages/dsh-deals-butler/src/engine/workflow/index.ts': 23,
-  'packages/dsh-deals-butler/src/engine/policy/index.ts': 40,
-  'packages/dsh-deals-butler/src/engine/ledger/index.ts': 34,
+  'packages/dsh-deals-butler/src/engine/workflow/index.ts': 4,
+  'packages/dsh-deals-butler/src/engine/workflow/schema.ts': 2,
+  'packages/dsh-deals-butler/src/engine/workflow/waves.ts': 10,
+  'packages/dsh-deals-butler/src/engine/workflow/gates.ts': 2,
+  'packages/dsh-deals-butler/src/engine/workflow/override.ts': 2,
+  'packages/dsh-deals-butler/src/engine/workflow/runtime.ts': 3,
+  'packages/dsh-deals-butler/src/engine/policy/index.ts': 15,
+  'packages/dsh-deals-butler/src/engine/policy/values.ts': 14,
+  'packages/dsh-deals-butler/src/engine/policy/types.ts': 11,
+  'packages/dsh-deals-butler/src/engine/policy/effective.ts': 11,
+  'packages/dsh-deals-butler/src/engine/policy/evaluator.ts': 4,
+  'packages/dsh-deals-butler/src/engine/ledger/index.ts': 13,
+  'packages/dsh-deals-butler/src/engine/ledger/evidence.ts': 12,
+  'packages/dsh-deals-butler/src/engine/ledger/context.ts': 5,
+  'packages/dsh-deals-butler/src/engine/ledger/workspace.ts': 4,
 }
 
 function countEntryExports(root: string, rel: string): number {

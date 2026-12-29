@@ -3,12 +3,8 @@ import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { buildHomeSnapshot } from '../../packages/dsh-deals-butler/src/engine/home.ts'
 import { runOverview } from '../../packages/dsh-deals-butler/src/engine/overview.ts'
-import {
-  loadContext,
-  loadWorkspaceLedger,
-  sliceLoadedContext,
-  withLedgerReadAudit,
-} from '../../packages/dsh-deals-butler/src/engine/ledger/index.ts'
+import { loadContext, sliceLoadedContext } from '../../packages/dsh-deals-butler/src/engine/ledger/context.ts'
+import { loadWorkspaceLedger, withLedgerReadAudit } from '../../packages/dsh-deals-butler/src/engine/ledger/workspace.ts'
 import { TABLE_NAMES } from '../../packages/dsh-deals-butler/src/engine/table-specs.ts'
 
 const DEMO = fileURLToPath(new URL('../../deals-workspace/生意管家/', import.meta.url))

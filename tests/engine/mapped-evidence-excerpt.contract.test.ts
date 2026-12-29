@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { loadTable } from '../../packages/dsh-deals-butler/src/engine/ledger/index.ts'
+import { loadTable } from '../../packages/dsh-deals-butler/src/engine/ledger/context.ts'
 import { runHealth } from '../../packages/dsh-deals-butler/src/engine/health.ts'
 import { buildHomeSnapshot } from '../../packages/dsh-deals-butler/src/engine/home.ts'
 

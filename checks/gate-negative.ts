@@ -955,8 +955,8 @@ try {
     'client-transitive-browser-safety',
   )
   await expectFailure(
-    'workflow/lib 浏览器安全叶模块引入 node:fs 会被 module-boundaries client-transitive-browser-safety 拦截',
-    'packages/dsh-deals-butler/src/engine/workflow/lib/gates.ts',
+    'policy/lib 浏览器安全叶模块引入 node:fs 会被 module-boundaries client-transitive-browser-safety 拦截',
+    'packages/dsh-deals-butler/src/engine/policy/lib/effective-policy.ts',
     (text: string) => `import { existsSync as _negGateFs } from 'node:fs'\nexport const _negGateFsLeak = _negGateFs\n${text}`,
     ['checks/verify.ts'],
     'client-transitive-browser-safety',

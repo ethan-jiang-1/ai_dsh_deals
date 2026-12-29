@@ -22,7 +22,7 @@ import {
   type VerdictCode,
 } from '../engine/i18n-codes.ts'
 import type { EvidenceLocator } from '../engine/ledger/contract.ts'
-import { ARCHETYPE_DIR_SLUGS } from '../engine/policy/index.ts'
+import { ARCHETYPE_DIR_SLUGS } from '../engine/policy/values.ts'
 import {
   evaluateQuoteSandbox,
   formatBpsBig,

@@ -13,12 +13,9 @@ import { createArchetypeRegistry } from '../../packages/dsh-deals-butler/src/eng
 import { loadArchetypeBlueprints } from '../../packages/dsh-deals-butler/src/engine/policy/loader.ts'
 import { evaluateDealEconomics } from '../../packages/dsh-deals-butler/src/engine/deal-economics-core.ts'
 import { evaluateDealWithBlueprint } from '../../packages/dsh-deals-butler/src/engine/policy/index.ts'
-import {
-  applyWorkflowOverride,
-  dryRunMultiRoleWorkflow,
-  runHostDeterministicOperator,
-  validateMultiRoleWorkflowSpec,
-} from '../../packages/dsh-deals-butler/src/engine/workflow/index.ts'
+import { validateMultiRoleWorkflowSpec } from '../../packages/dsh-deals-butler/src/engine/workflow/waves.ts'
+import { applyWorkflowOverride } from '../../packages/dsh-deals-butler/src/engine/workflow/override.ts'
+import { dryRunMultiRoleWorkflow, runHostDeterministicOperator } from '../../packages/dsh-deals-butler/src/engine/workflow/runtime.ts'
 import { registerTools } from '../../packages/dsh-deals-butler/src/tools/tooling.ts'
 import {
   ChildRolePolicyStore,

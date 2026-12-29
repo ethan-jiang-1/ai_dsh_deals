@@ -5,8 +5,9 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { loadArchetypeBlueprints } from '../../packages/dsh-deals-butler/src/engine/policy/loader.ts'
 import { buildHomeSnapshot } from '../../packages/dsh-deals-butler/src/engine/home.ts'
-import * as policyIndex from '../../packages/dsh-deals-butler/src/engine/policy/index.ts'
-import { runHostDeterministicOperator } from '../../packages/dsh-deals-butler/src/engine/workflow/index.ts'
+import * as policyValues from '../../packages/dsh-deals-butler/src/engine/policy/values.ts'
+import * as policyEffective from '../../packages/dsh-deals-butler/src/engine/policy/effective.ts'
+import { runHostDeterministicOperator } from '../../packages/dsh-deals-butler/src/engine/workflow/runtime.ts'
 import { renderArchetypes, renderDealAnalysis } from '../../packages/dsh-deals-butler/src/tools/render.ts'
 import { registerTools } from '../../packages/dsh-deals-butler/src/tools/tooling.ts'
 import { resolveDisplayRulesSource } from '../../packages/dsh-deals-butler/src/client/snapshot-summary.ts'
@@ -19,7 +20,7 @@ test('V9 Wave A-1: demo 规则.json matching Layer 0 defaults must NOT falsely m
   assert.ok(fixed, 'fixed-delivery blueprint must load')
   assert.equal(fixed.origin, 'builtin', 'identical default quote.* values in 规则.json must keep origin=builtin')
   assert.deepEqual(fixed.overriddenThresholdKeys, [], 'identical values must not enter overriddenThresholdKeys')
-  assert.equal(policyIndex.isBlueprintCustomized(fixed), false, 'demo 01-fixed-delivery must NOT show as customized')
+  assert.equal(policyEffective.isBlueprintCustomized(fixed), false, 'demo 01-fixed-delivery must NOT show as customized')
 
   // Negative/positive counterpart: a genuine difference in 规则.json MUST still mark customized!
   const tmp = mkdtempSync(join(tmpdir(), 'v9-rules-diff-'))
@@ -33,7 +34,7 @@ test('V9 Wave A-1: demo 规则.json matching Layer 0 defaults must NOT falsely m
     const fixedCustom = loadedCustom.blueprints.find((b) => b.id === 'fixed-delivery')!
     assert.equal(fixedCustom.origin, 'company-config')
     assert.ok(fixedCustom.overriddenThresholdKeys.includes('floorMarginBps'))
-    assert.equal(policyIndex.isBlueprintCustomized(fixedCustom), true)
+    assert.equal(policyEffective.isBlueprintCustomized(fixedCustom), true)
   } finally {
     rmSync(tmp, { recursive: true, force: true })
   }
@@ -128,8 +129,8 @@ test('V9 Wave A-3: workflow host operator enforces Layer 1 customized thresholds
 })
 
 test('V9 Wave A-4: canonical human+Agent IDs normalize code/slug/id aliases and echo in tool renderers', async () => {
-  const resolveAlias = policyIndex.resolveArchetypeIdAlias
-  assert.equal(typeof resolveAlias, 'function', 'policy/index.ts must export resolveArchetypeIdAlias')
+  const resolveAlias = policyValues.resolveArchetypeIdAlias
+  assert.equal(typeof resolveAlias, 'function', 'policy/values.ts must export resolveArchetypeIdAlias')
   assert.equal(resolveAlias('01'), 'fixed-delivery')
   assert.equal(resolveAlias('01-fixed-delivery'), 'fixed-delivery')
   assert.equal(resolveAlias('fixed-delivery'), 'fixed-delivery')

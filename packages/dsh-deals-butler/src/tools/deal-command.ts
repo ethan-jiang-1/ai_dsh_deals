@@ -5,7 +5,8 @@
  */
 import type { DealsArchetypeRegistry } from '../engine/archetype-registry.ts'
 import { loadArchetypeBlueprints } from '../engine/policy/loader.ts'
-import { isBlueprintCustomized, resolveArchetypeIdAlias, sanitizeShortLabel } from '../engine/policy/index.ts'
+import { resolveArchetypeIdAlias, sanitizeShortLabel } from '../engine/policy/values.ts'
+import { isBlueprintCustomized } from '../engine/policy/index.ts'
 import { DEALS_ACTION_CARD_ACTION, DEALS_ACTION_CARD_VERBS } from '../engine/action-card-contract.ts'
 export interface DealCommandConfigLike {
   readonly dataDir?: string

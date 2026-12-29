@@ -1,4 +1,4 @@
-import { ARCHETYPE_DIR_SLUGS } from '../engine/policy/index.ts'
+import { ARCHETYPE_DIR_SLUGS } from '../engine/policy/values.ts'
 import {
   buildDealMustNegotiateText as buildDealMustNegotiateTextCore,
   formatDealClauseZh as formatDealClauseZhCore,

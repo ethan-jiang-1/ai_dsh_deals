@@ -4,7 +4,7 @@
  * Browser-safe: zero `node:*` imports, zero external packages, zero `any`.
  */
 import { evaluatePredicate } from '../../deal-economics-core.ts'
-import { isPlainRecord } from '../../policy/index.ts'
+import { isPlainRecord } from '../../policy/values.ts'
 import type {
   EntryGateFailAction,
   HostOperatorId,
