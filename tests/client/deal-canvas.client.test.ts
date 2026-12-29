@@ -442,36 +442,27 @@ test('deals-session-desk renders 6-widget canvas from dealsCanvas projection wit
 test('BUG-274/BUG-280/BUG-285/BUG-249: deal-canvas sliders cover engine domain, chat handoff keeps levers, truncated unknowns match KPI, negative rebate renders cleanly', async () => {
   const { createDealCanvasComponents } = await import('../../packages/dsh-deals-butler/src/client/deal-canvas-view.ts')
   const { createUiPrimitives } = await import('../../packages/dsh-deals-butler/src/client/helpers.ts')
-  const { hookReact, mount, find } = await import('../helpers/client-hooks.ts')
-  const ui = createUiPrimitives(hookReact)
-  const { DealCanvasPanel } = createDealCanvasComponents(hookReact, ui)
+  const ui = createUiPrimitives(React)
+  const { DealCanvasPanel } = createDealCanvasComponents(React, ui)
   const flatZh = flattenLocale(zh)
   const tZh = (k: string) => flatZh[k] ?? k
   const flatEn = flattenLocale(en)
   const tEn = (k: string) => flatEn[k] ?? k
 
-  const findAllRanges = (node: any, out: any[] = []): any[] => {
-    if (!node || typeof node !== 'object') return out
-    if (Array.isArray(node)) { for (const n of node) findAllRanges(n, out); return out }
-    if (node.type === 'input' && node.props?.type === 'range') out.push(node.props)
-    if (node.props?.children) findAllRanges(node.props.children, out)
-    return out
-  }
-
   const assertSliderInRange = (label: string, input: DealAnalyzeInput, id: string, expectedVal: number) => {
     const meta = makeSampleMeta(input, `call_${label}`)
-    const root = mount(DealCanvasPanel, { t: tZh, meta, density: 'full' })
-    const ranges = findAllRanges(root.element)
-    const target = ranges.find((r) => r['data-lever-id'] === id && /^dbt-cv-\d+-lever-/.test(String(r.id ?? '')))
+    const html = renderToStaticMarkup(React.createElement(DealCanvasPanel, { t: tZh, meta, density: 'full' }))
+    const tags = [...html.matchAll(/<input\b[^>]*>/g)].map((match) => match[0])
+    const attr = (tag: string, name: string): string | undefined => tag.match(new RegExp(`\\b${name}="([^"]*)"`))?.[1]
+    const target = tags.find((tag) => attr(tag, 'data-lever-id') === id && /^dbt-cv-\d+-lever-/.test(attr(tag, 'id') ?? ''))
     assert.ok(target, `${label}: slider lever-${id} must exist with instance-scoped id`)
-    const min = Number(target.min)
-    const max = Number(target.max)
-    const step = Number(target.step)
-    const val = Number(target.value)
+    const min = Number(attr(target, 'min'))
+    const max = Number(attr(target, 'max'))
+    const step = Number(attr(target, 'step'))
+    const val = Number(attr(target, 'value'))
     assert.equal(val, expectedVal, `${label}: slider value must match baseline`)
     assert.ok(min <= val && val <= max, `${label}: ${val} outside slider [${min}, ${max}]`)
     assert.equal((val - min) % step, 0, `${label}: value ${val} is misaligned with min=${min} step=${step} (browser would snap)`)
-    root.unmount()
   }
 
   const fixedBase: DealAnalyzeInput = {

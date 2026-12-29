@@ -4,6 +4,6 @@
   "verifiedAt": "2026-12-29",
   "owner": "@deals-owner",
   "triggerDigest": "bd9d87ee250984230094f0e7a2b1cc85875c8f14c2044c468b00c85f5e68a32a",
-  "unverifiedReason": "B2-6 子入口拆分 + gate-negative 目标迁移到 policy/lib；未重跑真模型，保持 unverified。",
+  "unverifiedReason": "B3-2 deal-canvas 测试改真 React SSR 去 client-hooks；未重跑真模型，保持 unverified。",
   "rerunCommand": "pnpm probe:behavior-eval:live --tier release --trials 3 --inherit-default-model --keep --out docs/verification/behavior-eval-current-report.json"
 }
