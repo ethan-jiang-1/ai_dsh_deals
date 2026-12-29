@@ -1,17 +1,17 @@
 /**
  * Browser-safe public entrypoint for the `policy` deep module.
  * Zero `node:*` runtime imports, zero `export *` barrels, zero `any`.
+ *
+ * B2 narrowing: 64 → 40 exported slots by deleting unimported re-exports
+ * (callers still enter through this public entry; no deep imports added).
  */
 export {
   ALLOWED_OVERRIDE_FILES,
   ARCHETYPE_DIR_SLUGS,
   ARCHETYPE_THRESHOLD_LIMITS,
-  CODE_TO_ARCHETYPE_ID,
-  KERNEL_ALERT_DEFAULTS,
   MAX_OVERRIDE_BYTES,
   SLUG_TO_ARCHETYPE_ID,
   assertValidEvaluationResult,
-  evaluatePredicate,
   isPlainRecord,
   normalizeCanonicalDealInput,
   resolveArchetypeIdAlias,
@@ -20,34 +20,17 @@ export {
   validateClauseRule,
   validateCostAdjuster,
   validatePredicate,
-  type AdjusterBasis,
-  type AdjusterDelta,
-  type ArchetypeExampleProjection,
-  type ArchetypeOverrideFiles,
-  type ArchetypeOverrideHistoryProjection,
   type ArchetypeProjection,
   type ArchetypeProjectionItem,
-  type ArchetypeRoleSummarySpec,
-  type BlueprintEvalOutcome,
-  type ClarificationCardSpec,
-  type ClausePredicate,
-  type DealAlertThresholds,
   type DealArchetypeBlueprintRecord,
-  type DealBlueprintOverlay,
-  type DealBlueprintOverlayItem,
   type DeclarativeClauseRule,
   type DeclarativeCostAdjuster,
   type ExampleDealSpec,
-  type FormulaStepSpec,
-  type ParameterCatalogItem,
-  type PredicateOp,
-  type RawDealAnalyzeInput,
   type ThresholdRange,
   type WorkflowExecutorKind,
   type WorkflowProjectionItem,
   type WorkflowSpec,
   type WorkflowStageId,
-  type WorkflowStageSpec,
 } from './lib/types-and-aliases.ts'
 
 export {
@@ -62,9 +45,6 @@ export {
   extractBlueprintOverlay,
   isBlueprintCustomized,
   resolveEffectivePolicy,
-  type EffectivePolicy,
-  type ResolveEffectivePolicyOptions,
-  type ThresholdResolutionMode,
 } from './lib/effective-policy.ts'
 
 export {
@@ -72,5 +52,4 @@ export {
   evaluateDealWithPolicy,
   runMoqStressSweep,
   type MoqStressScenario,
-  type PolicyEvalOptions,
 } from './lib/evaluator.ts'
