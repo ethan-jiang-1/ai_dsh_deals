@@ -42,7 +42,7 @@ export interface RulesConfigDraft {
   }
 }
 
-interface LineageItemLike {
+interface LineageItem {
   readonly file: string
   readonly kind?: string
   readonly sourceCode?: SourceCode
@@ -54,7 +54,7 @@ interface LineageItemLike {
   readonly reason?: string
 }
 
-interface UnknownGroupItemLike {
+interface UnknownGroupItem {
   readonly item: string
   readonly reason: string
   readonly needed?: string
@@ -151,7 +151,7 @@ export function createCustomizationStudio(React: ReactLike, ui: Pick<UiPrimitive
           ),
           grouped.tables.length === 0
             ? h('p', { className: 'dbt-detail-note' }, t('lineageEmptyGroup'))
-            : h('div', { className: 'dbt-lineage-list' }, (grouped.tables as readonly LineageItemLike[]).map((item, idx: number) => h('div', { key: `${item.file}-${idx}`, className: 'dbt-lineage-item' },
+            : h('div', { className: 'dbt-lineage-list' }, (grouped.tables as readonly LineageItem[]).map((item, idx: number) => h('div', { key: `${item.file}-${idx}`, className: 'dbt-lineage-item' },
               h('div', { className: 'dbt-lineage-file-wrap' },
                 h('span', { className: 'dbt-lineage-title' }, friendlyFileTitle(item.file, item.kind, isEn, item.sourceCode)),
                 h('span', { className: 'dbt-lineage-file' }, item.file),
@@ -170,7 +170,7 @@ export function createCustomizationStudio(React: ReactLike, ui: Pick<UiPrimitive
           ),
           grouped.docs.length === 0
             ? h('p', { className: 'dbt-detail-note' }, t('lineageEmptyGroup'))
-            : h('div', { className: 'dbt-lineage-list' }, (grouped.docs as readonly LineageItemLike[]).map((item, idx: number) => h('div', { key: `${item.file}-${idx}`, className: 'dbt-lineage-item' },
+            : h('div', { className: 'dbt-lineage-list' }, (grouped.docs as readonly LineageItem[]).map((item, idx: number) => h('div', { key: `${item.file}-${idx}`, className: 'dbt-lineage-item' },
               h('div', { className: 'dbt-lineage-file-wrap' },
                 h('span', { className: 'dbt-lineage-title' }, friendlyFileTitle(item.file, item.kind, isEn, item.sourceCode)),
                 h('span', { className: 'dbt-lineage-file' }, item.file),
@@ -195,7 +195,7 @@ export function createCustomizationStudio(React: ReactLike, ui: Pick<UiPrimitive
               ),
               h(Badge, { tone: warnings.length > 0 ? 'warn' : 'success' }, localizeRulesStatus(rules.status)),
             ) : null,
-            (grouped.snapshots as readonly LineageItemLike[]).map((item, idx: number) => h('div', { key: `${item.file}-${idx}`, className: 'dbt-lineage-item' },
+            (grouped.snapshots as readonly LineageItem[]).map((item, idx: number) => h('div', { key: `${item.file}-${idx}`, className: 'dbt-lineage-item' },
               h('div', { className: 'dbt-lineage-file-wrap' },
                 h('span', { className: 'dbt-lineage-title' }, friendlyFileTitle(item.file, item.kind, isEn, item.sourceCode)),
                 h('span', { className: 'dbt-lineage-file' }, item.file),
@@ -214,7 +214,7 @@ export function createCustomizationStudio(React: ReactLike, ui: Pick<UiPrimitive
           ),
           grouped.skipped.length === 0
             ? h('p', { className: 'dbt-detail-note' }, t('lineageEmptyGroup'))
-            : h('div', { className: 'dbt-lineage-list' }, (grouped.skipped as readonly LineageItemLike[]).map((item, idx: number) => h('div', { key: `${item.file}-${idx}`, className: 'dbt-lineage-item' },
+            : h('div', { className: 'dbt-lineage-list' }, (grouped.skipped as readonly LineageItem[]).map((item, idx: number) => h('div', { key: `${item.file}-${idx}`, className: 'dbt-lineage-item' },
               h('span', { className: 'dbt-lineage-file' }, item.file),
               h('span', { className: 'dbt-tv-meta' }, item.reason ?? '—'),
             ))),
@@ -226,7 +226,7 @@ export function createCustomizationStudio(React: ReactLike, ui: Pick<UiPrimitive
           h('h3', { className: 'dbt-q-label', style: { margin: '0 0 8px' } }, t('unknowns')),
           unknownGroups.map((group) => h('div', { key: group.label, style: { marginBottom: 8 } },
             h('div', { className: 'dbt-detail-title' }, group.label),
-            h('ul', { className: 'dbt-plain-list' }, (group.items as readonly UnknownGroupItemLike[]).map((item, idx: number) => h('li', { key: idx },
+            h('ul', { className: 'dbt-plain-list' }, (group.items as readonly UnknownGroupItem[]).map((item, idx: number) => h('li', { key: idx },
               `${item.item}：${item.reason}${item.needed ? ` · ${t('needed')}：${item.needed}` : ''}`,
             ))),
           )),

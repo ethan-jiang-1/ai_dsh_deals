@@ -30,6 +30,7 @@ function loadClientBundle(opts: {
   storageSeed?: Record<string, string>
   title?: string
   iconHref?: string
+  fetchImpl?: (url: string, init?: RequestInit) => Promise<Response>
 } = {}) {
   const bundleSource = readFileSync(resolve(REPO_ROOT, 'packages/dsh-deals-butler/lib/client/index.js'), 'utf8')
   const storage = createFakeStorage(opts.storageSeed)
@@ -67,7 +68,7 @@ function loadClientBundle(opts: {
     },
     document: fakeDoc,
     localStorage: storage,
-    fetch: async () => new Response('{}', { status: 200 }),
+    fetch: opts.fetchImpl ?? (async () => new Response('{}', { status: 200 })),
     AbortController,
     console,
     setTimeout,
@@ -80,7 +81,8 @@ function loadClientBundle(opts: {
     apply(ctx: Record<string, unknown>): void
     fusionStore: {
       setSnapshotData(next: unknown): void
-      getSnapshot(): { shellMode?: string }
+      getSnapshot(): { shellMode?: string; snapshot?: unknown }
+      ensureLoaded(fetchFn: (url: string, init?: RequestInit) => Promise<Response>, url: string, signal?: AbortSignal): Promise<void>
     }
     components: Record<string, React.ComponentType<Record<string, unknown>>>
   }
@@ -313,4 +315,74 @@ test('unified stylesheet moves --dbt-* to body, uses body[data-ds-dark-theme], a
   }
   assert.match(SHELL_CSS, /\.dbt-hero-calm-frame\s*\{[^}]*display:\s*contents/)
   assert.match(SHELL_CSS, /\.dbt-rb-scroll-pane[\s\S]*?\{[^}]*overflow-y:\s*auto/)
+})
+
+test('consolidated modal-stack-and-lifecycle: LIFO dialog stack Escape handling, apply(ctx) dispose cleanup, and zero jargon in studioRulesNote', async () => {
+  const { handleStackedDialogKeyDown, registerStackedDialog, resetStackedDialogRegistry } = await import('../../packages/dsh-deals-butler/src/client/dialog-focus-trap.ts')
+  const { en, zh } = await import('../../packages/dsh-deals-butler/src/client/locales.ts')
+  const { WORKFLOW_BOSS_BANNED_JARGON } = await import('../../packages/dsh-deals-butler/src/client/connector-model.ts')
+
+  // LIFO Escape closes only topmost dialog
+  resetStackedDialogRegistry()
+  const closed: string[] = []
+  const h1 = registerStackedDialog({ id: 'outer-drawer', getContainer: () => null, onEscape: () => closed.push('outer') })
+  const h2 = registerStackedDialog({ id: 'inner-overlay', getContainer: () => null, onEscape: () => closed.push('inner') })
+  try {
+    let immediateStopped = false
+    handleStackedDialogKeyDown('inner-overlay', {
+      key: 'Escape',
+      preventDefault() {},
+      stopPropagation() {},
+      stopImmediatePropagation() { immediateStopped = true },
+    })
+    assert.deepEqual(closed, ['inner'])
+    assert.equal(immediateStopped, true)
+    h2.unregister()
+    handleStackedDialogKeyDown('outer-drawer', { key: 'Escape', preventDefault() {}, stopPropagation() {} })
+    assert.deepEqual(closed, ['inner', 'outer'])
+  } finally {
+    h2.unregister()
+    h1.unregister()
+    resetStackedDialogRegistry()
+  }
+
+  // apply(ctx) dispose restores document.title, favicon href, and aborts its own initial fetch (no manual abort).
+  let capturedSignal: AbortSignal | undefined
+  let resolveFetch: ((res: Response) => void) | undefined
+  const env = loadClientBundle({
+    initialPanelId: null,
+    title: 'DeepSeek Harness',
+    iconHref: '/orig.ico',
+    fetchImpl: (_url, init) => new Promise<Response>((resolve) => {
+      capturedSignal = init?.signal ?? undefined
+      resolveFetch = resolve
+    }),
+  })
+  try {
+    assert.equal(env.fakeDoc.title, 'DeepSeek Harness')
+    // Flush microtasks so apply(ctx)'s own initial ensureLoaded invokes fetchImpl.
+    await new Promise<void>((r) => setImmediate(r))
+    env.plugin.fusionStore.setSnapshotData({ ok: true, shellMode: 'standalone' })
+    assert.equal(env.fakeDoc.title, zh.brandName)
+    assert.notEqual(env.linkEl.getAttribute('href'), '/orig.ico')
+    const snapBeforeDispose = env.plugin.fusionStore.getSnapshot().snapshot
+    env.disposeAll()
+    assert.equal(env.fakeDoc.title, 'DeepSeek Harness')
+    assert.equal(env.linkEl.getAttribute('href'), '/orig.ico')
+    assert.ok(capturedSignal, 'apply(ctx) must have triggered an initial fetch with an AbortSignal')
+    assert.equal(capturedSignal.aborted, true, 'env.disposeAll() itself must abort the pending initial fetch')
+    resolveFetch?.(new Response(JSON.stringify({ ok: true, shellMode: 'standalone', fromAborted: true }), { status: 200 }))
+    await new Promise<void>((r) => setImmediate(r))
+    assert.equal(env.plugin.fusionStore.getSnapshot().snapshot, snapBeforeDispose, 'aborted fetch must not overwrite fusionStore snapshot')
+  } finally {
+    env.disposeAll()
+  }
+
+  // studioRulesNote zero banned jargon in both EN and ZH
+  for (const [lang, note] of [['en', en.studioRulesNote], ['zh', zh.studioRulesNote]] as const) {
+    assert.equal(/export-overlay\.ts|\bMCP\b|\bCLI\b/i.test(note), false, `${lang}.studioRulesNote leaked technical term: ${note}`)
+    for (const term of WORKFLOW_BOSS_BANNED_JARGON) {
+      assert.equal(note.toLowerCase().includes(term.toLowerCase()), false, `${lang}.studioRulesNote leaked banned jargon "${term}": ${note}`)
+    }
+  }
 })

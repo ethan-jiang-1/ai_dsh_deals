@@ -39,7 +39,8 @@ import {
   type DialogContainerLike,
   type DialogFocusableLike,
 } from './dialog-focus-trap.ts'
-import { VERDICT, formatCompactMoney, formatMoney, formatPct, localizeEvidenceLocator, parseTableExcerptKvs } from './helpers.ts'
+import type { ClientSnapshotLike, ReactLike, TranslatorFn } from './client-types.ts'
+import { VERDICT, formatBpsRoundedPct, formatCompactMoney, formatHundredthsDecimal, formatMoney, formatPct, localizeEvidenceLocator, parseTableExcerptKvs, roundHundredthsToInt, type UiPrimitives } from './helpers.ts'
 import {
   formatFieldLabelByCode,
   formatRiskLabelById,
@@ -52,29 +53,12 @@ import {
   localizeStageText,
   type QualifyOverridesMap,
 } from './deal-board-view.ts'
-import type { QuoteSandboxPrefill } from './sandbox-view.ts'
+import { historyBaselineFromQuote, type QuoteSandboxPrefill } from './sandbox-view.ts'
 import { useAskDraftLifecycle } from './ask-draft-lifecycle.ts'
-import { createEvidenceLoader } from './evidence-load.ts'
+import { createSessionStore, createUseEvidence, type EvidenceStoreHandle } from './session-store/index.ts'
 
-type TranslateFn = (key: string) => string
-type CreateElementFn = (
-  type: unknown,
-  props?: Record<string, unknown> | null,
-  ...children: unknown[]
-) => unknown
-
-interface ReactLike {
-  readonly createElement: CreateElementFn
-  readonly useEffect: (fn: () => void | (() => void), deps?: readonly unknown[]) => void
-  readonly useState: <T>(init: T | (() => T)) => [T, (next: T | ((prev: T) => T)) => void]
-  readonly useRef?: <T>(init: T) => { current: T }
-}
-
-interface UiLike {
-  readonly h: CreateElementFn
-  readonly Badge: unknown
-  readonly Icon: unknown
-}
+type TranslateFn = TranslatorFn
+type UiLike = Pick<UiPrimitives, 'h' | 'Badge' | 'Icon'>
 
 export type L2Mode = 'none' | 'sandbox' | 'qualify' | 'collections'
 
@@ -84,7 +68,7 @@ interface InlineReply {
   readonly prefill?: QuoteSandboxPrefill
 }
 
-interface QuoteRecordLike {
+interface QuoteRecord {
   readonly quoteId?: string
   readonly project?: string
   readonly customer?: string
@@ -96,7 +80,7 @@ interface QuoteRecordLike {
   readonly historyDeviation?: unknown
 }
 
-interface SnapshotDataLike {
+type SnapshotData = Omit<ClientSnapshotLike, 'asOf' | 'quarter' | 'effectiveRules' | 'quotes' | 'dealBoard'> & {
   readonly asOf?: string
   readonly quarter?: string
   readonly ledgerSignature?: string
@@ -104,7 +88,7 @@ interface SnapshotDataLike {
     readonly quote?: Partial<QuoteRules>
   }
   readonly quotes?: {
-    readonly quotes?: readonly QuoteRecordLike[]
+    readonly quotes?: readonly QuoteRecord[]
   }
   readonly dealBoard?: DealBoardProjection
 }
@@ -126,7 +110,7 @@ interface DealBriefDrawerProps {
   readonly t: TranslateFn
   readonly deal: DealBoardItem
   readonly allDeals: readonly DealBoardItem[]
-  readonly data: SnapshotDataLike
+  readonly data: SnapshotData
   readonly initialL2Mode?: L2Mode
   readonly qualifyOverrides: QualifyOverridesMap
   readonly outerDrawerOpen?: boolean
@@ -151,8 +135,11 @@ function safeBigIntToNumber(v: bigint): number | null {
   return Number(v)
 }
 
-function buildRoughQuote(deal: DealBoardItem, data: SnapshotDataLike): QuoteRecordLike | null {
-  const baseAmt = typeof deal.amountCents === 'number' && deal.amountCents > 0 ? deal.amountCents : 500_000_000
+function buildRoughQuote(deal: DealBoardItem, data: SnapshotData): QuoteRecord | null {
+  if (typeof deal.amountCents !== 'number' || !Number.isSafeInteger(deal.amountCents) || deal.amountCents <= 0) {
+    return null
+  }
+  const baseAmt = deal.amountCents
   const amtBig = BigInt(baseAmt)
   const directCents = safeBigIntToNumber(amtBig / 2n)
   const avgFundedCents = safeBigIntToNumber((amtBig * 4n) / 10n)
@@ -307,6 +294,7 @@ export function createDealBriefDrawer(
   deps: {
     readonly QuoteSandboxPanel: unknown
     readonly OriginalContent?: unknown
+    readonly evidenceStore?: EvidenceStoreHandle
   },
 ) {
   const { h, Badge, Icon } = ui
@@ -314,7 +302,10 @@ export function createDealBriefDrawer(
   const useRef = React.useRef ?? (<T,>(init: T) => ({ current: init }))
   const QuoteSandboxComp = deps.QuoteSandboxPanel as (props: Record<string, unknown>) => unknown
   const OriginalContentComp = deps.OriginalContent as ((props: Record<string, unknown>) => unknown) | undefined
-  const useEvidenceLoad = createEvidenceLoader(React)
+  if (!deps.evidenceStore && typeof window !== 'undefined' && typeof console !== 'undefined' && typeof console.warn === 'function') {
+    console.warn('deals-butler: createDealBriefDrawer called without shared evidenceStore; using isolated store')
+  }
+  const useEvidence = createUseEvidence(React, deps.evidenceStore ?? createSessionStore())
 
   function DealBriefDrawer({
     t,
@@ -352,7 +343,11 @@ export function createDealBriefDrawer(
     const activeOriginalEv = originalEvId && originalDealRef.current === deal.id
       ? sortedEvidences.find((ev) => ev.evidenceId === originalEvId) ?? sortedEvidences.find((ev) => ev.evidenceId) ?? null
       : null
-    const originalFetch = useEvidenceLoad(activeOriginalEv?.evidenceId, data.asOf, data.quarter, undefined, data, deal.id)
+    const originalFetch = useEvidence({
+      evidenceId: activeOriginalEv?.evidenceId,
+      asOf: data.asOf,
+      quarter: data.quarter,
+    })
     const drawerRef = useRef<DialogContainerLike | null>(null)
     const closeBtnRef = useRef<DialogFocusableLike | null>(null)
     const bodyRef = useRef<HTMLElement | null>(null)
@@ -504,7 +499,8 @@ export function createDealBriefDrawer(
         })
         return
       }
-      const evalRes = evaluateQuoteSandbox(fullInput, patch, calcRules, null, formalQuote?.blueprintOverlay)
+      const historyBaseline = historyBaselineFromQuote(formalQuote, data.effectiveRules)
+      const evalRes = evaluateQuoteSandbox(fullInput, patch, calcRules, historyBaseline, formalQuote?.blueprintOverlay)
       const marginText = formatBpsBig(evalRes.sim.costs.grossMarginBps)
       const verdictText = localizeVerdict(evalRes.sim.verdictCode, t)
       setReplies((prev) => {
@@ -513,8 +509,10 @@ export function createDealBriefDrawer(
           answer: `${t('v8.inlineAskResultPrefix')} ${marginText} (${verdictText})`,
           prefill: {
             quoteId: formalQuote?.quoteId,
-            ...(patch.personDaysHundredths !== undefined ? { personDays: String(patch.personDaysHundredths / 100) } : {}),
-            ...(patch.advanceRatioBps !== undefined ? { advancePct: String(Math.round(patch.advanceRatioBps / 100)) } : {}),
+            ...(patch.personDaysHundredths !== undefined ? { personDays: formatHundredthsDecimal(patch.personDaysHundredths) } : {}),
+            ...(patch.advanceRatioBps !== undefined && roundHundredthsToInt(patch.advanceRatioBps) !== null
+              ? { advancePct: String(roundHundredthsToInt(patch.advanceRatioBps)!) }
+              : {}),
             ...(patch.fundingDays !== undefined ? { fundingDays: String(patch.fundingDays) } : {}),
           },
         }
@@ -581,7 +579,7 @@ export function createDealBriefDrawer(
           ? `${t('v8.pastActualMargin')} ${formatPct(deal.pastMeta.actualMarginBps)}`
           : t('v8.badgePastClosed'),
         sub: [
-          deal.pastMeta.personDaysHundredths !== null ? `${t('v8.pastEffort')} ${deal.pastMeta.personDaysHundredths / 100}${t('v8.personDaysUnit')}` : '',
+          deal.pastMeta.personDaysHundredths !== null ? `${t('v8.pastEffort')} ${formatHundredthsDecimal(deal.pastMeta.personDaysHundredths)}${t('v8.personDaysUnit')}` : '',
           deal.pastMeta.durationDays !== null ? `${t('v8.pastDuration')} ${deal.pastMeta.durationDays}${t('v8.daysUnit')}` : '',
           deal.pastMeta.actualCollectionDays !== null ? `${t('v8.pastCollectionDays')} ${deal.pastMeta.actualCollectionDays}${t('v8.daysUnit')}` : '',
         ].filter(Boolean).join(' · ') || undefined,
@@ -610,7 +608,7 @@ export function createDealBriefDrawer(
             : undefined,
         })
       } else if (deal.quoteSummary) {
-        const adv = deal.quoteSummary.advanceRatioBps !== null ? `${Math.round(deal.quoteSummary.advanceRatioBps / 100)}%` : '—'
+        const adv = deal.quoteSummary.advanceRatioBps !== null ? formatBpsRoundedPct(deal.quoteSummary.advanceRatioBps) : '—'
         const days = deal.quoteSummary.fundingDays !== null ? `${deal.quoteSummary.fundingDays}${t('v8.daysUnit')}` : '—'
         factItems.push({
           label: t('v8.drawerFactCash'),
@@ -659,7 +657,7 @@ export function createDealBriefDrawer(
       ? formalQuote.inputs.personDaysHundredths
       : 120_000
     const reducedPdHundredths = Math.min(basePdHundredths, Math.max(1, Math.floor((basePdHundredths * 5) / 6)))
-    const reducedPdDays = Math.max(1, Math.round(reducedPdHundredths / 100))
+    const reducedPdDays = Math.max(1, roundHundredthsToInt(reducedPdHundredths) ?? 1)
     const dynamicCutDaysLabel = `${t('v8.inlineAskCutDaysPrefix')}${reducedPdDays}${t('v8.inlineAskCutDaysSuffix')}`
 
     const qualifyOverride = qualifyOverrides[deal.id]

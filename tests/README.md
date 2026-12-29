@@ -18,6 +18,6 @@
 
 keyless 测试不能证明真实浏览器渲染、真实 DSH 会话或真模型回答；这些表面记录在 [docs/verification/VERIFICATION.md](../docs/verification/VERIFICATION.md)，由 `probes/` 的真实边界探针与人工检查补充。
 
-**有状态 client 测试协议：** 只用 `ReactDOMServer` 的首屏快照不能证明刷新/编辑后的状态。新增或修改有状态组件时，用 [client-hooks.ts](helpers/client-hooks.ts) 的 `loadPlugin`/`hookReact` 载入，再用 `mount()` 返回的 `root.act()`/`root.setProps()`/`root.rerender()`/`root.unmount()` 与 `find` 覆盖：初始态、同 `quoteId` 的刷新（props 变化）、edit→revert、reset、抽屉 open/close。现有实例是 [locale-and-focus-regressions.client.test.ts](client/locale-and-focus-regressions.client.test.ts) 的 059/060/062（分别覆盖 initial、同 id refresh、edit→revert、open），reset 与 close 还没有示例，下一个状态组件要补。`mount` 是测试 harness，不渲染嵌套函数组件；发现元素后自己调用 `element.type(props)` 展开。这是测试资产约定，不证明浏览器视觉。
+**有状态 client 测试协议：** 新测试优先走真 React 19 `renderToStaticMarkup` 或纯 `session-store` / 迷你 Hook 驱动器（[client-hooks.ts](helpers/client-hooks.ts) 引用数已在 Wave 1B 冻结 `<= 12`，禁止新增）。现有 059/060/062 实例已迁至 [view-render.client.test.ts](client/view-render.client.test.ts)（覆盖 initial、同 id refresh、edit→revert、open 与单实例 `useEvidence` 切换）。这是测试资产约定，不证明浏览器视觉。
 
 **零临时复现目录与 `knownBug()`（3.0 架构）：** 原 `tests/repro/` 已于 2026-12-22 全部退役（历史脚本保留在 Git 历史）。未修确定性缺陷改用 [xfail.ts](helpers/xfail.ts) 的 `knownBug('BUG-NNN', { expectError }, fn)` 挂在所属测试文件中：修前按预期失败报 `XFAIL`，修好立即 `XPASS` 红灯强制原地转正；归档卡残留 `knownBug()` 或树内出现禁用 repro 目录均由 [checks/rules/test-architecture.ts](../checks/rules/test-architecture.ts) 阻断。跨边界缺陷使用 `probes/` 参数化探针。

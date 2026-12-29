@@ -240,6 +240,20 @@ function sendNodeJson(res: ServerResponse, payload: unknown, status = 200, extra
   res.end(body)
 }
 
+function normalizeAuthority(authority: string, protocol: string): string | null {
+  const trimmed = authority.trim()
+  if (trimmed === '' || /[@/\\?#\s]/.test(trimmed)) return null
+  try {
+    const parsed = new URL(`${protocol}//${trimmed}`)
+    if (parsed.username || parsed.password || parsed.pathname !== '/' || parsed.search || parsed.hash) {
+      return null
+    }
+    return parsed.host.toLowerCase()
+  } catch {
+    return null
+  }
+}
+
 function checkSameOriginPost(req: IncomingMessage, expectedIntent: string): { readonly ok: true } | { readonly ok: false; readonly status: number; readonly code: string; readonly message: string; readonly allow?: string } {
   if (req.method !== 'POST') {
     return { ok: false, status: 405, code: 'METHOD_NOT_ALLOWED', message: '仅支持 POST 请求。', allow: 'POST' }
@@ -258,20 +272,29 @@ function checkSameOriginPost(req: IncomingMessage, expectedIntent: string): { re
   const origin = Array.isArray(originRaw) ? originRaw[0] : originRaw
   const hostRaw = req.headers.host
   const host = Array.isArray(hostRaw) ? hostRaw[0] : hostRaw
-  if (!origin && secFetch !== 'same-origin') {
+  if (!origin) {
     return { ok: false, status: 403, code: 'ORIGIN_REQUIRED', message: '缺少同源请求标识，已拒绝配置写入。' }
   }
-  if (origin) {
-    try {
-      const originUrl = new URL(origin)
-      // DSH supports TLS-terminated reverse proxies (backend stays http), so same-authority comparison
-      // intentionally matches host only — not the scheme.
-      if (!host || originUrl.host !== host) {
-        return { ok: false, status: 403, code: 'ORIGIN_MISMATCH', message: '请求来源与当前服务不一致。' }
-      }
-    } catch {
+  try {
+    const originUrl = new URL(origin)
+    if (
+      (originUrl.protocol !== 'http:' && originUrl.protocol !== 'https:')
+      || originUrl.username
+      || originUrl.password
+      || originUrl.pathname !== '/'
+      || originUrl.search
+      || originUrl.hash
+    ) {
       return { ok: false, status: 403, code: 'ORIGIN_INVALID', message: '请求来源头格式非法。' }
     }
+    // DSH supports TLS-terminated reverse proxies (backend stays http), so same-authority comparison
+    // intentionally matches normalized host (lowercased, default :80/:443 stripped) — not the scheme.
+    const normalizedHost = host ? normalizeAuthority(host, originUrl.protocol) : null
+    if (!normalizedHost || originUrl.host.toLowerCase() !== normalizedHost) {
+      return { ok: false, status: 403, code: 'ORIGIN_MISMATCH', message: '请求来源与当前服务不一致。' }
+    }
+  } catch {
+    return { ok: false, status: 403, code: 'ORIGIN_INVALID', message: '请求来源头格式非法。' }
   }
   const ctRaw = req.headers['content-type']
   const ct = (Array.isArray(ctRaw) ? ctRaw[0] : ctRaw)?.toLowerCase() ?? ''
@@ -613,6 +636,18 @@ export function apply(ctx: HostContextLike, config: HostPluginConfig = {}) {
       if (!dirInfo.isDirectory) {
         return jsonResponse({ ok: false, code: 'DATA_DIR_NOT_DIRECTORY', dataDir, message: '插件配置的数据目录不是文件夹。' }, 404)
       }
+      const isSessionScope = url.searchParams.get('scope') === 'session'
+      if (isSessionScope) {
+        // O(1) RAM lookup first so unrelated CSV corruption never 500s a session-scoped evidence view.
+        const fastSessionEvidence = findSessionEvidence(dataDir, id)
+        if (fastSessionEvidence !== null) {
+          const fastResult = await readOriginalEvidence(dataDir, { ...fastSessionEvidence })
+          if (!fastResult.ok) {
+            return jsonResponse({ ...fastResult, evidenceId: id }, fastResult.code === 'EVIDENCE_KIND_UNSUPPORTED' ? 422 : 404)
+          }
+          return jsonResponse({ ...fastResult, evidenceId: id })
+        }
+      }
       let snapshot
       try {
         snapshot = await buildHomeSnapshot(dataDir, {
@@ -628,7 +663,6 @@ export function apply(ctx: HostContextLike, config: HostPluginConfig = {}) {
           message: redactErrorText(error instanceof Error ? error.message : String(error)),
         }, 500)
       }
-      const isSessionScope = url.searchParams.get('scope') === 'session'
       const snapshotEvidence = findEvidenceById(snapshot, id)
       const sessionEvidence = findSessionEvidence(dataDir, id)
       // Session-scoped requests prefer sessionEvidence so an analyze verified:false

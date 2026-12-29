@@ -13,18 +13,10 @@ import {
   dealsActionCardDetailsSchema,
 } from '../engine/action-card-contract.ts'
 
-interface ReactLike {
-  readonly createElement: (type: unknown, props: Record<string, unknown> | null, ...children: unknown[]) => unknown
-  readonly useState: <T>(initial: T) => [T, (next: T | ((prev: T) => T)) => void]
-  readonly useRef?: <T>(initial: T) => { current: T }
-}
+import type { ClientHostContextLike, ReactLike } from './client-types.ts'
+import type { UiPrimitives } from './helpers.ts'
 
-interface UiPrimitivesLike {
-  readonly h: (type: unknown, props: Record<string, unknown> | null, ...children: unknown[]) => unknown
-  readonly Badge: (props: { readonly tone?: string; readonly children?: unknown }) => unknown
-}
-
-interface ActionCardDecisionLike {
+interface ActionCardDecision {
   readonly cardId: string
   readonly action: string
   readonly phase: string
@@ -38,7 +30,7 @@ interface ActionCardBodyProps {
     readonly brief?: string
     readonly details?: unknown
   }
-  readonly decision?: ActionCardDecisionLike
+  readonly decision?: ActionCardDecision
   readonly sessionId?: string
   readonly summary?: unknown
   readonly fallback?: unknown
@@ -46,7 +38,7 @@ interface ActionCardBodyProps {
   readonly t?: (key: string) => string
 }
 
-interface ActionCardsRegistryLike {
+interface ActionCardsRegistry {
   register(spec: {
     readonly action: string
     readonly locale: string
@@ -54,10 +46,9 @@ interface ActionCardsRegistryLike {
   }): () => void
 }
 
-interface ActionCardsHostContextLike {
-  readonly actionCards?: ActionCardsRegistryLike
-  readonly inject?: (services: string[], callback: (scoped: ActionCardsHostContextLike) => void) => unknown
-  readonly effect?: (fn: () => unknown, label?: string) => unknown
+type ActionCardsHostContext = Pick<ClientHostContextLike, 'effect'> & {
+  readonly actionCards?: ActionCardsRegistry
+  readonly inject?: (services: string[], callback: (scoped: ActionCardsHostContext) => void) => unknown
 }
 
 function decisionLabel(phase: string, t: (key: string) => string): string {
@@ -66,7 +57,7 @@ function decisionLabel(phase: string, t: (key: string) => string): string {
   return t('actionCard.statusDismissed')
 }
 
-export function createDealsActionCardBody(React: ReactLike, ui: UiPrimitivesLike) {
+export function createDealsActionCardBody(React: ReactLike, ui: Pick<UiPrimitives, 'h' | 'Badge'>) {
   const { h, Badge } = ui
   return function DealsActionCardBody(props: ActionCardBodyProps) {
     // Unconditional hooks at top level for Rules of Hooks invariance.
@@ -168,13 +159,13 @@ export function createDealsActionCardBody(React: ReactLike, ui: UiPrimitivesLike
 }
 
 export function registerDealsActionCard(
-  ctx: ActionCardsHostContextLike,
+  ctx: ActionCardsHostContext,
   ns: string,
   React: ReactLike,
-  ui: UiPrimitivesLike,
+  ui: Pick<UiPrimitives, 'h' | 'Badge'>,
 ): boolean {
   const Body = createDealsActionCardBody(React, ui)
-  const attach = (registry: ActionCardsRegistryLike, scopeCtx: ActionCardsHostContextLike) => {
+  const attach = (registry: ActionCardsRegistry, scopeCtx: ActionCardsHostContext) => {
     const dispose = registry.register({
       action: DEALS_ACTION_CARD_ACTION,
       locale: ns,

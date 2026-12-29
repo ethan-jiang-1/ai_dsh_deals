@@ -67,8 +67,70 @@ export function formatCollectionRatio(receivedCents: unknown, dueCents: unknown)
   const received = safeIntOrNull(receivedCents)
   const due = safeIntOrNull(dueCents)
   if (received === null || due === null || due <= 0) return { pct: null, label: '—' }
-  const pct = Math.max(0, Math.min(100, Math.round((received * 100) / due)))
+  const rBig = BigInt(received)
+  const dBig = BigInt(due)
+  const rawPct = Number((rBig * 100n + (rBig >= 0n ? dBig / 2n : -dBig / 2n)) / dBig)
+  const pct = Math.max(0, Math.min(100, rawPct))
   return { pct, label: `${pct}%` }
+}
+
+/** Pure BigInt formatter for hundredths (e.g. person-days: 12050 -> "120.5", 12000 -> "120"). */
+export function formatHundredthsDecimal(raw: bigint | number): string {
+  if (typeof raw === 'number' && !Number.isSafeInteger(raw)) return '—'
+  const big = typeof raw === 'bigint' ? raw : BigInt(raw)
+  const neg = big < 0n
+  const abs = neg ? -big : big
+  const whole = abs / 100n
+  const frac = abs % 100n
+  const fracStr = frac === 0n ? '' : `.${frac.toString().padStart(2, '0').replace(/0+$/, '')}`
+  return `${neg ? '-' : ''}${whole.toString()}${fracStr}`
+}
+
+/** Pure BigInt half-away-from-zero rounded whole percentage from basis points (e.g. 3050 -> "31%"). */
+export function formatBpsRoundedPct(bps: bigint | number): string {
+  if (typeof bps === 'number' && !Number.isSafeInteger(bps)) return '—'
+  const big = typeof bps === 'bigint' ? bps : BigInt(bps)
+  const neg = big < 0n
+  const abs = neg ? -big : big
+  const rounded = (abs + 50n) / 100n
+  return `${neg && rounded !== 0n ? '-' : ''}${rounded.toString()}%`
+}
+
+/** Pure BigInt integer rounded from hundredths (e.g. 10050 -> 101); returns null for non-safe numbers. */
+export function roundHundredthsToInt(raw: bigint | number): number | null {
+  if (typeof raw === 'number' && !Number.isSafeInteger(raw)) return null
+  const big = typeof raw === 'bigint' ? raw : BigInt(raw)
+  const neg = big < 0n
+  const abs = neg ? -big : big
+  const rounded = (abs + 50n) / 100n
+  const signed = neg ? -rounded : rounded
+  const max = BigInt(Number.MAX_SAFE_INTEGER)
+  if (signed > max || signed < -max) return null
+  return Number(signed)
+}
+
+/** Pure BigInt formatter for basis points omitting trailing `.00` (e.g. 1500 -> "15%", 1525 -> "15.25%"). */
+export function formatBpsCompactPct(bps: bigint | number): string {
+  if (typeof bps === 'number' && !Number.isSafeInteger(bps)) return '—'
+  const big = typeof bps === 'bigint' ? bps : BigInt(bps)
+  const neg = big < 0n
+  const abs = neg ? -big : big
+  const whole = abs / 100n
+  const frac = abs % 100n
+  if (frac === 0n) return `${neg && whole !== 0n ? '-' : ''}${whole.toString()}%`
+  return `${neg ? '-' : ''}${whole.toString()}.${frac.toString().padStart(2, '0')}%`
+}
+
+/** Pure BigInt formatter for tenths (e.g. 24 -> "2.4", 20 -> "2" when trimZero=true). */
+export function formatTenths(tenths: bigint | number, trimZero = false): string {
+  if (typeof tenths === 'number' && !Number.isSafeInteger(tenths)) return '—'
+  const big = typeof tenths === 'bigint' ? tenths : BigInt(tenths)
+  const neg = big < 0n
+  const abs = neg ? -big : big
+  const whole = abs / 10n
+  const frac = abs % 10n
+  if (trimZero && frac === 0n) return `${neg && whole !== 0n ? '-' : ''}${whole.toString()}`
+  return `${neg ? '-' : ''}${whole.toString()}.${frac.toString()}`
 }
 
 export const CONFIDENCE: Record<string, { key: string; tone: string }> = {
@@ -92,31 +154,22 @@ export const HEALTH: Record<string, { key: string; tone: string }> = {
 }
 
 export function formatMoney(cents: unknown): string {
-  if (typeof cents === 'bigint') {
-    const sign = cents < 0n ? '-' : ''
-    const abs = cents < 0n ? -cents : cents
-    const yuan = abs / 100n
-    const fen = abs % 100n
-    const grouped = yuan.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',')
-    return `${sign}¥${grouped}${fen === 0n ? '' : `.${fen.toString().padStart(2, '0')}`}`
-  }
-  if (typeof cents !== 'number' || !Number.isFinite(cents)) return '—'
-  const sign = cents < 0 ? '-' : ''
-  const abs = Math.abs(cents)
-  const yuan = Math.floor(abs / 100)
-  const fen = abs % 100
-  const grouped = String(yuan).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
-  return `${sign}¥${grouped}${fen === 0 ? '' : `.${String(fen).padStart(2, '0')}`}`
+  if (typeof cents !== 'bigint' && (typeof cents !== 'number' || !Number.isSafeInteger(cents))) return '—'
+  const big = typeof cents === 'bigint' ? cents : BigInt(cents)
+  const sign = big < 0n ? '-' : ''
+  const abs = big < 0n ? -big : big
+  const yuan = abs / 100n
+  const fen = abs % 100n
+  const grouped = yuan.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+  return `${sign}¥${grouped}${fen === 0n ? '' : `.${fen.toString().padStart(2, '0')}`}`
 }
 
 export function formatPct(bps: unknown): string {
-  if (typeof bps === 'bigint') {
-    const abs = bps < 0n ? -bps : bps
-    return `${bps < 0n ? '-' : ''}${(abs / 100n).toString()}.${(abs % 100n).toString().padStart(2, '0')}%`
-  }
-  if (typeof bps !== 'number' || !Number.isFinite(bps)) return '—'
-  const abs = Math.abs(bps)
-  return `${bps < 0 ? '-' : ''}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}%`
+  if (typeof bps !== 'bigint' && (typeof bps !== 'number' || !Number.isSafeInteger(bps))) return '—'
+  const big = typeof bps === 'bigint' ? bps : BigInt(bps)
+  const sign = big < 0n ? '-' : ''
+  const abs = big < 0n ? -big : big
+  return `${sign}${(abs / 100n).toString()}.${(abs % 100n).toString().padStart(2, '0')}%`
 }
 
 export function formatDateTime(value: unknown): string {

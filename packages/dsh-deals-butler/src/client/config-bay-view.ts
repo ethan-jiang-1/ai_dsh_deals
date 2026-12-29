@@ -212,7 +212,7 @@ export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h'
                 ? h('div', { className: 'dbt-vendor-brief', 'data-testid': 'ai-vendor-brief-box' },
                   h('div', { className: 'dbt-proposal-head' },
                     h('strong', null, t('bayVendorBriefTitle')),
-                    h('button', { type: 'button', className: 'dbt-btn', onClick: handleCopyBrief }, copiedBrief ? t('studioCopied') : t('studioCopyJson')),
+                    h('button', { type: 'button', className: 'dbt-btn', onClick: handleCopyBrief }, copiedBrief === 'ok' ? t('studioCopied') : (copiedBrief === 'err' ? t('copyFailed') : t('studioCopyJson'))),
                   ),
                   h('pre', { className: 'dbt-bay-pre' }, vendorBrief),
                 )
@@ -253,7 +253,7 @@ export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h'
                   ? h('p', { className: 'dbt-detail-note', style: { margin: '4px 0 0' } }, t('bayUndoEmpty'))
                   : h('div', { style: { display: 'grid', gap: 6, marginTop: 6 } },
                     state.undoStack.map((u, idx) => h('div', { key: u.id, className: 'dbt-undo-row' },
-                      h('span', null, `${formatUndoLabel(u)} · ${u.at}`),
+                      h('span', null, u.at ? `${formatUndoLabel(u)} · ${u.at}` : formatUndoLabel(u)),
                       idx === 0 ? h('button', {
                         type: 'button',
                         className: 'dbt-btn',

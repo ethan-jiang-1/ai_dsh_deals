@@ -4,6 +4,10 @@
  * Strictly zero runtime values or imports: every consumer must use
  * `import type` so `tools/build/build-plugin.ts` bundles zero extra modules.
  */
+import type { HomeSnapshot } from '../engine/home.ts'
+
+/** Canonical wire snapshot exported from `src/engine/home.ts` (type-only). */
+export type { HomeSnapshot }
 
 export type UnknownRecord = Record<string, unknown>
 
@@ -135,7 +139,7 @@ export interface ClientSnapshotLike {
         readonly toStage?: string
         readonly fromCents?: number | null
         readonly toCents?: number | null
-        readonly reason?: string
+        readonly reason?: string | null
         readonly evidence?: readonly unknown[]
         readonly [key: string]: unknown
       }[]
@@ -143,7 +147,7 @@ export interface ClientSnapshotLike {
     }
     readonly collections?: {
       readonly available?: boolean
-      readonly reason?: string
+      readonly reason?: string | null
       readonly dueCents?: number | null
       readonly receivedCents?: number | null
       readonly outstandingCents?: number | null
@@ -169,13 +173,12 @@ export interface ClientSnapshotLike {
           readonly accountingArCents?: number | null
           readonly note?: string
           readonly evidence?: readonly unknown[]
-          readonly [key: string]: unknown
         }[]
         readonly [key: string]: unknown
       }
       readonly [key: string]: unknown
     }
-    readonly thresholdPreviewPool?: readonly unknown[]
+    readonly thresholdPreviewPool?: readonly unknown[] | null
   }
   readonly health?: ClientSnapshotSectionLike & {
     readonly opportunityTableRead?: boolean
@@ -290,7 +293,6 @@ export interface ClientSnapshotLike {
         readonly file: string
         readonly excerpt?: string
         readonly evidenceId?: string
-        readonly [key: string]: unknown
       }[]
       readonly [key: string]: unknown
     }[]
@@ -320,7 +322,7 @@ export interface ClientSnapshotLike {
     }[]
     readonly [key: string]: unknown
   } | null
-  readonly remoteCache?: { readonly conflicts?: readonly UnknownRecord[]; readonly [key: string]: unknown }
+  readonly remoteCache?: { readonly conflicts?: readonly object[] }
   readonly hybridSources?: {
     readonly configured?: unknown
     readonly hasMapping?: unknown

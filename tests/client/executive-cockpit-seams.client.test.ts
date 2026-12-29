@@ -628,6 +628,8 @@ test('Issue 01 P1 #3/#4/#5/#7/#8/#9: Cordis scope, PickOutcome, draft preserve, 
   // P1 #1 (re-verify): snapshot lacking dataDir & workspaceBinding.dataDir must NOT fall back to parent expectedWorkspaceDir
   const noDataDirSnap = cloneSnapshot({ dataDir: undefined, workspaceBinding: { expectedWorkspaceDir: dirname(demoDataDir) } })
   dossierEnv.plugin.fusionStore.setSnapshotData(noDataDirSnap)
+  // Re-bind anchor to the new snapshotVersion (stale anchors from prior versions are now fenced out by focusAnchorVersion).
+  dossierEnv.plugin.fusionStore.setFocusAnchor('OPP-1102', 's1')
   const dossierNoDirTree = renderTreeWithHooks(dossierReg.comp, { sessionId: 's1', t: (k: string) => k })
   const evBtns2 = findElements(dossierNoDirTree, (el) => el.type === 'button' && el.props?.className === 'dbt-evidence-btn')
   evBtns2[0].props.onClick()

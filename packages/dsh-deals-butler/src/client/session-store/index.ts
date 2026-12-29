@@ -8,6 +8,12 @@ import { createStoreHook } from '../store-hook.ts'
 import { createDraftsAndPrefill } from './lib/drafts-and-prefill.ts'
 import { createSessionSlices, evidenceCacheKey } from './lib/session-slices.ts'
 import { computeSnapshotVersion, createSnapshotLifecycle } from './lib/snapshot-lifecycle.ts'
+import {
+  createUseEvidence,
+  type EvidenceStoreHandle,
+  type UseEvidenceOptions,
+  type UseEvidenceResult,
+} from './lib/use-evidence.ts'
 import type {
   DealsDraftNote,
   DealsRouterPrompt,
@@ -22,18 +28,20 @@ import type {
 } from './lib/types.ts'
 
 export { createAskDraftOwner } from '../ask-draft-lifecycle.ts'
-export { createEvidenceLoader } from '../evidence-load.ts'
-export { computeSnapshotVersion, evidenceCacheKey }
+export { computeSnapshotVersion, createUseEvidence, evidenceCacheKey }
 export type {
   DealsDraftNote,
   DealsRouterPrompt,
   EvidenceCacheEntry,
+  EvidenceStoreHandle,
   FetchResponseLike,
   LoadEvidenceOptions,
   SessionFetchFn,
   SessionScopedState,
   SessionStoreState,
   SnapshotLoadState,
+  UseEvidenceOptions,
+  UseEvidenceResult,
 }
 
 export function createSessionStore() {
@@ -47,9 +55,9 @@ export function createSessionStore() {
     snapshotVersion: 'empty@0',
     pendingHomeRevealAnchor: null,
     sessions: {},
+    sharedEvidenceByKey: {},
     drafts: [],
     pendingSeedPrompts: {},
-    pendingSeedDraftIds: {},
     pendingSandboxPrefill: null,
     seamExtensions: {},
     rightbarSubView: 'ledger',

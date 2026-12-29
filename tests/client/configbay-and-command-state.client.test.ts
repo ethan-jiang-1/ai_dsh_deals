@@ -138,27 +138,34 @@ test('BUG-446 guard: offline custom MCP helpers always maintain explicit enabled
   const fusionStore = createSessionFusionStore()
   const store = createConnectorOverlayStore(fusionStore)
 
+  type CustomRow = { serverName: string; enabled: boolean; phase: string; demoPreview?: boolean }
+  const findCustom = (name: string): CustomRow | undefined =>
+    store.getSnapshot().custom.find((c: CustomRow) => c.serverName === name)
+
   const addRes = store.addCustomMcp({ serverName: 'erp_ro', url: 'https://erp.example.com/mcp' })
   assert.equal(addRes.ok, true)
-  assert.equal(store.getSnapshot().custom.find((c: any) => c.serverName === 'erp_ro')?.enabled, true)
+  assert.equal(findCustom('erp_ro')?.enabled, true)
 
   const saveRes = await store.saveCustomMcpLive({ serverName: 'fin_ro', url: 'https://fin.example.com/mcp' })
   assert.equal(saveRes.ok, true)
-  assert.equal(store.getSnapshot().custom.find((c: any) => c.serverName === 'fin_ro')?.enabled, true)
+  assert.equal(findCustom('fin_ro')?.enabled, true)
 
   await store.setCustomMcpEnabledLive('custom-fin_ro', false)
-  const finOff = store.getSnapshot().custom.find((c: any) => c.serverName === 'fin_ro')
+  const finOff = findCustom('fin_ro')
   assert.equal(finOff?.enabled, false)
   assert.equal(finOff?.phase, 'disconnected')
 
   await store.setCustomMcpEnabledLive('custom-fin_ro', true)
-  const finOn = store.getSnapshot().custom.find((c: any) => c.serverName === 'fin_ro')
+  const finOn = findCustom('fin_ro')
   assert.equal(finOn?.enabled, true)
   assert.equal(finOn?.phase, 'connected')
 
   store.loadDemoProposal()
   store.confirmPendingProposal()
-  assert.equal(store.getSnapshot().custom.find((c: any) => c.serverName === 'yonyou_fin')?.enabled, true)
+  const yonyou = findCustom('yonyou_fin')
+  assert.equal(yonyou?.enabled, false, 'demo preview proposal must NOT fake-enable a live connection')
+  assert.equal(yonyou?.phase, 'disconnected')
+  assert.equal(yonyou?.demoPreview, true)
 })
 
 test('BUG-455 guard: ConfigBayView AI setup assistant renders zero CJK in EN even if store initialized before locale switch, and keeps ZH in ZH mode', () => {
@@ -175,7 +182,7 @@ test('BUG-455 guard: ConfigBayView AI setup assistant renders zero CJK in EN eve
   const enCjk = enText.match(/[\u4e00-\u9fff]+/g) ?? []
   assert.deepEqual(enCjk, [], `EN ConfigBayView AI pane leaked CJK: ${enCjk.join('|')}`)
   assert.ok(enText.includes(en.bayAiProposalTitle))
-  assert.ok(enText.includes('isolated setup session'))
+  assert.ok(enText.includes('Static setup wizard preview'))
 
   // Expanding vendor brief in EN must also emit zero CJK
   store.toggleVendorBrief()
@@ -186,7 +193,7 @@ test('BUG-455 guard: ConfigBayView AI setup assistant renders zero CJK in EN eve
   // Switching back to ZH preserves Chinese copy
   const zhHtml = renderToStaticMarkup(React.createElement(Bay, { t: makeT('zh'), state: store.getSnapshot(), snapshot: null, inline: true }))
   assert.ok(zhHtml.includes(zh.bayAiProposalTitle))
-  assert.ok(zhHtml.includes('独立配置会话'))
+  assert.ok(zhHtml.includes('配置向导预览（演示样例）'))
 
   // Binding EN translator also updates default store state directly
   store.bindTranslator(makeT('en'))

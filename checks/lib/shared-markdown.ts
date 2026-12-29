@@ -98,6 +98,8 @@ export const ARCHIVED_MOVED_PATHS: ReadonlySet<string> = new Set([
   'packages/dsh-deals-butler/src/engine/policy/evaluator.ts',
   'packages/dsh-deals-butler/src/engine/policy/effective.ts',
   'packages/dsh-deals-butler/src/engine/ledger/index.ts',
+  // Consolidated Wave 1B single-source evidence hook (2026-12-29)
+  'packages/dsh-deals-butler/src/client/evidence-load.ts',
 ])
 
 // Redirect map from retired pre-v4 / batch-named test filenames to their live
@@ -116,7 +118,7 @@ export const CONSOLIDATED_GUARD_REDIRECTS: Readonly<Record<string, string>> = Ob
   'tests/client/client-module.test.ts': 'tests/client/client-module.client.test.ts',
   'tests/client/view-render.test.ts': 'tests/client/view-render.client.test.ts',
   'tests/client/bugfix.client.test.ts': 'tests/client/panel-and-drawer-regressions.client.test.ts',
-  'tests/client/hunt-client-fixes.client.test.ts': 'tests/client/locale-and-focus-regressions.client.test.ts',
+  'tests/client/hunt-client-fixes.client.test.ts': 'tests/client/view-render.client.test.ts',
   'tests/client/phase2-dsh-native.client.test.ts': 'tests/client/companion-and-command-ui.client.test.ts',
   'tests/client/v2-brief-sandbox.client.test.ts': 'tests/client/boss-brief-and-sandbox.client.test.ts',
   'tests/client/v2-session-toolview.client.test.ts': 'tests/client/session-toolview-and-bridge.client.test.ts',
@@ -125,8 +127,16 @@ export const CONSOLIDATED_GUARD_REDIRECTS: Readonly<Record<string, string>> = Ob
   'tests/client/wave2-session-desk-and-dock.client.test.ts': 'tests/client/session-desk-and-dock-state.client.test.ts',
   'tests/client/wave2-studio-lineage-drawer.client.test.ts': 'tests/client/studio-lineage-drawer-state.client.test.ts',
   'tests/client/wave2-v8-modal-and-board.client.test.ts': 'tests/client/deal-board-modal-state.client.test.ts',
-  'tests/client/e2e-hunt-known-bugs.client.test.ts': 'tests/client/browser-state-regressions.client.test.ts',
+  'tests/client/e2e-hunt-known-bugs.client.test.ts': 'tests/client/view-render.client.test.ts',
   'tests/client/w4-client-contract-hardening.client.test.ts': 'tests/client/en-locale-and-a11y-contracts.client.test.ts',
+  // Consolidated Wave 1B client test replacements (2026-12-29)
+  'tests/client/ask-draft-lifecycle.client.test.ts': 'tests/client/session-store.client.test.ts',
+  'tests/client/focus-anchor-session-isolation.client.test.ts': 'tests/client/session-store.client.test.ts',
+  'tests/client/session-state-guards.client.test.ts': 'tests/client/session-store.client.test.ts',
+  'tests/client/evidence-refresh.client.test.ts': 'tests/client/session-store.client.test.ts',
+  'tests/client/locale-and-focus-regressions.client.test.ts': 'tests/client/view-render.client.test.ts',
+  'tests/client/browser-state-regressions.client.test.ts': 'tests/client/view-render.client.test.ts',
+  'tests/client/modal-stack-and-lifecycle.client.test.ts': 'tests/client/dsh-bridge.client.test.ts',
   'tests/engine/csv.test.ts': 'tests/engine/csv.unit.test.ts',
   'tests/engine/hardening.test.ts': 'tests/engine/evidence-and-ledger-integrity.contract.test.ts',
   'tests/engine/health.test.ts': 'tests/engine/health.unit.test.ts',

@@ -57,7 +57,8 @@ import {
   createRightbarNavigationHelper,
   insertDraftWithFeedback,
 } from './interaction-primitives.ts'
-import type { ClientComponent, ClientDocumentPortalLike, ClientEventLike, ClientHostContextLike, ClientSidebarRightLike, ClientSnapshotLike, ClientTabInfoLike, ReactLike, TranslatorFn, UnknownRecord } from './client-types.ts'
+import type { ClientComponent, ClientDocumentPortalLike, ClientEvidenceLike, ClientEventLike, ClientHostContextLike, ClientSidebarRightLike, ClientSnapshotLike, ClientTabInfoLike, HomeSnapshot, ReactLike, TranslatorFn, UnknownRecord } from './client-types.ts'
+import type { SessionStore } from './session-store/index.ts'
 import { createStoreHook } from './store-hook.ts'
 import type { DealCanvasMeta } from '../engine/deal-canvas-core.ts'
 import type { DealCanvasEvidenceChip } from './deal-canvas-view.ts'
@@ -84,85 +85,18 @@ function toneOfPrimarySource(sources: readonly LedgerSourceSummary[]): string {
   return 'live'
 }
 
-interface DockEvidenceLike extends UnknownRecord {
-  readonly evidenceId?: string
-  readonly file?: string
-  readonly locator?: string
-  readonly excerpt?: string
-}
-
-interface DockRiskLike extends UnknownRecord {
-  readonly id?: string
-  readonly label?: string
-  readonly state?: string
-  readonly stateCode?: string
-  readonly detail?: string
-  readonly evidence?: readonly DockEvidenceLike[]
-}
-
-interface DockDealLike extends UnknownRecord {
-  readonly opportunityId?: string
-  readonly customer?: string
-  readonly name?: string
-  readonly stage?: string
-  readonly amountCents?: number | null
+type DockRisk = UnknownRecord & Partial<HomeSnapshot['health']['opportunities'][number]['risks'][number]>
+type DockDeal = UnknownRecord & Partial<HomeSnapshot['health']['opportunities'][number]> & {
   readonly archetypeId?: string
-  readonly health?: { readonly label?: string }
-  readonly risks?: readonly DockRiskLike[]
 }
-
-interface DockQuoteLike extends UnknownRecord {
-  readonly quoteId?: string
-  readonly customer?: string
-  readonly project?: string
-  readonly verdict?: string
-  readonly verdictCode?: string
-  readonly confidence?: string
-  readonly trueMarginBps?: number | null
-  readonly floorMarginBps?: number | null
-  readonly floorPriceCents?: number | null
+type DockQuote = UnknownRecord & Partial<HomeSnapshot['quotes']['quotes'][number]> & {
   readonly archetypeId?: string
-  readonly costs?: { readonly grossMarginBps?: number | null }
-  readonly inputs?: {
-    readonly advanceRatioBps?: number | null
-    readonly warrantyYears?: number | null
-    readonly fundingDays?: number | null
-    readonly quoteAmountCents?: number | null
-  }
-  readonly quoteRules?: {
-    readonly minAdvanceRatioBps?: number | null
-    readonly maxStandardWarrantyYears?: number | null
-    readonly fundingDaysAlert?: number | null
-  }
-  readonly mustNegotiate?: readonly { readonly key?: string; readonly label?: string; readonly demand?: string }[]
-  readonly evidence?: readonly DockEvidenceLike[]
 }
-
-interface DockCollectionLike extends UnknownRecord {
-  readonly contractId?: string
-  readonly customer?: string
-  readonly dueDate?: string
-  readonly overdue?: boolean
-  readonly overdueDays?: number | null
-  readonly dueCents?: number | null
-  readonly receivedCents?: number | null
-  readonly outstandingCents?: number | null
-  readonly evidence?: readonly DockEvidenceLike[]
-}
-
-interface DockSnapshotLike extends UnknownRecord {
+type DockCollection = UnknownRecord & Partial<HomeSnapshot['overview']['collections']['items'][number]>
+type DockSnapshot = UnknownRecord & Partial<Omit<HomeSnapshot, 'overview' | 'health' | 'quotes' | 'dealBoard' | 'effectiveRules' | 'archetypes'>> & {
   readonly ok?: boolean
-  readonly asOf?: string
-  readonly quarter?: string
-  readonly dataDir?: string
   readonly workspaceBinding?: { readonly dataDir?: string }
-  readonly effectiveRules?: {
-    readonly quote?: {
-      readonly minAdvanceRatioBps?: number | null
-      readonly maxStandardWarrantyYears?: number | null
-      readonly fundingDaysAlert?: number | null
-    }
-  }
+  readonly effectiveRules?: { readonly quote?: Partial<HomeSnapshot['effectiveRules']['quote']> }
   readonly archetypes?: {
     readonly blueprints?: readonly { readonly id?: string; readonly code?: string; readonly slug?: string; readonly clauseRules?: readonly { readonly id?: string }[] }[]
   }
@@ -171,49 +105,32 @@ interface DockSnapshotLike extends UnknownRecord {
     readonly figures?: { readonly gapCents?: number | null }
     readonly collections?: {
       readonly overdueCents?: number | null
-      readonly items?: readonly DockCollectionLike[]
+      readonly items?: readonly DockCollection[]
     }
   }
   readonly health?: {
     readonly flaggedDealCount?: number
-    readonly attention?: readonly DockDealLike[]
-    readonly needsVerification?: readonly DockDealLike[]
-    readonly opportunities?: readonly DockDealLike[]
+    readonly attention?: readonly DockDeal[]
+    readonly needsVerification?: readonly DockDeal[]
+    readonly opportunities?: readonly DockDeal[]
   }
-  readonly quotes?: { readonly quotes?: readonly DockQuoteLike[] }
+  readonly quotes?: { readonly quotes?: readonly DockQuote[] }
   readonly dealBoard?: {
     readonly deals?: readonly {
       readonly id?: string
       readonly sourceId?: string
       readonly quoteId?: string | null
       readonly alternateQuoteIds?: readonly string[]
-      readonly evidences?: readonly DockEvidenceLike[]
+      readonly archetypeId?: string
+      readonly evidences?: readonly ClientEvidenceLike[]
     }[]
   }
 }
 
-interface DockFusionStoreLike {
-  getSnapshot(): {
-    readonly shellMode?: 'standalone' | 'shared'
-    readonly snapshot: ClientSnapshotLike | null
-    readonly snapshotError: unknown
-    readonly snapshotVersion: string
-    readonly pendingSandboxPrefill?: SandboxPrefillParams | null
-    readonly seamExtensions?: CockpitSeamExtensions
-  }
-  subscribe(listener: () => void): () => void
-  forceRefresh(fetchFn: typeof fetch, url: string): Promise<unknown>
-  setFocusAnchor(anchorId: string | null, sessionId: string): void
-  focusAnchorForSession(sessionId: string): string | null | undefined
-  rightbarSubViewForSession(sessionId?: string | null): 'ledger' | 'files'
-  setRightbarSubView?(subView: 'ledger' | 'files', sessionId?: string): void
-  setSandboxPrefill(params: SandboxPrefillParams | null): void
-  consumeSandboxPrefill(): unknown
-  setPendingSeedPrompt(sessionId: string, text: string): void
-}
+type DockFusionStore = Pick<SessionStore, 'getSnapshot' | 'subscribe' | 'forceRefresh' | 'setFocusAnchor' | 'focusAnchorForSession' | 'rightbarSubViewForSession' | 'setSandboxPrefill' | 'consumeSandboxPrefill' | 'setPendingSeedPrompt'>
+  & Partial<Pick<SessionStore, 'setRightbarSubView' | 'loadEvidence'>>
 
-type SidebarRightServiceLike = ClientSidebarRightLike
-type DockContextLike = ClientHostContextLike
+
 
 interface DockSlotProps extends UnknownRecord {
   readonly t?: TranslatorFn
@@ -233,7 +150,7 @@ interface DockSlotProps extends UnknownRecord {
 export function createCockpitDock(
   React: ReactLike,
   ui: UiPrimitives,
-  store: DockFusionStoreLike,
+  store: DockFusionStore,
   deps: {
     QuoteSandboxPanel: ClientComponent<SandboxProps>
     DealCanvasPanel?: ClientComponent<{
@@ -287,20 +204,20 @@ export function createCockpitDock(
 
   const useFusionState = createStoreHook(React, store)
 
-  function safeOpenRightTab(ctx: DockContextLike | null | undefined, kind: string, opts?: { readonly replaceTab?: string; readonly preferNewPane?: boolean }): boolean {
+  function safeOpenRightTab(ctx: ClientHostContextLike | null | undefined, kind: string, opts?: { readonly replaceTab?: string; readonly preferNewPane?: boolean }): boolean {
     return openRightbarTab(ctx, kind, opts).ok
   }
 
-  function safeToggleRightbar(ctx: DockContextLike | null | undefined, fallbackKind = DOSSIER_TAB_KIND): boolean {
+  function safeToggleRightbar(ctx: ClientHostContextLike | null | undefined, fallbackKind = DOSSIER_TAB_KIND): boolean {
     return toggleRightbar(ctx, fallbackKind).ok
   }
 
-  function readSessionPreset(props: DockSlotProps, ctx: DockContextLike | null | undefined): string | undefined {
+  function readSessionPreset(props: DockSlotProps, ctx: ClientHostContextLike | null | undefined): string | undefined {
     const sid = props?.sessionId
     if (typeof props?.useSessions === 'function') {
       return props.useSessions((s) => (sid ? s?.byId?.[sid]?.projectionValues?.agentPreset : undefined))
     }
-    const sessions = (ctx?.get?.('sessions') ?? ctx?.sessions) as DockContextLike['sessions']
+    const sessions = (ctx?.get?.('sessions') ?? ctx?.sessions) as ClientHostContextLike['sessions']
     if (sessions?.list?.getSnapshot && sid) {
       const pv = sessions.list.getSnapshot()?.byId?.[sid]?.projectionValues as { readonly agentPreset?: string } | undefined
       return pv?.agentPreset
@@ -308,12 +225,12 @@ export function createCockpitDock(
     return undefined
   }
 
-  function readSessionMatter(props: DockSlotProps, ctx: DockContextLike | null | undefined): { readonly anchorId?: string } | null {
+  function readSessionMatter(props: DockSlotProps, ctx: ClientHostContextLike | null | undefined): { readonly anchorId?: string } | null {
     const sid = props?.sessionId
     if (typeof props?.useSessions === 'function') {
       return props.useSessions((s) => (sid ? (s?.byId?.[sid]?.projectionValues?.dealsMatter ?? null) : null))
     }
-    const sessions = (ctx?.get?.('sessions') ?? ctx?.sessions) as DockContextLike['sessions']
+    const sessions = (ctx?.get?.('sessions') ?? ctx?.sessions) as ClientHostContextLike['sessions']
     if (sessions?.list?.getSnapshot && sid) {
       const pv = sessions.list.getSnapshot()?.byId?.[sid]?.projectionValues as { readonly dealsMatter?: { readonly anchorId?: string } | null } | undefined
       return pv?.dealsMatter ?? null
@@ -322,7 +239,7 @@ export function createCockpitDock(
   }
 
   /** Seam #1: `sidebar.footer.action` bottom-left icon jump directly to full-width `deals-config-hub` (sits directly above `... 更多`). */
-  function registerFooterLedgerDock(ctx: DockContextLike, ns: string) {
+  function registerFooterLedgerDock(ctx: ClientHostContextLike, ns: string) {
     if (typeof ctx?.effect === 'function') {
       ctx.effect(() => clearAllTimers, 'deals-butler: cockpit-dock timers')
     }
@@ -470,7 +387,7 @@ export function createCockpitDock(
    * Registered ONLY while `shellMode === 'standalone'` so shared DSH profiles
    * never shadow the native permission selector on coding sessions.
    */
-  function registerDynamicPermissionLock(ctx: DockContextLike, ns: string) {
+  function registerDynamicPermissionLock(ctx: ClientHostContextLike, ns: string) {
     return createStandaloneSlotController(store, () => {
       let localDispose: (() => void) | null = null
       const injectDispose = ctx.slots?.inject?.('conversation.input.permission', () => {
@@ -503,7 +420,7 @@ export function createCockpitDock(
   }
 
   /** Calm ambient hero wrapper matching DSH PixelWhale contract: passthrough outside blank home. */
-  function registerHeroFrame(ctx: DockContextLike) {
+  function registerHeroFrame(ctx: ClientHostContextLike) {
     return ctx.slots?.inject?.('conversation.hero.frame', () => ctx.slots?.register?.({
       name: 'conversation.hero.frame',
       id: 'deals-hero-frame',
@@ -518,7 +435,7 @@ export function createCockpitDock(
   }
 
   /** Seam #2: Segmented composer `+` menu (`[sources?, commands, anchors]`) & `伴读台` right button. */
-  function registerComposerControls(ctx: DockContextLike, ns: string) {
+  function registerComposerControls(ctx: ClientHostContextLike, ns: string) {
     const d1 = ctx.slots?.inject?.('conversation.input.left', () => ctx.slots?.register?.({
       name: 'conversation.input.left',
       id: 'deals-quick-menu',
@@ -657,13 +574,13 @@ export function createCockpitDock(
     }, function DealsCompanionToggleButton(props: DockSlotProps) {
       const preset = readSessionPreset(props, ctx)
       const [expandedNow, setExpandedNow] = useState(() => {
-        const sr = (ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight) as SidebarRightServiceLike | undefined
+        const sr = (ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight) as ClientSidebarRightLike | undefined
         return isRightbarExpanded(sr)
       })
       if (preset !== 'deals') return null
       const t = typeof props?.t === 'function' ? props.t : (k: string) => k
       const handleOpen = () => {
-        const sr = (ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight) as SidebarRightServiceLike | undefined
+        const sr = (ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight) as ClientSidebarRightLike | undefined
         if (!isRightbarMounted(sr)) return
         if (isRightbarExpanded(sr)) {
           const res = collapseRightbar(ctx)
@@ -691,7 +608,7 @@ export function createCockpitDock(
   }
 
   /** Seam #4: Right-sidebar `deals-dossier`, `deals-sandbox` (`keepMounted: true`), and standalone guide chain. */
-  function registerCompanionTabs(ctx: DockContextLike, ns: string, t: TranslatorFn) {
+  function registerCompanionTabs(ctx: ClientHostContextLike, ns: string, t: TranslatorFn) {
     function DealsDossierTab(props: DockSlotProps) {
       // Unconditional top-level hooks
       const fusion = useFusionState()
@@ -736,13 +653,13 @@ export function createCockpitDock(
         )
       }
 
-      const attention: readonly DockDealLike[] = Array.isArray(snapshot.health?.attention) ? (snapshot.health.attention as readonly DockDealLike[]) : []
-      const unverified: readonly DockDealLike[] = Array.isArray(snapshot.health?.needsVerification) ? (snapshot.health.needsVerification as readonly DockDealLike[]) : []
-      const allDeals: readonly DockDealLike[] = Array.isArray(snapshot.health?.opportunities)
+      const attention: readonly DockDeal[] = Array.isArray(snapshot.health?.attention) ? (snapshot.health.attention as readonly DockDeal[]) : []
+      const unverified: readonly DockDeal[] = Array.isArray(snapshot.health?.needsVerification) ? (snapshot.health.needsVerification as readonly DockDeal[]) : []
+      const allDeals: readonly DockDeal[] = Array.isArray(snapshot.health?.opportunities)
         ? snapshot.health.opportunities
         : [...attention, ...unverified]
-      const quotes: readonly DockQuoteLike[] = Array.isArray(snapshot.quotes?.quotes) ? snapshot.quotes.quotes : []
-      const collections: readonly DockCollectionLike[] = Array.isArray(snapshot.overview?.collections?.items) ? snapshot.overview.collections.items : []
+      const quotes: readonly DockQuote[] = Array.isArray(snapshot.quotes?.quotes) ? snapshot.quotes.quotes : []
+      const collections: readonly DockCollection[] = Array.isArray(snapshot.overview?.collections?.items) ? snapshot.overview.collections.items : []
       const indexedCollections = collections.map((item, idx) => ({ item, idx, key: collectionInstallmentKey(item, idx) }))
       const overdueCols = indexedCollections.filter(({ item }) => item?.overdue === true)
       const deal = anchorId && anchorId !== 'overview' ? (allDeals.find((d) => d?.opportunityId === anchorId) ?? null) : null
@@ -763,10 +680,32 @@ export function createCockpitDock(
       const isEnDossier = translate('archLocale') === 'en'
       const blueprints: readonly { readonly id?: string; readonly code?: string; readonly slug?: string; readonly clauseRules?: readonly { readonly id?: string }[] }[] =
         Array.isArray(snapshot.archetypes?.blueprints) ? snapshot.archetypes.blueprints : []
-      const resolveBlueprint = (archId?: string) => blueprints.find((b) => b.id === (archId || 'fixed-delivery')) ?? blueprints[0] ?? null
+      const boardDeals: readonly { readonly id?: string; readonly sourceId?: string; readonly quoteId?: string | null; readonly alternateQuoteIds?: readonly string[]; readonly archetypeId?: string }[] =
+        Array.isArray(snapshot.dealBoard?.deals) ? snapshot.dealBoard.deals : []
+      const resolveDealArchetypeId = (d: DockDeal): string | undefined => {
+        if (typeof d.archetypeId === 'string' && d.archetypeId.trim() !== '') return d.archetypeId.trim()
+        const oppId = typeof d.opportunityId === 'string' ? d.opportunityId : ''
+        if (!oppId) return undefined
+        const match = boardDeals.find((item) => item.sourceId === oppId || item.id === oppId)
+        return typeof match?.archetypeId === 'string' && match.archetypeId.trim() !== '' ? match.archetypeId.trim() : undefined
+      }
+      const resolveQuoteArchetypeId = (q: DockQuote): string | undefined => {
+        if (typeof q.archetypeId === 'string' && q.archetypeId.trim() !== '') return q.archetypeId.trim()
+        const qid = typeof q.quoteId === 'string' ? q.quoteId : ''
+        if (!qid) return undefined
+        const match = boardDeals.find((item) => item.quoteId === qid || (Array.isArray(item.alternateQuoteIds) && item.alternateQuoteIds.includes(qid)))
+        return typeof match?.archetypeId === 'string' && match.archetypeId.trim() !== '' ? match.archetypeId.trim() : undefined
+      }
+      const resolveBlueprint = (archId?: string) => {
+        if (archId && archId.trim() !== '') {
+          const hit = blueprints.find((b) => b.id === archId.trim())
+          if (hit) return hit
+        }
+        return blueprints.find((b) => b.id === 'fixed-delivery') ?? blueprints[0] ?? null
+      }
 
-      const openEvidence = (ev: DockEvidenceLike | null | undefined) => {
-        const srTyped = sr as SidebarRightServiceLike | undefined
+      const openEvidence = (ev: ClientEvidenceLike | null | undefined) => {
+        const srTyped = sr as ClientSidebarRightLike | undefined
         if (!ev?.evidenceId || typeof srTyped?.openContent !== 'function') return
         srTyped.openContent(EVIDENCE_TAB_KIND, {
           evidenceId: ev.evidenceId,
@@ -831,7 +770,7 @@ export function createCockpitDock(
         }),
       )
 
-      const localizeRiskState = (risk: DockRiskLike): string => {
+      const localizeRiskState = (risk: DockRisk): string => {
         if (risk.stateCode === 'flagged') return translate('confidence.confirmed')
         if (risk.stateCode === 'unverified') return translate('needsVerification')
         return isEnDossier ? translate('deskCleanChecks') : String(risk.state ?? '—')
@@ -843,13 +782,13 @@ export function createCockpitDock(
         return Math.abs(cents) >= 10_000_000 ? formatWanFromCents(cents) : formatMoney(cents)
       }
 
-      const renderDealBody = (d: DockDealLike) => {
-        const risks: readonly DockRiskLike[] = Array.isArray(d.risks) ? d.risks : []
+      const renderDealBody = (d: DockDeal) => {
+        const risks: readonly DockRisk[] = Array.isArray(d.risks) ? d.risks : []
         const confirmed = risks.filter((r) => r?.stateCode === 'flagged')
         const pending = risks.filter((r) => r?.stateCode === 'unverified')
         const clean = risks.filter((r) => r?.stateCode !== 'flagged' && r?.stateCode !== 'unverified')
-        const bp = resolveBlueprint(d.archetypeId)
-        const renderRow = (r: DockRiskLike, idx: number) => h('div', { key: `${r.id}-${idx}`, className: 'dbt-dossier-risk-row' },
+        const bp = resolveBlueprint(resolveDealArchetypeId(d))
+        const renderRow = (r: DockRisk, idx: number) => h('div', { key: `${r.id}-${idx}`, className: 'dbt-dossier-risk-row' },
           h('div', { className: 'dbt-dossier-risk-top' },
             h('span', { className: 'dbt-dossier-risk-label' }, r.label),
             h(Badge, { tone: r.stateCode === 'flagged' ? 'danger' : (r.stateCode === 'unverified' ? 'warn' : 'success') },
@@ -909,7 +848,21 @@ export function createCockpitDock(
         )
       }
 
-      const mapClauseId = (item: { readonly key?: string } | null | undefined, bp: { readonly clauseRules?: readonly { readonly id?: string }[] } | null): string => {
+      const clausePrefixForBlueprint = (bp: { readonly id?: string; readonly clauseRules?: readonly { readonly id?: string }[] } | null): string => {
+        const firstId = bp?.clauseRules?.find((c) => typeof c.id === 'string' && c.id.includes('.'))?.id
+        if (firstId) return firstId.split('.')[0]!
+        const bpId = typeof bp?.id === 'string' ? bp.id : ''
+        // Canonical DEAL_ARCHETYPE_IDS from src/engine/deal-economics-core.ts.
+        if (bpId === 'recurring-saas') return 'saas'
+        if (bpId === 'time-material') return 'tm'
+        if (bpId === 'milestone-mfg') return 'mfg'
+        if (bpId === 'trade-epc') return 'trade'
+        if (bpId === 'composite') return 'composite'
+        if (bpId === 'general-fallback') return 'general'
+        return 'fixed'
+      }
+
+      const mapClauseId = (item: { readonly key?: string } | null | undefined, bp: { readonly id?: string; readonly clauseRules?: readonly { readonly id?: string }[] } | null): string => {
         const rawKey = String(item?.key ?? '').toLowerCase()
         if (rawKey.includes('.')) return rawKey
         const rules = Array.isArray(bp?.clauseRules) ? bp.clauseRules : []
@@ -922,16 +875,17 @@ export function createCockpitDock(
             || (rawKey.includes('fund') || rawKey.includes('term') || rawKey.includes('days')) && cid.endsWith('.terms')
         })
         if (byPrefix?.id) return String(byPrefix.id)
-        if (rawKey.includes('advance') || rawKey.includes('pay')) return 'fixed.payment'
-        if (rawKey.includes('warrant')) return 'fixed.warranty'
-        if (rawKey.includes('margin') || rawKey.includes('price') || rawKey.includes('floor')) return 'fixed.price'
-        if (rawKey.includes('scope')) return 'fixed.scope'
-        return 'fixed.terms'
+        const prefix = clausePrefixForBlueprint(bp)
+        if (rawKey.includes('advance') || rawKey.includes('pay')) return `${prefix}.payment`
+        if (rawKey.includes('warrant')) return `${prefix}.warranty`
+        if (rawKey.includes('margin') || rawKey.includes('price') || rawKey.includes('floor')) return `${prefix}.price`
+        if (rawKey.includes('scope')) return `${prefix}.scope`
+        return `${prefix}.terms`
       }
 
-      const renderQuoteBody = (q: DockQuoteLike) => {
+      const renderQuoteBody = (q: DockQuote) => {
         const must: readonly { readonly key?: string; readonly label?: string; readonly demand?: string }[] = Array.isArray(q.mustNegotiate) ? q.mustNegotiate : []
-        const bp = resolveBlueprint(q.archetypeId)
+        const bp = resolveBlueprint(resolveQuoteArchetypeId(q))
         const qr = q.quoteRules ?? snapshot.effectiveRules?.quote ?? DEFAULT_RULES.quote
         const advBps = typeof q.inputs?.advanceRatioBps === 'number' ? q.inputs.advanceRatioBps : null
         const minAdvBps = typeof qr?.minAdvanceRatioBps === 'number' ? qr.minAdvanceRatioBps : DEFAULT_RULES.quote.minAdvanceRatioBps
@@ -956,7 +910,7 @@ export function createCockpitDock(
             h('div', { className: 'dbt-dossier-kv-card' },
               h('span', { className: 'dbt-cov-label' }, translate('quoteTrueMargin')),
               h('strong', { className: q.verdictCode === 'reject' ? 'dbt-danger-text' : undefined }, (() => {
-                const rawMargin = q.trueMarginBps ?? q.costs?.grossMarginBps
+                const rawMargin = q.trueMarginBps
                 return formatBpsBig(rawMargin === null || rawMargin === undefined ? null : BigInt(rawMargin))
               })()),
               h('span', { className: 'dbt-tv-meta' }, `${translate('quoteFloorMargin')} ${formatPct(q.floorMarginBps)}`),
@@ -1021,7 +975,7 @@ export function createCockpitDock(
         )
       }
 
-      const renderCollectionBody = (c: DockCollectionLike) => {
+      const renderCollectionBody = (c: DockCollection) => {
         const due = safeIntOrNull(c.dueCents)
         const received = safeIntOrNull(c.receivedCents)
         const outstanding = safeIntOrNull(c.outstandingCents)
@@ -1183,11 +1137,11 @@ export function createCockpitDock(
           matchingEvidence?.excerpt
             ? h('p', { className: 'dbt-evidence-excerpt' }, matchingEvidence.excerpt)
             : null,
-          matchingEvidence?.evidenceId
+          matchingEvidence && 'evidenceId' in matchingEvidence && typeof matchingEvidence.evidenceId === 'string' && matchingEvidence.evidenceId !== ''
             ? h('button', {
               type: 'button',
               className: 'dbt-evidence-btn',
-              onClick: () => openEvidence(matchingEvidence),
+              onClick: () => openEvidence(matchingEvidence as ClientEvidenceLike),
             }, h(Icon, { name: 'doc', size: 11 }), translate('openOriginal'))
             : null,
         )
@@ -1377,7 +1331,7 @@ export function createCockpitDock(
       const fusion = useFusionState()
       const translate = typeof props?.t === 'function' ? props.t : t
       const snapshot = fusion.snapshot
-      const quotes: readonly DockQuoteLike[] = Array.isArray(snapshot?.quotes?.quotes) ? snapshot.quotes.quotes : []
+      const quotes: readonly DockQuote[] = Array.isArray(snapshot?.quotes?.quotes) ? snapshot.quotes.quotes : []
       const [selectedQuoteId, setSelectedQuoteId] = useState(() => quotes[0]?.quoteId ?? '')
       const [draftFeedback, setDraftFeedback] = useState(null as { readonly tone: 'ok' | 'err' | 'conflict'; readonly message: string; readonly pendingText?: string } | null)
       const feedbackTimerRef = useRef<(() => void) | null>(null)
@@ -1463,8 +1417,8 @@ export function createCockpitDock(
       const snapshot = fusion.snapshot
       const hasData = Boolean(snapshot && snapshot.ok !== false)
       const cov = buildCoverageCounts(snapshot)
-      const attention: readonly DockDealLike[] = hasData && Array.isArray(snapshot?.health?.attention) ? (snapshot.health.attention as readonly DockDealLike[]) : []
-      const quotes: readonly DockQuoteLike[] = hasData && Array.isArray(snapshot?.quotes?.quotes) ? snapshot.quotes.quotes : []
+      const attention: readonly DockDeal[] = hasData && Array.isArray(snapshot?.health?.attention) ? (snapshot.health.attention as readonly DockDeal[]) : []
+      const quotes: readonly DockQuote[] = hasData && Array.isArray(snapshot?.quotes?.quotes) ? snapshot.quotes.quotes : []
       const priorityCards = hasData ? buildHeroDecisionCards(snapshot, fusion.seamExtensions?.heroCardMetaByAnchor, translate) : []
       const figures = hasData && snapshot ? (snapshot.overview?.figures ?? {}) : {}
 
@@ -1574,8 +1528,8 @@ export function createCockpitDock(
       )
     }
 
-    const registerTabs = (targetCtx: DockContextLike) => {
-      const reg = (targetCtx?.get?.('sidebarRightTabs') ?? targetCtx?.sidebarRightTabs) as DockContextLike['sidebarRightTabs']
+    const registerTabs = (targetCtx: ClientHostContextLike) => {
+      const reg = (targetCtx?.get?.('sidebarRightTabs') ?? targetCtx?.sidebarRightTabs) as ClientHostContextLike['sidebarRightTabs']
       if (typeof reg?.register !== 'function') return () => {}
       const dA = reg.register({
         id: DOSSIER_TAB_ID,
@@ -1595,7 +1549,7 @@ export function createCockpitDock(
 
     const tabDisposers: Array<() => void> = []
     if (typeof ctx.inject === 'function') {
-      const dInject = ctx.inject(['sidebarRightTabs'], (subCtx: DockContextLike) => {
+      const dInject = ctx.inject(['sidebarRightTabs'], (subCtx: ClientHostContextLike) => {
         subCtx.effect?.(() => registerTabs(subCtx), 'deals-butler: companion sidebarRight tabs')
       })
       if (typeof dInject === 'function') tabDisposers.push(dInject)
@@ -1651,7 +1605,7 @@ export function createCockpitDock(
   }
 
   /** Seam #5: Slim Native Settings `settings.section` (`id: 'deals-butler'`, `order: -5`) — bridges cleanly to full-width `deals-config-hub` via native `props.close()`. */
-  function registerSettingsSection(ctx: DockContextLike, ns: string, t: TranslatorFn) {
+  function registerSettingsSection(ctx: ClientHostContextLike, ns: string, t: TranslatorFn) {
     return ctx.slots?.inject?.('settings.section', () => ctx.slots?.register?.({
       name: 'settings.section',
       id: 'deals-butler',
@@ -1745,11 +1699,11 @@ export function createCockpitDock(
   }
 
   /** Optional native DSH services: `resources`, `inputTriggers`, `shortcuts`, `contextMenus`. */
-  function registerOptionalServices(ctx: DockContextLike, t: TranslatorFn) {
+  function registerOptionalServices(ctx: ClientHostContextLike, t: TranslatorFn) {
     if (typeof ctx.inject !== 'function') return
 
     // 1. Client resource protocol `dsh-resource://deals-ledger/current`
-    ctx.inject(['resources'], (subCtx: DockContextLike) => {
+    ctx.inject(['resources'], (subCtx: ClientHostContextLike) => {
       subCtx.effect?.(() => subCtx.resources?.register?.({
         protocol: LEDGER_RESOURCE_PROTOCOL,
         async *open(_address: string, { signal }: { signal?: AbortSignal } = {}) {
@@ -1783,9 +1737,9 @@ export function createCockpitDock(
     })
 
     // 2. Native `/` and `@` input trigger sources (scoped to `deals` sessions only)
-    ctx.inject(['inputTriggers'], (subCtx: DockContextLike) => {
+    ctx.inject(['inputTriggers'], (subCtx: ClientHostContextLike) => {
       const isDealsSession = (session: { readonly sessionId?: string } | null | undefined) => {
-        const sessions = (ctx?.get?.('sessions') ?? ctx?.sessions) as DockContextLike['sessions']
+        const sessions = (ctx?.get?.('sessions') ?? ctx?.sessions) as ClientHostContextLike['sessions']
         const sid = session?.sessionId
         if (!sessions?.list?.getSnapshot || !sid) return store.getSnapshot().shellMode === 'standalone'
         const pv = sessions.list.getSnapshot()?.byId?.[sid]?.projectionValues as { readonly agentPreset?: string } | undefined
@@ -1848,7 +1802,7 @@ export function createCockpitDock(
     })
 
     // 3. Native cross-platform shortcuts
-    ctx.inject(['shortcuts'], (subCtx: DockContextLike) => {
+    ctx.inject(['shortcuts'], (subCtx: ClientHostContextLike) => {
       const registerCmd = (id: string, labelKey: string, code: string, run: () => void) => {
         subCtx.effect?.(() => subCtx.shortcuts?.register?.({
           id,
@@ -1882,9 +1836,9 @@ export function createCockpitDock(
     registerDealCommandUi(ctx as Parameters<typeof registerDealCommandUi>[0], store, t)
 
     // 4. Native session row context menu entries
-    ctx.inject(['contextMenus'], (subCtx: DockContextLike) => {
+    ctx.inject(['contextMenus'], (subCtx: ClientHostContextLike) => {
       const isDealsTarget = (target: { readonly sessionId?: string } | null | undefined) => {
-        const sessions = (ctx?.get?.('sessions') ?? ctx?.sessions) as DockContextLike['sessions']
+        const sessions = (ctx?.get?.('sessions') ?? ctx?.sessions) as ClientHostContextLike['sessions']
         const sid = target?.sessionId
         if (!sessions?.list?.getSnapshot || !sid) return false
         const pv = sessions.list.getSnapshot()?.byId?.[sid]?.projectionValues as { readonly agentPreset?: string } | undefined
@@ -1899,7 +1853,7 @@ export function createCockpitDock(
             id: 'deals-dossier',
             label: t('ctxMenuOpenDossier'),
             run: () => {
-              const sr = (ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight) as SidebarRightServiceLike | undefined
+              const sr = (ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight) as ClientSidebarRightLike | undefined
               if (target?.sessionId && typeof sr?.openTabIn === 'function') {
                 try { sr.openTabIn(target.sessionId, DOSSIER_TAB_KIND); return } catch { /* fallback */ }
               }
@@ -1917,7 +1871,7 @@ export function createCockpitDock(
             id: 'deals-sandbox',
             label: t('ctxMenuOpenSandbox'),
             run: () => {
-              const sr = (ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight) as SidebarRightServiceLike | undefined
+              const sr = (ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight) as ClientSidebarRightLike | undefined
               if (target?.sessionId && typeof sr?.openTabIn === 'function') {
                 try { sr.openTabIn(target.sessionId, SANDBOX_TAB_KIND); return } catch { /* fallback */ }
               }
@@ -1933,7 +1887,7 @@ export function createCockpitDock(
    * Dynamic standalone-only `conversation.view` Executive Decision Desk (`决策研判`).
    * Replaces `ui-trajectory` strictly in standalone mode and disposes cleanly on unload / mode switch.
    */
-  function registerDynamicSessionDeskView(ctx: DockContextLike, ns: string, fallbackT: TranslatorFn) {
+  function registerDynamicSessionDeskView(ctx: ClientHostContextLike, ns: string, fallbackT: TranslatorFn) {
     const DeskComponent = sessionDesk.makeSessionDeskComponent(ctx, fallbackT)
     return createStandaloneSlotController(store, () => {
       let localDispose: (() => void) | null = null
@@ -1941,8 +1895,8 @@ export function createCockpitDock(
       let uiConvScopeDispose: (() => void) | null = null
       if (typeof ctx.inject === 'function') {
         try {
-          const scope = ctx.inject(['uiConversation'], (convCtx: DockContextLike) => {
-            const uiConv = (convCtx?.get?.('uiConversation') ?? convCtx?.uiConversation) as DockContextLike['uiConversation']
+          const scope = ctx.inject(['uiConversation'], (convCtx: ClientHostContextLike) => {
+            const uiConv = (convCtx?.get?.('uiConversation') ?? convCtx?.uiConversation) as ClientHostContextLike['uiConversation']
             if (typeof uiConv?.views?.register !== 'function') return undefined
             try {
               const d = uiConv.views.register({
@@ -2007,7 +1961,7 @@ export function createCockpitDock(
    * Dynamic standalone-only full-width `main` panel `deals-config-hub`.
    * Zero registration in shared profiles; cleanly disposes on mode switch / unload.
    */
-  function registerDynamicConfigHubPanel(ctx: DockContextLike, ns: string, fallbackT: TranslatorFn) {
+  function registerDynamicConfigHubPanel(ctx: ClientHostContextLike, ns: string, fallbackT: TranslatorFn) {
     let activeDispose: (() => void) | null = null
     let mounted = true
     const HubComp = function DealsConfigHubPanel(props: DockSlotProps) {

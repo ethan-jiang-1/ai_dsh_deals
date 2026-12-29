@@ -5,45 +5,21 @@
  * `/deal` command descriptor. Strictly hidden in `shared` profiles and
  * non-`deals` sessions. Zero external dependencies, zero explicit `any`.
  */
+import type { ClientHostContextLike, ClientSnapshotLike } from './client-types.ts'
+import type { SessionStore } from './session-store/index.ts'
 import { isEnglishTranslator } from './handoff-prompts.ts'
 import { formatRemoteCommandError } from './dsh-bridge.ts'
 
-interface DealBlueprintSummaryLike {
-  readonly id?: string
-  readonly code?: string
-  readonly nameZh?: string
-  readonly nameEn?: string
-  readonly summaryZh?: string
-  readonly summaryEn?: string
-  readonly customized?: boolean
+type DealBlueprintSummary = NonNullable<NonNullable<ClientSnapshotLike['archetypes']>['blueprints']>[number]
+type DealSnapshotStore = {
+  getSnapshot(): Partial<Pick<ReturnType<SessionStore['getSnapshot']>, 'shellMode' | 'snapshot'>>
 }
 
-interface DealWorkflowSummaryLike {
-  readonly id?: string
-  readonly title?: string
-  readonly summary?: string
-  readonly titleEn?: string
-  readonly summaryEn?: string
-}
-
-interface DealSnapshotStoreLike {
-  getSnapshot(): {
-    readonly shellMode?: 'standalone' | 'shared'
-    readonly snapshot?: {
-      readonly ok?: boolean
-      readonly archetypes?: {
-        readonly blueprints?: readonly DealBlueprintSummaryLike[]
-        readonly workflows?: readonly DealWorkflowSummaryLike[]
-      } | null
-    } | null
-  }
-}
-
-interface SessionCtxLike {
+interface SessionRef {
   readonly sessionId?: string
 }
 
-interface SelectOptionLike {
+interface SelectOption {
   readonly id: string
   readonly label: string
   readonly badge?: string
@@ -51,48 +27,37 @@ interface SelectOptionLike {
   readonly group?: { readonly name: string; readonly label: string }
 }
 
-interface CommandUiServiceLike {
+interface CommandUiService {
   decorate(decoration: {
     readonly name: string
-    readonly available: (session: SessionCtxLike) => boolean
+    readonly available: (session: SessionRef) => boolean
     readonly ui: {
       readonly kind: 'popupSelect'
       readonly searchLabels: () => { readonly placeholder: string; readonly empty: string; readonly noResults: string }
-      readonly options: (session: SessionCtxLike, signal: AbortSignal) => Promise<readonly SelectOptionLike[]>
-      readonly onSelect: (option: SelectOptionLike, session: SessionCtxLike) => Promise<void>
+      readonly options: (session: SessionRef, signal: AbortSignal) => Promise<readonly SelectOption[]>
+      readonly onSelect: (option: SelectOption, session: SessionRef) => Promise<void>
     }
   }): () => void
   dismiss(name: string): void
 }
 
-interface SessionsServiceLike {
-  readonly list?: {
-    getSnapshot?: () => {
-      readonly byId?: Readonly<Record<string, { readonly projectionValues?: { readonly agentPreset?: string } }>>
-    }
-  }
-}
-
-interface RemoteCommandsServiceLike {
+interface RemoteCommandsService {
   readonly commands?: {
     readonly execute?: (sessionId: string, line: string, attachments?: readonly unknown[]) => Promise<unknown>
   }
 }
 
-interface CommandUiHostContextLike {
-  readonly commandUi?: CommandUiServiceLike
-  readonly sessions?: SessionsServiceLike
-  readonly remote?: RemoteCommandsServiceLike
-  readonly get?: (key: string) => unknown
-  readonly inject?: (services: string[], callback: (scoped: CommandUiHostContextLike) => void) => unknown
-  readonly effect?: (fn: () => unknown, label?: string) => unknown
+type CommandUiHostContext = Pick<ClientHostContextLike, 'sessions' | 'get' | 'effect'> & {
+  readonly commandUi?: CommandUiService
+  readonly remote?: RemoteCommandsService
+  readonly inject?: (services: string[], callback: (scoped: CommandUiHostContext) => void) => unknown
 }
 
 export interface RegisterDealCommandUiDeps {
-  readonly onLocalSelect?: (option: SelectOptionLike, session: SessionCtxLike) => void
+  readonly onLocalSelect?: (option: SelectOption, session: SessionRef) => void
 }
 
-const FALLBACK_ARCHETYPES: readonly DealBlueprintSummaryLike[] = [
+const FALLBACK_ARCHETYPES: readonly DealBlueprintSummary[] = [
   { id: 'fixed-delivery', code: '01', nameZh: '固定包干交付', nameEn: 'Fixed delivery', summaryZh: '总价包干交付项目', summaryEn: 'Fixed-price delivery' },
   { id: 'trade-epc', code: '02', nameZh: '设备集成贸易', nameEn: 'Trade & EPC', summaryZh: '垫资、返点与质保金', summaryEn: 'Rebates & retention' },
   { id: 'recurring-saas', code: '03', nameZh: '订阅运维', nameEn: 'Recurring SaaS', summaryZh: '回本周期与续费锁定', summaryEn: 'Payback & renewal' },
@@ -103,27 +68,28 @@ const FALLBACK_ARCHETYPES: readonly DealBlueprintSummaryLike[] = [
 ]
 
 function isDealsSession(
-  ctx: CommandUiHostContextLike,
-  store: DealSnapshotStoreLike,
-  session: SessionCtxLike,
+  ctx: CommandUiHostContext,
+  store: DealSnapshotStore,
+  session: SessionRef,
 ): boolean {
   const state = store.getSnapshot()
   if (state.shellMode !== 'standalone') return false
   const sid = session?.sessionId
   if (!sid) return false
-  const sessions = (ctx.get?.('sessions') ?? ctx.sessions) as SessionsServiceLike | undefined
+  const sessions = (ctx.get?.('sessions') ?? ctx.sessions) as ClientHostContextLike['sessions'] | undefined
   const byId = sessions?.list?.getSnapshot?.()?.byId
   if (!byId || !Object.hasOwn(byId, sid)) return false
-  return byId[sid]?.projectionValues?.agentPreset === 'deals'
+  const proj = byId[sid]?.projectionValues as { readonly agentPreset?: unknown } | undefined
+  return proj?.agentPreset === 'deals'
 }
 
 export function registerDealCommandUi(
-  ctx: CommandUiHostContextLike,
-  store: DealSnapshotStoreLike,
+  ctx: CommandUiHostContext,
+  store: DealSnapshotStore,
   t: (key: string) => string,
   deps: RegisterDealCommandUiDeps = {},
 ): boolean {
-  const attach = (commandUi: CommandUiServiceLike, scopeCtx: CommandUiHostContextLike) => {
+  const attach = (commandUi: CommandUiService, scopeCtx: CommandUiHostContext) => {
     const dispose = commandUi.decorate({
       name: 'deal',
       available: (session) => isDealsSession(ctx, store, session),
@@ -145,7 +111,7 @@ export function registerDealCommandUi(
 
           const archGroup = { name: 'archetypes', label: t('dealCommand.groupArchetypes') }
           const wfGroup = { name: 'workflows', label: t('dealCommand.groupWorkflows') }
-          const out: SelectOptionLike[] = []
+          const out: SelectOption[] = []
 
           for (const bp of blueprints) {
             if (!bp.id) continue
@@ -193,7 +159,7 @@ export function registerDealCommandUi(
             : rawId.startsWith('wf:')
               ? rawId
               : rawId
-          const remote = (scopeCtx.get?.('remote') ?? ctx.get?.('remote') ?? ctx.remote) as RemoteCommandsServiceLike | undefined
+          const remote = (scopeCtx.get?.('remote') ?? ctx.get?.('remote') ?? ctx.remote) as RemoteCommandsService | undefined
           const sid = session?.sessionId
           if (!sid || typeof remote?.commands?.execute !== 'function') {
             if (typeof deps.onLocalSelect === 'function') {

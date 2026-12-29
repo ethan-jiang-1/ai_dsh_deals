@@ -7,24 +7,18 @@
  * 4. Advanced & Guided Setup (inline AI Concierge 64/36 + IT 4-tab console)
  */
 import type { ClientComponent, ClientSnapshotLike, ReactLike, TranslatorFn, UnknownRecord } from './client-types.ts'
+import type { SessionStore } from './session-store/index.ts'
 import { createStoreHook } from './store-hook.ts'
 import type { ConfigHubTab, ConnectorOverlayStore } from './connector-model.ts'
 import type { RulesConfigDraft } from './customization-view.ts'
 import type { UiPrimitives } from './helpers.ts'
 import { collectSnapshotSources, resolveDisplayRulesSource } from './snapshot-summary.ts'
 
-interface FusionStoreLike {
-  getSnapshot(): { readonly shellMode?: string; readonly snapshot?: ClientSnapshotLike | null }
-  subscribe(listener: () => void): () => void
-  setSnapshotData?(next: ClientSnapshotLike | null): void
-  forceRefresh?(fetchFn: typeof fetch, url: string): Promise<unknown> | unknown
-}
-
 export function createConfigHubView(
   React: ReactLike,
   ui: Pick<UiPrimitives, 'h' | 'Badge' | 'Icon'>,
   deps: {
-    fusionStore: FusionStoreLike
+    fusionStore: Pick<SessionStore, 'getSnapshot' | 'subscribe'> & Partial<Pick<SessionStore, 'setSnapshotData' | 'forceRefresh'>>
     connectorStore: ConnectorOverlayStore
     ConnectorIntakeView: ClientComponent
     ConfigBayView: ClientComponent
@@ -64,10 +58,9 @@ export function createConfigHubView(
 
     const returnLabel = conn.previousPanelId === null ? t('hubReturnSession') : t('studioReturnFrontDesk')
     const applyArchetypesUpdate = (nextArchetypes: unknown, nextSignature?: string) => {
-      // BUG-367: read the store at callback time — the render-time `snapshot` may be stale after an
-      // in-flight refresh (asOf/ledgerSignature must not roll back to the old closure).
+      // Read exclusively from the live store at callback time (never stale closure fallback).
       const latest = deps.fusionStore?.getSnapshot?.()
-      const latestSnapshot = latest?.snapshot ?? snapshot
+      const latestSnapshot = latest?.snapshot ?? null
       if (!latestSnapshot?.ok || typeof deps.fusionStore?.setSnapshotData !== 'function') return
       deps.fusionStore.setSnapshotData({
         ...latestSnapshot,
@@ -75,7 +68,11 @@ export function createConfigHubView(
         ...(typeof nextSignature === 'string' && nextSignature ? { ledgerSignature: nextSignature } : {}),
       })
       if (typeof fetch === 'function' && typeof deps.fusionStore?.forceRefresh === 'function') {
-        void deps.fusionStore.forceRefresh(fetch, '/deals-butler/snapshot')
+        const params = new URLSearchParams()
+        if (typeof latestSnapshot.asOf === 'string' && latestSnapshot.asOf.trim() !== '') params.set('asOf', latestSnapshot.asOf.trim())
+        if (typeof latestSnapshot.quarter === 'string' && latestSnapshot.quarter.trim() !== '') params.set('quarter', latestSnapshot.quarter.trim())
+        const qs = params.toString()
+        void deps.fusionStore.forceRefresh(fetch, qs ? `/deals-butler/snapshot?${qs}` : '/deals-butler/snapshot')
       }
     }
 

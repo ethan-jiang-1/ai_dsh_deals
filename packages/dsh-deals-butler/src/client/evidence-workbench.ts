@@ -1,6 +1,7 @@
 import type { ClientElement, ClientRef, ReactLike, TranslatorFn, UnknownRecord } from './client-types.ts'
 import type { UiPrimitives } from './helpers.ts'
 import { evidenceKindKey, formatDateTime, localizeEvidenceLocator } from './helpers.ts'
+import { createSessionStore, createUseEvidence, type EvidenceStoreHandle } from './session-store/index.ts'
 import { collectSnapshotSources, collectSnapshotUnknownGroups, resolveDisplayRulesSource } from './snapshot-summary.ts'
 
 interface EvidenceItemData {
@@ -52,7 +53,7 @@ interface EvidenceGroupData {
   readonly evidence?: readonly EvidenceItemData[]
 }
 
-interface DrawerSpecLike {
+interface DrawerSpec {
   readonly kicker?: string
   readonly title?: string
   readonly sub?: string
@@ -61,9 +62,13 @@ interface DrawerSpecLike {
   readonly groups?: readonly EvidenceGroupData[]
 }
 
-export function createEvidenceWorkbench(React: ReactLike, ui: UiPrimitives) {
+export function createEvidenceWorkbench(React: ReactLike, ui: UiPrimitives, evidenceStore?: EvidenceStoreHandle) {
   const { h, Badge, ConfidenceBadge, Icon } = ui
   const { useEffect, useState } = React
+  if (!evidenceStore && typeof window !== 'undefined' && typeof console !== 'undefined' && typeof console.warn === 'function') {
+    console.warn('deals-butler: createEvidenceWorkbench called without shared evidenceStore; using isolated store')
+  }
+  const useEvidence = createUseEvidence(React, evidenceStore ?? createSessionStore())
 
   function sourceTypeLabel(t: TranslatorFn, sourceType: unknown) {
     if (sourceType === 'email') return t('sourceEmail')
@@ -132,8 +137,6 @@ export function createEvidenceWorkbench(React: ReactLike, ui: UiPrimitives) {
   }) {
     const isEn = t('archLocale') === 'en'
     const [open, setOpen] = useState(defaultOpen)
-    const [state, setState] = useState<{ loading: boolean; data: OriginalEvidenceResult | null; error: string | null }>({ loading: false, data: null, error: null })
-    const [reloadTick, setReloadTick] = useState(0)
     const evidenceId = typeof item?.evidenceId === 'string' ? item.evidenceId : null
     const sourceTypeText = item?.origin === 'l1' && item.sourceType ? `L1 · ${sourceTypeLabel(t, item.sourceType)}` : null
 
@@ -144,39 +147,12 @@ export function createEvidenceWorkbench(React: ReactLike, ui: UiPrimitives) {
       if (defaultOpen) setOpen(true)
     }, [defaultOpen])
 
-    useEffect(() => {
-      if (!open || evidenceId === null) return undefined
-      const controller = new AbortController()
-      setState({ loading: true, data: null, error: null })
-      const params = new URLSearchParams()
-      params.set('id', evidenceId)
-      if (asOf) params.set('asOf', asOf)
-      if (quarter) params.set('quarter', quarter)
-      fetch(`/deals-butler/evidence?${params.toString()}`, {
-        method: 'GET',
-        cache: 'no-store',
-        credentials: 'same-origin',
-        signal: controller.signal,
-      })
-        .then(async (response) => {
-          let payload = null
-          try {
-            payload = await response.json()
-          } catch {
-            payload = null
-          }
-          if (!response.ok) throw new Error(payload?.message || `HTTP ${response.status}`)
-          if (payload === null || typeof payload !== 'object' || payload.ok !== true) {
-            throw new Error(payload?.message || 'EVIDENCE_FAILED')
-          }
-          setState({ loading: false, data: payload, error: null })
-        })
-        .catch((error) => {
-          if (error?.name === 'AbortError') return
-          setState({ loading: false, data: null, error: error instanceof Error ? error.message : String(error) })
-        })
-      return () => controller.abort()
-    }, [open, evidenceId, asOf, quarter, reloadTick])
+    const state = useEvidence({
+      evidenceId,
+      asOf,
+      quarter,
+      enabled: open,
+    })
 
     return h('div', { className: 'dbt-evidence-item', 'data-evidence-id': evidenceId ?? undefined },
       h('div', { className: 'dbt-evidence-meta' },
@@ -203,11 +179,11 @@ export function createEvidenceWorkbench(React: ReactLike, ui: UiPrimitives) {
               type: 'button',
               className: 'dbt-btn',
               style: { marginTop: 6 },
-              onClick: () => setReloadTick((n) => n + 1),
+              onClick: () => state.retry(),
             }, t('retry')),
           )
           : state.data
-            ? h(OriginalContent, { t, result: state.data })
+            ? h(OriginalContent, { t, result: state.data as OriginalEvidenceResult })
             : null)
         : null,
     )
@@ -245,7 +221,7 @@ export function createEvidenceWorkbench(React: ReactLike, ui: UiPrimitives) {
 
   function EvidenceDrawer({ t, drawer, asOf, quarter }: {
     t: TranslatorFn
-    drawer: DrawerSpecLike | null | undefined
+    drawer: DrawerSpec | null | undefined
     asOf?: string
     quarter?: string
   }) {
@@ -355,7 +331,7 @@ export function createEvidenceWorkbench(React: ReactLike, ui: UiPrimitives) {
 
   function DrawerShell({ t, drawer, onClose, closeRef, drawerRef, docked = false, children }: {
     t: TranslatorFn
-    drawer: DrawerSpecLike | null | undefined
+    drawer: DrawerSpec | null | undefined
     onClose: () => void
     closeRef?: ClientRef<unknown>
     drawerRef?: ClientRef<unknown>

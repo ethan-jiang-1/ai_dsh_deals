@@ -20,7 +20,7 @@ import {
 import { verdictToCode } from '../engine/i18n-codes.ts'
 import { DEFAULT_RULES } from '../engine/rules-core.ts'
 import { computeCostBreakdownBars, computeSandboxPresets, normalizeQuoteCalcInput } from './cockpit-seams.ts'
-import { VERDICT, formatPct, rulerLayout } from './helpers.ts'
+import { VERDICT, formatHundredthsDecimal, formatPct, formatTenths, rulerLayout } from './helpers.ts'
 import { buildSandboxDraftPrompt, isEnglishTranslator, type SandboxDraftChange } from './handoff-prompts.ts'
 import { copyTextWithFeedback, createInstanceIdHook } from './interaction-primitives.ts'
 
@@ -53,12 +53,7 @@ function formatWanDraft(raw: unknown): string {
 
 function formatHundredthsDraft(raw: unknown): string {
   if (typeof raw !== 'number' || !Number.isSafeInteger(raw)) return ''
-  const neg = raw < 0
-  const abs = Math.abs(raw)
-  const whole = Math.floor(abs / 100)
-  const frac = abs % 100
-  const body = frac === 0 ? String(whole) : `${whole}.${String(frac).padStart(2, '0').replace(/0$/, '')}`
-  return neg ? `-${body}` : body
+  return formatHundredthsDecimal(raw)
 }
 
 interface QuoteDraft {
@@ -69,7 +64,7 @@ interface QuoteDraft {
   advancePct: string
 }
 
-interface QuoteRecordLike extends UnknownRecord {
+interface QuoteRecord extends UnknownRecord {
   readonly quoteId?: string
   readonly project?: string
   readonly projectType?: string
@@ -84,20 +79,20 @@ interface QuoteRecordLike extends UnknownRecord {
     readonly sampleSize?: number
     readonly thresholdBps?: number
     readonly baseline?: {
-      readonly personDaysHundredths?: number
-      readonly dayRateCents?: number
-      readonly durationDays?: number
+      readonly personDaysHundredths?: number | null
+      readonly dayRateCents?: number | null
+      readonly durationDays?: number | null
     }
   }
 }
 
 export interface SandboxProps {
   t: TranslatorFn
-  quote?: QuoteRecordLike | null
-  quotes?: readonly QuoteRecordLike[]
+  quote?: QuoteRecord | null
+  quotes?: readonly QuoteRecord[]
   effectiveRules?: object | null
   onSelectQuote?: (quoteId: string) => void
-  onLaunchAsk?: (quote: QuoteRecordLike | null | undefined, evalResult: unknown) => void
+  onLaunchAsk?: (quote: QuoteRecord | null | undefined, evalResult: unknown) => void
   initialDraft?: QuoteDraft
   prefillParams?: UnknownRecord | null
   onPrefillConsumed?: () => void
@@ -109,7 +104,7 @@ export interface SandboxProps {
   enableBattleCard?: boolean
 }
 
-function draftFromQuote(quote: QuoteRecordLike | null | undefined): QuoteDraft {
+function draftFromQuote(quote: QuoteRecord | null | undefined): QuoteDraft {
   const inputs = (quote?.inputs ?? {}) as Record<string, unknown>
   return {
     quoteWan: formatWanDraft(inputs.quoteAmountCents),
@@ -120,7 +115,7 @@ function draftFromQuote(quote: QuoteRecordLike | null | undefined): QuoteDraft {
   }
 }
 
-function rulesFromProps(quote: QuoteRecordLike | null | undefined, effectiveRules: object | null | undefined): QuoteRules {
+function rulesFromProps(quote: QuoteRecord | null | undefined, effectiveRules: object | null | undefined): QuoteRules {
   const effRec = effectiveRules as UnknownRecord | null | undefined
   const effQuote = effRec?.quote && typeof effRec.quote === 'object' ? effRec.quote as UnknownRecord : null
   const rq = (quote?.quoteRules ?? effQuote ?? DEFAULT_RULES.quote) as Record<string, unknown>
@@ -137,9 +132,15 @@ function rulesFromProps(quote: QuoteRecordLike | null | undefined, effectiveRule
   }
 }
 
-function historyBaselineFromQuote(quote: QuoteRecordLike | null | undefined, effectiveRules: object | null | undefined): HistoryBaseline | null {
+export function historyBaselineFromQuote(quote: { readonly projectType?: string; readonly historyDeviation?: unknown } | null | undefined, effectiveRules: object | null | undefined): HistoryBaseline | null {
   const effRec = effectiveRules as UnknownRecord | null | undefined
-  const dev = quote?.historyDeviation
+  const dev = quote?.historyDeviation as {
+    readonly available?: boolean
+    readonly projectType?: string
+    readonly sampleSize?: number
+    readonly thresholdBps?: number
+    readonly baseline?: { readonly personDaysHundredths?: unknown; readonly dayRateCents?: unknown; readonly durationDays?: unknown }
+  } | null | undefined
   if (!dev?.available || !dev?.baseline) return null
   const pd = dev.baseline.personDaysHundredths
   const dayRateCents = dev.baseline.dayRateCents
@@ -582,7 +583,7 @@ export function createSandboxComponents(React: ReactLike, ui: UiPrimitives) {
           h('div', { className: 'dbt-chip-row' },
             (() => {
               const baseHundredths = Math.max(1, baseInput.personDaysHundredths)
-              const plus20Hundredths = Math.max(1, Math.round((baseHundredths * 120) / 100))
+              const plus20Hundredths = Math.max(1, Number((BigInt(baseHundredths) * 120n + 50n) / 100n))
               const list = [formatBpsAsPercentInput(baseHundredths), formatBpsAsPercentInput(plus20Hundredths)]
               if (historyBaseline && historyBaseline.personDaysHundredths > 0) {
                 list.push(formatBpsAsPercentInput(historyBaseline.personDaysHundredths))
@@ -722,7 +723,7 @@ export function createSandboxComponents(React: ReactLike, ui: UiPrimitives) {
               bars.filter((seg) => seg.cents > 0n && seg.tone !== 'loss').map((seg) => h('span', {
                 key: seg.key,
                 className: `dbt-cost-seg is-${seg.tone}`,
-                style: { width: `${Math.max(2, seg.pctTenths / 10)}%` },
+                style: { width: `${formatTenths(Math.max(20, seg.pctTenths))}%` },
                 title: `${t(seg.labelKey)} ${formatCentsBig(seg.cents, true)}`,
               })),
             ),
@@ -730,7 +731,7 @@ export function createSandboxComponents(React: ReactLike, ui: UiPrimitives) {
               bars.map((seg) => h('span', { key: seg.key, className: `dbt-cost-item is-${seg.tone}` },
                 h('i', { className: 'dbt-cost-dot', 'aria-hidden': true }),
                 `${t(seg.labelKey)} `,
-                h('strong', { className: 'dbt-tabular' }, `${seg.tone === 'loss' || seg.tone === 'credit' ? '-' : ''}${(seg.pctTenths / 10).toFixed(1)}%`),
+                h('strong', { className: 'dbt-tabular' }, `${seg.tone === 'loss' || seg.tone === 'credit' ? '-' : ''}${formatTenths(seg.pctTenths)}%`),
               )),
             ),
           )

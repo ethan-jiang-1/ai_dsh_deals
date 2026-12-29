@@ -466,3 +466,143 @@ test('BUG-471: GET snapshot and evidence reject ambiguous duplicate query parame
   const ok = await snapshot.resource(new Request('http://localhost/deals-butler/snapshot?asOf=2026-12-17'), owner)
   assert.equal(ok.status, 200)
 })
+
+test('Wave 1B: scope=session evidence resolves O(1) from RAM without buildHomeSnapshot; checkSameOriginPost normalizes case and default ports', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'deals-host-fast-ev-'))
+  const dataDir = join(root, '生意管家')
+  cpSync(DEMO, dataDir, { recursive: true })
+  const workspace = root
+  const owner = { principal: { kind: 'owner' } }
+  try {
+    // Seed a session-scoped evidence entry using deals_analyze_deal
+    type RegisteredTool = {
+      name: string
+      execute: (args: Record<string, unknown>, ctx: Record<string, unknown>) => Promise<Record<string, unknown>>
+      output?: { presentationMeta?: (args: Record<string, unknown>, val: Record<string, unknown>) => Record<string, unknown> }
+    }
+    const registered = new Map<string, RegisteredTool>()
+    registerTools({
+      workingDirectory: { get: () => workspace, ensure: async () => workspace },
+      tools: { guard() {}, register(tool) { registered.set(tool.name, tool); return () => {} } },
+    }, { dataDir })
+    const analyze = registered.get('deals_analyze_deal')!
+    const args: Record<string, unknown> = {
+      asOf: '2026-12-21', dealId: 'DEAL-FAST-EV', title: '内存直达', customer: '测试',
+      archetypeId: 'general-fallback',
+      generalFallback: {
+        grossRevenueCents: 200_000_000, vatRateBps: 600, surchargeRateBps: 1200,
+        knownCosts: [{ label: '基础成本', amountCents: 50_000_000, verified: true }],
+        knownFundingDays: 30, annualCapitalRateBps: 600,
+        floorMarginBps: 1000, targetMarginBps: 2000, hasCriticalCostUnknown: false,
+      },
+      evidence: [{ file: '原始资料/2026-12-12-江北机场-标前沟通.md', locator: '第 1 段', excerpt: '江北机场' }],
+      unknowns: [],
+    }
+    const value = await analyze.execute(args, { agent: {}, callId: 'call_fast_ev', signal: new AbortController().signal })
+    const meta = analyze.output!.presentationMeta!(args, value) as { evidenceRefs: Array<{ evidenceId: string }> }
+    const evId = meta.evidenceRefs[0]!.evidenceId
+
+    // Corrupt an unrelated CSV directory (remove 销售/ and replace with unreadable file) so buildHomeSnapshot fails/throws if called.
+    rmSync(join(dataDir, '销售'), { recursive: true, force: true })
+    writeFileSync(join(dataDir, '销售'), 'not-a-directory', 'utf8')
+    const routes = captureRoutes({ dataDir })
+    const evidenceRoute = routes.get(EVIDENCE_PATH)!
+    const fastRes = await evidenceRoute.resource(
+      new Request(`http://localhost${EVIDENCE_PATH}?id=${evId}&scope=session&asOf=2026-12-21`),
+      owner,
+    )
+    assert.equal(fastRes.status, 200, 'scope=session evidence must hit RAM directly without failing on unrelated CSV corruption')
+    assert.equal((await fastRes.json()).ok, true)
+
+    // Restore valid dir for override Origin tests
+    rmSync(join(dataDir, '销售'))
+    cpSync(join(DEMO, '销售'), join(dataDir, '销售'), { recursive: true })
+    const saveRoute = routes.get(OVERRIDE_SAVE_PATH)!
+    const validBody = JSON.stringify({ archetypeId: 'milestone-mfg', economics: { thresholds: { floorMarginBps: 1800 } } })
+    const okUpperHttp = makeFakeRes()
+    await saveRoute.handler(makeFakePostReq({
+      headers: {
+        'x-deals-butler-intent': 'save-archetype-override',
+        host: 'LOCALHOST',
+        origin: 'http://localhost:80',
+      },
+      body: validBody,
+    }), okUpperHttp, owner)
+    assert.equal(okUpperHttp.status, 200, 'http://localhost:80 vs LOCALHOST must be normalized as same-origin')
+
+    const okUpperHttps = makeFakeRes()
+    await saveRoute.handler(makeFakePostReq({
+      headers: {
+        'x-deals-butler-intent': 'save-archetype-override',
+        host: 'Example.COM',
+        origin: 'https://example.com:443',
+      },
+      body: validBody,
+    }), okUpperHttps, owner)
+    assert.equal(okUpperHttps.status, 200, 'https://example.com:443 vs Example.COM must be normalized as same-origin')
+
+    const badPort = makeFakeRes()
+    await saveRoute.handler(makeFakePostReq({
+      headers: {
+        'x-deals-butler-intent': 'save-archetype-override',
+        host: 'localhost:80',
+        origin: 'http://localhost:8080',
+      },
+      body: validBody,
+    }), badPort, owner)
+    assert.equal(badPort.status, 403)
+    assert.equal(badPort.json().code, 'ORIGIN_MISMATCH')
+
+    const noOriginNone = makeFakeRes()
+    await saveRoute.handler(makeFakePostReq({
+      headers: {
+        'x-deals-butler-intent': 'save-archetype-override',
+        origin: '',
+        'sec-fetch-site': 'none',
+      },
+      body: validBody,
+    }), noOriginNone, owner)
+    assert.equal(noOriginNone.status, 403)
+    assert.equal(noOriginNone.json().code, 'ORIGIN_REQUIRED')
+
+    // Missing Origin must fail closed even when Sec-Fetch-Site claims same-origin.
+    const noOriginSameOrigin = makeFakeRes()
+    await saveRoute.handler(makeFakePostReq({
+      headers: {
+        'x-deals-butler-intent': 'save-archetype-override',
+        origin: '',
+        'sec-fetch-site': 'same-origin',
+      },
+      body: validBody,
+    }), noOriginSameOrigin, owner)
+    assert.equal(noOriginSameOrigin.status, 403)
+    assert.equal(noOriginSameOrigin.json().code, 'ORIGIN_REQUIRED')
+
+    // Malformed Origin (userinfo/path/query/hash) and malicious Host authority must be rejected.
+    for (const badOrigin of [
+      'http://user:pass@localhost',
+      'http://localhost/evil',
+      'http://localhost?x=1',
+      'http://localhost#frag',
+    ]) {
+      const r = makeFakeRes()
+      await saveRoute.handler(makeFakePostReq({
+        headers: { 'x-deals-butler-intent': 'save-archetype-override', host: 'localhost', origin: badOrigin },
+        body: validBody,
+      }), r, owner)
+      assert.equal(r.status, 403, `expected 403 for bad Origin ${badOrigin}`)
+      assert.equal(r.json().code, 'ORIGIN_INVALID')
+    }
+    for (const badHost of ['user@localhost', 'localhost/path', 'localhost?q=1', 'localhost#h', 'local host']) {
+      const r = makeFakeRes()
+      await saveRoute.handler(makeFakePostReq({
+        headers: { 'x-deals-butler-intent': 'save-archetype-override', host: badHost, origin: 'http://localhost' },
+        body: validBody,
+      }), r, owner)
+      assert.equal(r.status, 403, `expected 403 for bad Host ${badHost}`)
+      assert.equal(r.json().code, 'ORIGIN_MISMATCH')
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

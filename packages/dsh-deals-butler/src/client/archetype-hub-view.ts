@@ -31,25 +31,12 @@ import {
   type WorkflowOverrideEntry,
 } from '../engine/workflow/contract.ts'
 import { verdictToCode } from '../engine/i18n-codes.ts'
-import { formatEvidenceScopeLabel } from './helpers.ts'
+import type { ReactLike, TranslatorFn } from './client-types.ts'
+import { formatBpsCompactPct, formatBpsRoundedPct, formatEvidenceScopeLabel, formatTenths, type UiPrimitives } from './helpers.ts'
 import { copyTextWithFeedback } from './interaction-primitives.ts'
 
-interface TranslateFn {
-  (key: string): string
-}
-
-interface UiKit {
-  readonly h: (tag: unknown, props?: Record<string, unknown> | null, ...children: unknown[]) => unknown
-  readonly Badge: unknown
-  readonly Icon: unknown
-}
-
-interface ReactLike {
-  readonly useState: <T>(init: T | (() => T)) => [T, (next: T | ((prev: T) => T)) => void]
-  readonly useEffect?: (fn: () => void | (() => void), deps: readonly unknown[]) => void
-  readonly useMemo?: <T>(fn: () => T, deps: readonly unknown[]) => T
-  readonly useRef?: <T>(init: T) => { current: T }
-}
+type TranslateFn = TranslatorFn
+type UiKit = Pick<UiPrimitives, 'h' | 'Badge' | 'Icon'>
 
 type StudioPersistState =
   | { readonly status: 'idle' }
@@ -107,9 +94,9 @@ const ARCH_CLAUSES_EN_SUMMARY: Readonly<Record<string, string>> = Object.freeze(
 })
 
 function formatThresholdValue(value: number, unit: ThresholdRange['unit'], isEn: boolean): string {
-  if (unit === 'bps') return `${(value / 100).toFixed(value % 100 === 0 ? 0 : 2)}%`
+  if (unit === 'bps') return formatBpsCompactPct(value)
   if (unit === 'tenths-month') {
-    return `${(value / 10).toFixed(value % 10 === 0 ? 0 : 1)} ${isEn ? 'mo' : '个月'}`
+    return `${formatTenths(value, true)} ${isEn ? 'mo' : '个月'}`
   }
   if (unit === 'days') return `${value} ${isEn ? 'd' : '天'}`
   if (unit === 'years') return `${value} ${isEn ? 'yr' : '年'}`
@@ -240,7 +227,7 @@ export function parseThresholdInputDisplay(raw: string, range: ThresholdRange): 
     if (neg && range.min >= 0) return null
     const res = parsePercentInputToBps(neg ? trimmed.slice(1) : trimmed)
     if (!res.ok) return null
-    const bps = neg ? -res.value : res.value
+    const bps = neg && res.value !== 0 ? -res.value : res.value
     if (!Number.isSafeInteger(bps) || bps < range.min || bps > range.max) return null
     return bps
   }
@@ -937,7 +924,7 @@ export function createArchetypeHubView(React: ReactLike, ui: UiKit) {
             ),
             h('div', { className: 'dbt-studio-moq-grid dbt-tabular' },
               mfgSweep.scenarios.map((sc) => h('div', { key: String(sc.ratioBps), className: 'dbt-studio-moq-cell' },
-                h('div', { className: 'dbt-tv-meta' }, `${Math.round(sc.ratioBps / 100)}% · ${sc.orderQty}`),
+                h('div', { className: 'dbt-tv-meta' }, `${formatBpsRoundedPct(sc.ratioBps)} · ${sc.orderQty}`),
                 h('strong', null, formatCentsBig(sc.netProfitCents)),
                 h('div', { className: 'dbt-tv-meta' }, `${formatPrimaryMetricBig(sc.marginBps, 'bps', isEn)} · ${verdictLabelOf(sc.verdict, t)}`),
               )),

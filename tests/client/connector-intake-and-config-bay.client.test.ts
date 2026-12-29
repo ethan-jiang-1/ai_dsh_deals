@@ -199,11 +199,13 @@ test('Issue 02 Layer A: Layer 3 AI Concierge secret block, proposal dry-run + un
   assert.ok(cs.getSnapshot().pendingProposal, 'explicit loadDemoProposal populates read-only demo Change Proposal card')
   assert.equal(cs.getActiveSourceCount(), beforeActive)
   cs.confirmPendingProposal()
-  assert.equal(cs.getActiveSourceCount(), beforeActive + 1, 'confirming proposal adds source')
-  assert.equal(cs.getSnapshot().lastDryRunRows.length, 3, 'post-apply renders 3-row real snapshot dry-run')
+  assert.equal(cs.getActiveSourceCount(), beforeActive, 'demo preview template must NOT inflate active connected source count')
+  assert.equal(cs.getSnapshot().custom.find((c: { serverName: string; demoPreview?: boolean }) => c.serverName === 'yonyou_fin')?.demoPreview, true)
+  assert.equal(cs.getSnapshot().lastDryRunRows.length, 3, 'post-apply renders 3-row local snapshot preview')
   assert.equal(cs.getSnapshot().undoStack.length, 1)
   cs.undoLastChange()
   assert.equal(cs.getActiveSourceCount(), beforeActive, 'undo rolls back source count exactly')
+  assert.equal(cs.getSnapshot().custom.find((c: { serverName: string }) => c.serverName === 'yonyou_fin'), undefined)
 
   // Vendor read-only brief for no-API SMEs
   const brief = cs.generateVendorReadonlyBrief()
@@ -215,8 +217,8 @@ test('Issue 02 Layer A: Layer 3 AI Concierge secret block, proposal dry-run + un
   const hubReg = env.activeRegs().find((r) => r.opts.name === 'main' && r.opts.key === 'deals-config-hub')!
   const aiHtml = renderToStaticMarkup(React.createElement(hubReg.comp, { t: env.t }))
   assert.match(aiHtml, /data-testid="config-hub-return-btn"/)
-  assert.match(aiHtml, /AI 代配顾问/)
-  assert.match(aiHtml, /物理隔离/)
+  assert.match(aiHtml, /配置向导预览（演示样例）/)
+  assert.match(aiHtml, /本地静态预览/)
 
   for (const tab of ['systems', 'mapping', 'conflicts', 'firewall'] as const) {
     cs.setConfigTab(tab)

@@ -54,6 +54,8 @@ export type EvidenceCacheEntry =
     readonly snapshotVersion: string
     readonly evidenceId: string
     readonly scope?: string
+    readonly asOf?: string
+    readonly quarter?: string
     readonly requestId: number
   }
   | {
@@ -61,6 +63,8 @@ export type EvidenceCacheEntry =
     readonly snapshotVersion: string
     readonly evidenceId: string
     readonly scope?: string
+    readonly asOf?: string
+    readonly quarter?: string
     readonly data: unknown
   }
   | {
@@ -68,6 +72,8 @@ export type EvidenceCacheEntry =
     readonly snapshotVersion: string
     readonly evidenceId: string
     readonly scope?: string
+    readonly asOf?: string
+    readonly quarter?: string
     readonly error: string
     readonly errorCode?: string
   }
@@ -100,9 +106,9 @@ export interface SessionStoreState {
   snapshotVersion: string
   pendingHomeRevealAnchor: string | null
   sessions: Readonly<Record<string, SessionScopedState>>
+  sharedEvidenceByKey: Readonly<Record<string, EvidenceCacheEntry>>
   drafts: DealsDraftNote[]
   pendingSeedPrompts: Record<string, string>
-  pendingSeedDraftIds: Record<string, string>
   pendingSandboxPrefill: SandboxPrefillParams | null
   seamExtensions: CockpitSeamExtensions
   rightbarSubView: 'ledger' | 'files'

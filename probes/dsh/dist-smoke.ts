@@ -126,6 +126,49 @@ async function stopServer() {
   await stopProcessTree(server)
 }
 
+async function runPageProbeAsync(url: string, pageProbeTimeoutMs: number, outerTimeoutMs: number): Promise<void> {
+  // Keep parent event loop live so the running TGZ dsh web server's stdout/stderr pipes never block.
+  const child = spawn(process.execPath, ['probes/browser/page-smoke.ts', '--url', url], {
+    cwd: repoRoot,
+    env: {
+      ...process.env,
+      ...compileCacheEnv(),
+      DSH_HOME: home,
+      PAGE_SMOKE_TIMEOUT_MS: String(pageProbeTimeoutMs),
+    },
+    detached: process.platform !== 'win32',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  let out = ''
+  let errOut = ''
+  child.stdout?.setEncoding('utf8')
+  child.stderr?.setEncoding('utf8')
+  child.stdout?.on('data', (chunk: string) => { out += chunk })
+  child.stderr?.on('data', (chunk: string) => { errOut += chunk })
+  let timedOut = false
+  const outcome = await new Promise<{ status: number | null; signal: NodeJS.Signals | null; error?: Error }>((resolvePromise) => {
+    const timer = setTimeout(() => {
+      timedOut = true
+      void stopProcessTree(child)
+    }, outerTimeoutMs)
+    child.once('error', (err) => {
+      clearTimeout(timer)
+      resolvePromise({ status: null, signal: null, error: err })
+    })
+    child.once('close', (status, signal) => {
+      clearTimeout(timer)
+      resolvePromise({ status, signal })
+    })
+  })
+  if (outcome.error) throw new Error(`TGZ 页面探针无法启动：${outcome.error.message}`)
+  if (timedOut) {
+    throw new Error(`TGZ 页面探针超时（${outerTimeoutMs}ms）：\n${tail(out + errOut)}\n--- server ---\n${tail(serverText + serverError)}`)
+  }
+  if (outcome.status !== 0) {
+    throw new Error(`TGZ 页面探针失败（exit ${outcome.status}, signal ${String(outcome.signal)}）：\n${tail(out + errOut)}`)
+  }
+}
+
 async function main() {
   if (!existsSync(tgzPath)) throw new Error(`缺少发布暂存 TGZ：${tgzPath}；先运行 pnpm build:dist`)
   if (!Number.isFinite(timeoutMs) || timeoutMs < 10_000) throw new Error('DIST_SMOKE_TIMEOUT_MS 必须是 >= 10000 的有限正数毫秒')
@@ -178,21 +221,7 @@ async function main() {
   })
 
   const pageProbeTimeoutMs = Math.max(1_000, timeoutMs - Math.min(10_000, Math.floor(timeoutMs * 0.2)))
-  const pageProbe = spawnSync(process.execPath, ['probes/browser/page-smoke.ts', '--url', url], {
-    cwd: repoRoot,
-    env: {
-      ...process.env,
-      ...compileCacheEnv(),
-      DSH_HOME: home,
-      PAGE_SMOKE_TIMEOUT_MS: String(pageProbeTimeoutMs),
-    },
-    encoding: 'utf8',
-    timeout: timeoutMs,
-  })
-  if (pageProbe.error) throw new Error(`TGZ 页面探针无法启动：${pageProbe.error.message}`)
-  if (pageProbe.status !== 0) {
-    throw new Error(`TGZ 页面探针失败（exit ${pageProbe.status}）：\n${tail(pageProbe.stdout + pageProbe.stderr)}`)
-  }
+  await runPageProbeAsync(url, pageProbeTimeoutMs, timeoutMs)
 
   await stopServer()
   server = undefined

@@ -32,6 +32,8 @@ import type {
   LedgerSourceKind,
   LedgerSourceSummary,
 } from './cockpit-seams.ts'
+import type { ClientHostContextLike, HomeSnapshot } from './client-types.ts'
+import type { SessionStore } from './session-store/index.ts'
 import { isEnglishTranslator } from './handoff-prompts.ts'
 
 export const BOSS_BANNED_JARGON: readonly string[] = Object.freeze([
@@ -124,6 +126,7 @@ interface CustomMcpBase {
   serverName: string
   displayName: string
   inherited?: boolean
+  demoPreview?: boolean
   tools: Array<{ name: string; description: string }>
 }
 
@@ -238,20 +241,20 @@ interface RpcAnswer<T = unknown> {
   readonly error?: RpcErrorPayload
 }
 
-interface BundleInfoLike {
+interface BundleInfo {
   readonly name?: unknown
   readonly installed?: unknown
   readonly availability?: unknown
   readonly enabled?: unknown
 }
 
-interface ChangeResultLike {
+interface ChangeResult {
   readonly application?: string
   readonly restartReason?: string
   readonly error?: { readonly diagnostic?: string }
 }
 
-interface RemoteServerRowLike {
+interface RemoteServerRow {
   readonly id?: unknown
   readonly name?: unknown
   readonly transport?: unknown
@@ -266,10 +269,10 @@ interface RemoteServerRowLike {
 interface WatchServersPayload {
   readonly available?: boolean
   readonly revision?: unknown
-  readonly servers?: readonly RemoteServerRowLike[]
+  readonly servers?: readonly RemoteServerRow[]
 }
 
-interface ConnectorAccountRowLike {
+interface ConnectorAccountRow {
   readonly key?: unknown
   readonly packageName?: unknown
   readonly display?: {
@@ -281,10 +284,10 @@ interface ConnectorAccountRowLike {
 }
 
 interface WatchAccountsPayload {
-  readonly accounts?: readonly ConnectorAccountRowLike[]
+  readonly accounts?: readonly ConnectorAccountRow[]
 }
 
-interface McpProbeValueLike {
+interface McpProbeValue {
   readonly ok?: boolean
   readonly message?: unknown
   readonly stage?: unknown
@@ -293,18 +296,18 @@ interface McpProbeValueLike {
   readonly truncated?: boolean
 }
 
-interface AsyncStreamLike<T = unknown> {
+interface AsyncStream<T = unknown> {
   readonly [Symbol.asyncIterator]?: () => AsyncIterator<T>
   readonly dispose?: () => void
 }
 
 interface RemotePluginManagerService {
-  listBundles?: (input: { names: string[] }) => Promise<RpcAnswer<readonly BundleInfoLike[]>>
-  setBundleEnabled?: (name: string, enabled: boolean) => Promise<RpcAnswer<ChangeResultLike>>
+  listBundles?: (input: { names: string[] }) => Promise<RpcAnswer<readonly BundleInfo[]>>
+  setBundleEnabled?: (name: string, enabled: boolean) => Promise<RpcAnswer<ChangeResult>>
 }
 
 interface RemoteConnectorsService {
-  watchServers?: (signal?: AbortSignal) => AsyncStreamLike<RpcAnswer<WatchServersPayload> | WatchServersPayload>
+  watchServers?: (signal?: AbortSignal) => AsyncStream<RpcAnswer<WatchServersPayload> | WatchServersPayload>
   listServers?: () => Promise<RpcAnswer<WatchServersPayload>>
   saveServer?: (draft: Record<string, unknown>, revision: string, id: string | undefined) => Promise<RpcAnswer<unknown>>
   setServerEnabled?: (id: string, enabled: boolean, revision: string) => Promise<RpcAnswer<unknown>>
@@ -312,11 +315,11 @@ interface RemoteConnectorsService {
 }
 
 interface RemoteConnectorAccountsService {
-  watch?: (signal?: AbortSignal) => AsyncStreamLike<RpcAnswer<WatchAccountsPayload> | WatchAccountsPayload>
+  watch?: (signal?: AbortSignal) => AsyncStream<RpcAnswer<WatchAccountsPayload> | WatchAccountsPayload>
 }
 
 interface RemoteMcpManagerService {
-  probe?: (serverName: string, signal?: AbortSignal) => Promise<RpcAnswer<McpProbeValueLike>>
+  probe?: (serverName: string, signal?: AbortSignal) => Promise<RpcAnswer<McpProbeValue>>
 }
 
 interface RemoteServiceBag {
@@ -326,39 +329,21 @@ interface RemoteServiceBag {
   connectorAccounts: RemoteConnectorAccountsService | null
 }
 
-interface BoundLayoutLike {
-  readonly panelInfo?: { readonly getSnapshot?: () => { readonly activePanelId?: string | null } }
-  readonly selectPanel?: (panelId: string | null) => void
-}
-
-interface InjectScopeLike {
+type BoundLayout = NonNullable<ClientHostContextLike['layout']>
+interface InjectScope {
   readonly get?: (key: string) => unknown
   readonly remote?: UnknownRecord
   readonly effect?: (fn: () => unknown, label?: string) => unknown
 }
-
-interface InjectHandleLike {
+interface InjectHandle {
   readonly dispose?: () => unknown
 }
-
-interface ConnectorContextLike {
-  readonly layout?: BoundLayoutLike | null
-  readonly get?: (key: string) => unknown
-  readonly inject?: (keys: string[], cb: (scope: InjectScopeLike) => unknown) => InjectHandleLike | (() => void) | unknown
-  readonly effect?: (fn: () => unknown, label?: string) => unknown
-  readonly [key: string]: unknown
+type ConnectorContext = Omit<ClientHostContextLike, 'layout' | 'inject'> & {
+  readonly layout?: BoundLayout | null
+  readonly inject?: (keys: string[], cb: (scope: InjectScope) => unknown) => InjectHandle | (() => void) | unknown
 }
 
-interface SnapshotCollectionItemLike {
-  readonly contractId?: unknown
-  readonly customer?: unknown
-  readonly dueDate?: unknown
-  readonly outstandingCents?: unknown
-  readonly overdue?: unknown
-  readonly overdueDays?: unknown
-}
-
-interface SnapshotConflictSourceLike {
+interface SnapshotConflictSource {
   readonly label?: unknown
   readonly amountCents?: unknown
   readonly stage?: unknown
@@ -366,35 +351,28 @@ interface SnapshotConflictSourceLike {
   readonly verified?: unknown
 }
 
-interface SnapshotRemoteConflictLike {
+interface SnapshotRemoteConflict {
   readonly id?: unknown
   readonly dealId?: unknown
   readonly dealName?: unknown
-  readonly localSource?: SnapshotConflictSourceLike
-  readonly remoteSource?: SnapshotConflictSourceLike
+  readonly localSource?: SnapshotConflictSource
+  readonly remoteSource?: SnapshotConflictSource
 }
 
-interface SnapshotWowChangeLike {
-  readonly opportunityId?: unknown
-  readonly name?: unknown
-  readonly fromCents?: unknown
-  readonly toCents?: unknown
-  readonly fromStage?: unknown
-  readonly toStage?: unknown
-}
+type RawCollectionSlice = Partial<Record<keyof HomeSnapshot['overview']['collections']['items'][number], unknown>>
+type RawWowChangeSlice = Partial<Record<keyof HomeSnapshot['overview']['weekOverWeek']['changes'][number], unknown>>
 
-export interface HostSnapshotLike {
+export type HostSnapshotLike = UnknownRecord & Partial<Pick<HomeSnapshot, 'asOf'>> & {
   readonly ok?: boolean
-  readonly asOf?: unknown
   readonly overview?: {
-    readonly collections?: { readonly items?: readonly SnapshotCollectionItemLike[] }
+    readonly collections?: { readonly items?: readonly RawCollectionSlice[] }
     readonly weekOverWeek?: {
       readonly baselineCapturedAt?: unknown
-      readonly changes?: readonly SnapshotWowChangeLike[]
+      readonly changes?: readonly RawWowChangeSlice[]
     }
     readonly [key: string]: unknown
   }
-  readonly remoteCache?: { readonly conflicts?: readonly SnapshotRemoteConflictLike[]; readonly [key: string]: unknown }
+  readonly remoteCache?: { readonly conflicts?: readonly SnapshotRemoteConflict[]; readonly [key: string]: unknown }
   readonly hybridSources?: {
     readonly configured?: unknown
     readonly hasMapping?: unknown
@@ -403,19 +381,9 @@ export interface HostSnapshotLike {
     readonly allowlistedMcpCount?: unknown
     readonly [key: string]: unknown
   }
-  readonly [key: string]: unknown
 }
 
-interface FusionSnapshotLike {
-  readonly shellMode?: 'standalone' | 'shared'
-  readonly snapshot?: HostSnapshotLike | null
-  readonly hybridSources?: HostSnapshotLike['hybridSources']
-}
-
-interface FusionStoreLike {
-  readonly getSnapshot?: () => FusionSnapshotLike | null | undefined
-  readonly setSeamExtensions?: (ext: CockpitSeamExtensions) => void
-}
+type FusionStoreRef = Partial<Pick<SessionStore, 'getSnapshot' | 'setSeamExtensions'>>
 
 function asUnknownRecord(value: unknown): UnknownRecord | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -733,8 +701,8 @@ function buildDemoYonyouProposal(t?: (k: string) => string): AiProposalCard {
   return {
     id: 'prop-yonyou-ro',
     serverName: 'yonyou_fin',
-    title: trOr('bayAiProposalTitle', '用友财务 · 只读回款查询方案'),
-    summary: trOr('bayAiProposalSummary', '仅开启 3 项只读查询，自动拦下全部修改/删除/付款动作；生效后立刻试拉 3 条真数验货。'),
+    title: trOr('bayAiProposalTitle', '配置向导示例 · 只读回款查询模板'),
+    summary: trOr('bayAiProposalSummary', '静态演示模板（未连接真实外部系统，也未调用实时大模型）：展示 3 项只读查询与写操作拦截清单，确认后仅以本地回款快照做界面预览。'),
     readOnlyTools: ['query_receivables', 'list_invoices', 'get_ar_summary'],
     blockedWriteTools: ['create_voucher', 'approve_payment', 'delete_entry'],
     transport: 'streamable-http',
@@ -765,8 +733,8 @@ function initialState(): ConnectorOverlayState {
       {
         id: 'ai-welcome',
         role: 'assistant',
-        text: '告诉我你想接入什么资料，或直接贴上对方的说明。我只在独立配置会话里工作，不读任何客户群聊或邮件；生成的方案须你亲手点确认才会生效。',
-        ts: '09:40',
+        text: '这是配置向导预览（演示样例）：不会调用实时大模型，也不读取群聊/邮件或连接真实外部系统。你可以在本地测试明文密钥拦截，并展开下方只读模板预览。',
+        ts: '',
       },
     ],
     aiSecretError: null,
@@ -777,7 +745,7 @@ function initialState(): ConnectorOverlayState {
     undoStack: [],
     vendorBriefVisible: false,
     addFormError: null,
-    lastSyncedAt: '09:44',
+    lastSyncedAt: '',
     runtimeState: { kind: 'idle' },
     rpcStatus: 'idle',
     rpcError: null,
@@ -795,7 +763,7 @@ export function extractRealDryRunRows(
   locale: 'zh' | 'en' = 'zh',
 ): DryRunVerificationRow[] {
   const isEn = locale === 'en'
-  const items: readonly SnapshotCollectionItemLike[] = Array.isArray(snapshot?.overview?.collections?.items)
+  const items: readonly RawCollectionSlice[] = Array.isArray(snapshot?.overview?.collections?.items)
     ? snapshot.overview.collections.items
     : []
   if (items.length > 0) {
@@ -1050,7 +1018,7 @@ function hybridSourcesFingerprint(hs: NonNullable<HostSnapshotLike['hybridSource
   ].join('|')
 }
 
-export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null | undefined) {
+export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null | undefined) {
   let state = initialState()
   const listeners = new Set<() => void>()
   const emit = () => {
@@ -1166,7 +1134,7 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
   }
 
   let currentT: (k: string) => string = (k) => k
-  let boundLayout: BoundLayoutLike | null = null
+  let boundLayout: BoundLayout | null = null
   let configHubMounted = false
   const remoteServices: RemoteServiceBag = {
     pluginManager: null,
@@ -1179,8 +1147,8 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
   let lastHybridKey = ''
   let unitConfirmedByUser = false
   let syncing = false
-  function hydrateFromHostSnapshot(snap: FusionSnapshotLike | null | undefined) {
-    const hs = snap?.snapshot?.hybridSources ?? snap?.hybridSources
+  function hydrateFromHostSnapshot(snap: ReturnType<SessionStore['getSnapshot']> | null | undefined) {
+    const hs = snap?.snapshot?.hybridSources
     if (!hs || typeof hs !== 'object') {
       // BUG-412: a missing/errored host snapshot must not leave a stale summary behind.
       if (state.hybridSources !== null) {
@@ -1295,7 +1263,7 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
   }
 
   async function readFirstStreamFrame(
-    iterable: AsyncStreamLike | null | undefined,
+    iterable: AsyncStream | null | undefined,
     ctrl: AbortController | undefined,
     timeoutMs = 4000,
   ): Promise<UnknownRecord | null> {
@@ -1397,7 +1365,7 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
       listeners.add(fn)
       return () => { listeners.delete(fn) }
     },
-    bindContext(ctx: ConnectorContextLike | null | undefined) {
+    bindContext(ctx: ConnectorContext | null | undefined) {
       boundLayout = ctx?.layout ?? null
       for (const dispose of remoteScopeDisposers.splice(0)) {
         try { dispose() } catch { /* noop */ }
@@ -1413,7 +1381,7 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
         field: K,
       ) => {
         try {
-          const handle = injectFn([serviceKey], (scope: InjectScopeLike) => {
+          const handle = injectFn([serviceKey], (scope: InjectScope) => {
             let svc: RemoteServiceBag[K] = null
             try {
               const raw = scope?.get?.(serviceKey) ?? scope?.remote?.[field] ?? null
@@ -1449,8 +1417,8 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
           })
           if (typeof handle === 'function') {
             remoteScopeDisposers.push(handle as () => void)
-          } else if (handle && typeof handle === 'object' && 'dispose' in handle && typeof (handle as InjectHandleLike).dispose === 'function') {
-            remoteScopeDisposers.push(() => { void (handle as InjectHandleLike).dispose?.() })
+          } else if (handle && typeof handle === 'object' && 'dispose' in handle && typeof (handle as InjectHandle).dispose === 'function') {
+            remoteScopeDisposers.push(() => { void (handle as InjectHandle).dispose?.() })
           }
         } catch {
           remoteServices[field] = null
@@ -1569,7 +1537,7 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
               const answer = await pm.listBundles({ names })
               if (answer?.ok && Array.isArray(answer.value)) {
                 anyOk = true
-                const byName = new Map<string, BundleInfoLike>(
+                const byName = new Map<string, BundleInfo>(
                   answer.value.map((b) => [String(b?.name ?? ''), b]),
                 )
                 // A local toggle that happened while this listBundles was in flight wins over its stale reply.
@@ -1609,7 +1577,7 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
           }
 
           const READY_REMOTE_SERVER_STATES = new Set(['ready', 'connected', 'running', 'on', 'ok', 'active'])
-          const mapRemoteServerRows = (rows: readonly RemoteServerRowLike[]): CustomMcpItem[] => {
+          const mapRemoteServerRows = (rows: readonly RemoteServerRow[]): CustomMcpItem[] => {
             // BUG-415: rows are identified by id, not serverName — duplicate names must not share tools.
             const prevById = new Map(state.custom.map((item) => [item.id, item]))
             return rows.map((srv): CustomMcpItem => {
@@ -1666,7 +1634,7 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
               if (rawVal && rawVal.available) {
                 anyOk = true
                 workingRevision = String(rawVal.revision ?? '')
-                const servers = Array.isArray(rawVal.servers) ? rawVal.servers as readonly RemoteServerRowLike[] : []
+                const servers = Array.isArray(rawVal.servers) ? rawVal.servers as readonly RemoteServerRow[] : []
                 const remoteCustom = mapRemoteServerRows(servers)
                 state = {
                   ...state,
@@ -1713,7 +1681,7 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
                 anyOk = true
                 const nextAccounts: Record<string, ConnectorAccountSummary> = {}
                 for (const rawEntry of rawVal.accounts) {
-                  const entry = rawEntry as ConnectorAccountRowLike
+                  const entry = rawEntry as ConnectorAccountRow
                   const key = String(entry?.packageName ?? entry?.key ?? '').trim()
                   if (key === '') continue
                   // Real DSH 0.3.0-rc.4 ConnectorAccountEntry wire contract: display.phase + LocalizedText
@@ -2333,15 +2301,15 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
         id: `u-${Date.now()}`,
         role: 'user',
         text,
-        ts: '09:45',
+        ts: '',
       }
       const replyMsg: AiConciergeMessage = {
         id: `a-${Date.now() + 1}`,
         role: 'assistant',
         text: isEn
-          ? 'Request received. I prepared the read-only proposal card below without reading any chats or emails. Review it and click "Confirm & apply" to activate.'
-          : '已收到需求。我已按只读边界为你核对并准备下方方案卡（未读取任何群聊/邮件），请核对无误后点击「确认生效」。',
-        ts: '09:45',
+          ? 'Static demo wizard preview (no live LLM or remote connection): input passed local secret checks, and the sample read-only configuration template is shown below for preview only.'
+          : '静态演示向导预览（未调用实时大模型，未连接远程系统）：输入已通过本地密钥拦截检查，下方仅展开只读配置模板样例供预览。',
+        ts: '',
       }
       state = {
         ...state,
@@ -2356,7 +2324,7 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
       const prop = state.pendingProposal
       if (!prop || prop.status === 'applied') return
       const isEn = isEnglishTranslator(currentT)
-      const displayName = isEn ? 'Yonyou Finance (read-only)' : '用友财务（只读）'
+      const displayName = isEn ? 'Yonyou Finance (demo preview · not connected)' : '用友财务（演示预览 · 未实际连接）'
       const newItem: CustomMcpItem = {
         id: `custom-${prop.serverName}`,
         serverName: prop.serverName,
@@ -2364,20 +2332,21 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreLike | null 
         transport: prop.transport,
         url: prop.endpoint,
         credentialRef: prop.credentialRef,
-        enabled: true,
-        phase: 'connected',
-        enabledForTurn: true,
+        enabled: false,
+        demoPreview: true,
+        phase: 'disconnected',
+        enabledForTurn: false,
         tools: [
-          ...prop.readOnlyTools.map((name) => ({ name, description: 'Read-only query' })),
-          ...prop.blockedWriteTools.map((name) => ({ name, description: 'Blocked write operation' })),
+          ...prop.readOnlyTools.map((name) => ({ name, description: 'Read-only query (demo template)' })),
+          ...prop.blockedWriteTools.map((name) => ({ name, description: 'Blocked write operation (demo template)' })),
         ],
       }
       const rows = extractRealDryRunRows(fusionStore?.getSnapshot?.()?.snapshot, isEn ? 'en' : 'zh')
       const undoEntry: UndoStackEntry = {
         id: `undo-${Date.now()}`,
-        label: isEn ? `Connected ${displayName}` : `接入 ${newItem.displayName}`,
+        label: isEn ? `Previewed ${displayName}` : `预览模板 ${newItem.displayName}`,
         serverName: prop.serverName,
-        at: '09:46',
+        at: '',
         ...(prop.serverName === 'yonyou_fin' ? { actionCode: 'connected-yonyou-ro' as const } : {}),
       }
       state = {

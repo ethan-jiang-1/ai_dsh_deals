@@ -500,7 +500,7 @@ export const STORY_CHARTERS: readonly StoryCharter[] = Object.freeze([
     steps: [
       '打开首页对比 snapshot.health.opportunities 与 snapshot.dealBoard.deals 的商机覆盖一致性',
       '打开 DataDrawer 与 ConfigHub Lineage 页检查是否暴露 dealBoard.unknowns',
-      '在 ConfigHub Sources 页审计 21 词零黑话，在 Advanced AI 代配顾问发送含明文密钥文本验证本地拦截',
+      '在 ConfigHub Sources 页审计 21 词零黑话，在 Advanced 配置向导预览（演示样例）发送含明文密钥文本验证本地拦截',
       '切换到 IT 控制台 4 个标签（systems/mapping/conflicts/firewall）核验冲突与防火墙呈现',
     ],
     user_visible_oracle: 'health 与 dealBoard 对映射 .xlsx 商机覆盖一致（不静默丢单）；Sources 零黑话；AI 代配拦截明文密钥；DataDrawer/Lineage 诚实展示 dealBoard 未知项',

@@ -1,19 +1,19 @@
 ---
-status: 待落地
+status: 已结
 opened: 2026-12-29
 ---
 
 # Wave 1B：客户端 / Host 现存缺陷修复、单源证据 Hook 与规范线型契约
 
-> 立卡：2026-12-29 ｜ 状态：待落地 ｜ 类型：Feature ｜ 结论倾向：现在做 ｜ 可关闭：否
+> 立卡：2026-12-29 ｜ 状态：已结 ｜ 类型：Feature ｜ 结论倾向：现在做 ｜ 可关闭：是
 
-去向：proposed — 落地后并入 `notes/implemented/architecture/2026-12-29-what-and-eval-root-mechanics-reset.md`（支撑研究：[what-and-eval-root-mechanics-reset](../research/what-and-eval-root-mechanics-reset/README.md) · [取证总账 Part C & D](../research/what-and-eval-root-mechanics-reset/2026-12-29-forensic-evidence-ledger.md)）
+去向：implemented — 持久决定将于 Wave 2 并入 `notes/implemented/architecture/2026-12-29-what-and-eval-root-mechanics-reset.md`（支撑研究：[what-and-eval-root-mechanics-reset](../../research/what-and-eval-root-mechanics-reset/README.md) · [取证总账 Part C & D](../../research/what-and-eval-root-mechanics-reset/2026-12-29-forensic-evidence-ledger.md)）
 
 **问题与期望结果：** `HEAD = 4943dd6` 的客户端与 Host 存在 Round 4 B1-3 新引入的 **P0 条件 Hook 崩溃**、多项 `session-store` 竞态/永久锁死、`cockpit-dock` 幻影 `archetypeId` 导致自定义条款全错标为 `fixed.terms`、4 套并行证据加载器、96 个 `src/client/` `*Like` 影子接口（全仓 165 个）、`host/index.ts` 点证据重扫全盘与大小写敏感 Origin 校验、21 份假 `client-hooks.ts` 测试，以及 L3「AI 代配顾问」假桩的诚实标注问题。本卡一次打穿客户端/Host 单源底座并做首批真 `Replace, Don't Layer` 测试替换。
 
 ## 已知与未决
 
-- **Blocked by:** [01 快速诚实闭环与反剧场门禁](../_archived/settled_issues/2026-12-29-01-fast-honest-loop-and-anti-goodhart-gates.md)（Wave 1B — **与 Issues 02 / 04 文件归属互斥，可并行**）。
+- **Blocked by:** [01 快速诚实闭环与反剧场门禁](2026-12-29-01-fast-honest-loop-and-anti-goodhart-gates.md)（已结 `16f3143`）。
 - **文件归属（与 02/04 零重叠）：** `packages/dsh-deals-butler/src/client/**`、`packages/dsh-deals-butler/src/host/**`、`packages/dsh-deals-butler/src/engine/home.ts`（仅导出规范浏览器安全类型 `export type HomeSnapshot`，避免与 Issue 02 撞车）、`tests/client/**`、`tests/host/**`。
 - **与 Issue 04 的细微衔接：** L3「AI 代配顾问」假桩（`connector-model.ts` 硬编码 `09:45` 用友假提案与假连接状态）位于 `src/client/`，归本卡诚实重标为「配置向导预览（演示样例）」并去除伪造实时聊天/远程试跑假象，避免与 Issue 04 抢改 `src/client/`。
 - **授权边界：** 常规源码与测试修改；严守零外部运行时 npm 依赖、client 从 `window.__ModuleLoader__` 取 `react`、禁写全局 `~/.dsh`、禁改 `presets/deals.patch.yml`。
@@ -80,15 +80,92 @@ opened: 2026-12-29
 
 ## 落地记录
 
-- 准备就绪：2026-12-29（等待 Issue 01 落地及用户确认 A2 原子提交授权后，与 Issues 02 / 04 并行启动）。
-- 预期触及面：`packages/dsh-deals-butler/src/client/**`、`src/host/**`、`src/engine/home.ts`（仅类型导出）、`tests/{client,host}/**`。
+- 落地日期：2026-12-29（基线 `b54d078`，Commit 3）。
+- 量化收益：
+  - 删除 `src/client/evidence-load.ts`；新增单一非条件 `session-store/lib/use-evidence.ts`（覆盖全部 4 处加载器，含匿名/看板作用域 `sharedEvidenceByKey`）。
+  - `src/client/` `*Like` AST 声明 **`96 → 22`**（净删类型声明 **`-15`**，非纯重命名：`HomeSnapshot` 直引 `engine/home.ts` 并接入 `cockpit-dock`/`connector-model`/`index`/`session-desk-view` 4 个真实消费者，顺手暴露并修复 5 处契约漂移）；`src/client/` 浮点金额/比例格式化 **`0`**。
+  - 真 `Replace, Don't Layer` 测试替换：净删 **7 份**测试文件（`testFiles: 203 → 196`），`client-hooks.ts` 消费测试 **`21 → 12`**（冻结 `MAX_CLIENT_HOOKS_TEST_FILES = 12`），`tests/` `AnyKeyword` **`1,734 → 1,580`**（`-154`，冻结 `MAX_TESTS_EXPLICIT_ANY = 1580`）；`CONSOLIDATED_GUARD_REDIRECTS` 与 `ARCHIVED_MOVED_PATHS` 同步登记。
+- 关键修复：P0 #1（无条件 `useEvidence` + 上下文切换自动重置重试）、P1 #10 & P2 #5（`inflight.waiters` 隔离、`.catch()` 中断守卫、`abortInflight()`、错误不锁 `ensureLoaded`、`forceRefresh` 响应新 URL、`focusAnchorVersion`、按 `snapshotVersion` 裁剪缓存、`inflightEvidence` 并发合并与 `finally` 清理、`fetchFn` ref 防循环、单源 `pendingSeedDraftId`）、P1 #11（`cockpit-dock.ts` 映射全部 7 个规范 `DEAL_ARCHETYPE_IDS`）、P2 #12 & Host（`host/index.ts` `scope=session` RAM O(1) 快路径 + `normalizeAuthority`/`checkSameOriginPost` 拒 userinfo/path/query/无 `Origin` 请求；`copiedBrief`、`buildRoughQuote` 返 `null`、`runInlinePreset` 传 `historyBaseline`、`config-hub-view` 保留 `?asOf`/`?quarter`、`session-fusion` 依赖/定时器/空 prompt、`roundHundredthsToInt` 安全整数守卫、`-0→0`、L3 诚实重标为「配置向导预览（演示样例）」并清假时间戳）。
+- 额外根因修复：`probes/dsh/dist-smoke.ts` 将阻塞式 `spawnSync` 改为异步 `runPageProbeAsync`（防止冻结父进程 `dsh web` 管道排水导致 `ETIMEDOUT`），修复后即使在 `loadavg: 36.32` 下也 `66.37s` 稳定通过。
+- 实测验证（全部 exit 0）：`pnpm typecheck` + `pnpm build` + `pnpm test:nobuild` **`1352/1352`（`51.65s`）**、`pnpm verify`（`13.94s` @ `loadavg 36`）、`pnpm gate:negative` **`112/112`（`48.7s` @ `loadavg 36`）**、`pnpm check:runtime:nobuild`（`123.55s`，含 `page-smoke`/`page-states`/`v2-page-e2e`/`interaction-invariants 36.1s`）、`pnpm build:dist:nobuild`（`4.60s`，197 文件）、`node probes/dsh/dist-smoke.ts`（`66.37s` @ `loadavg 36`）。
+- 禁止改动核对：`git diff b54d078 -- AGENTS.md packages/dsh-deals-butler/presets/deals.patch.yml` 为空。
+
+审查：通过 — 独立 Fresh-Context `Spec ∥ Standards` 双轴审查首轮检出 5/4 项 P1（`host/index.ts` `new URL()` 畸形 authority/Origin、`snapshot-lifecycle.ts` 中断竞态、`session-slices.ts`/`use-evidence.ts` 并发去重/裁剪/`fetchFn` 循环、`cockpit-dock.ts` 幻影 `archetypeId`、`54/74` 重命名与 `HomeSnapshot` 零消费、`roundHundredthsToInt` 安全整数、遗漏 `BUG-*` 用例与 `(c: any)`）全部修复；Delta 复核 **`PASS`（0 open P1s）**。
+
+```json issue-evidence
+{
+  "changes": [
+    "checks/lib/shared-markdown.ts",
+    "checks/rules/test-architecture.ts",
+    "docs/verification/current-verification.json",
+    "packages/dsh-deals-butler/src/client/action-card-view.ts",
+    "packages/dsh-deals-butler/src/client/archetype-hub-view.ts",
+    "packages/dsh-deals-butler/src/client/client-types.ts",
+    "packages/dsh-deals-butler/src/client/cockpit-dock.ts",
+    "packages/dsh-deals-butler/src/client/config-bay-view.ts",
+    "packages/dsh-deals-butler/src/client/config-hub-view.ts",
+    "packages/dsh-deals-butler/src/client/connector-model.ts",
+    "packages/dsh-deals-butler/src/client/customization-view.ts",
+    "packages/dsh-deals-butler/src/client/deal-board-view.ts",
+    "packages/dsh-deals-butler/src/client/deal-brief-drawer.ts",
+    "packages/dsh-deals-butler/src/client/deal-command-ui.ts",
+    "packages/dsh-deals-butler/src/client/evidence-load.ts",
+    "packages/dsh-deals-butler/src/client/evidence-workbench.ts",
+    "packages/dsh-deals-butler/src/client/helpers.ts",
+    "packages/dsh-deals-butler/src/client/index.ts",
+    "packages/dsh-deals-butler/src/client/locales.ts",
+    "packages/dsh-deals-butler/src/client/sandbox-view.ts",
+    "packages/dsh-deals-butler/src/client/session-bridge.ts",
+    "packages/dsh-deals-butler/src/client/session-desk-view.ts",
+    "packages/dsh-deals-butler/src/client/session-fusion.ts",
+    "packages/dsh-deals-butler/src/client/session-store/index.ts",
+    "packages/dsh-deals-butler/src/client/session-store/lib/session-slices.ts",
+    "packages/dsh-deals-butler/src/client/session-store/lib/snapshot-lifecycle.ts",
+    "packages/dsh-deals-butler/src/client/session-store/lib/types.ts",
+    "packages/dsh-deals-butler/src/client/session-store/lib/use-evidence.ts",
+    "packages/dsh-deals-butler/src/client/toolview.ts",
+    "packages/dsh-deals-butler/src/host/index.ts",
+    "probes/dsh/dist-smoke.ts",
+    "probes/e2e/charters.ts",
+    "tests/README.md",
+    "tests/client/boss-brief-and-sandbox.client.test.ts",
+    "tests/client/configbay-and-command-state.client.test.ts",
+    "tests/client/connector-intake-and-config-bay.client.test.ts",
+    "tests/client/dsh-bridge.client.test.ts",
+    "tests/client/en-locale-and-a11y-contracts.client.test.ts",
+    "tests/client/executive-cockpit-seams.client.test.ts",
+    "tests/client/session-store.client.test.ts",
+    "tests/client/view-render.client.test.ts",
+    "tests/host/host-route.host.test.ts"
+  ],
+  "criteria": [
+    { "criterion": "AC-1 P0 #1 单一非条件 useEvidence Hook 与零条件 Hook", "result": "pass", "evidence": "session-store/lib/use-evidence.ts + 删除 evidence-load.ts + view-render.client.test.ts 单实例切换测试 + client-contracts 9 规则绿" },
+    { "criterion": "AC-2 P1 #10 & P2 #5（全部生命周期/缓存/pendingSeedDraftId 竞态修复）", "result": "pass", "evidence": "snapshot-lifecycle.ts + session-slices.ts + tests/client/session-store.client.test.ts" },
+    { "criterion": "AC-3 P1 #11 & *Like 收敛（HomeSnapshot 真实接线、cockpit-dock 规范单型 ID）", "result": "pass", "evidence": "HomeSnapshot 4 真实消费者 + *Like 96->22（真删声明 -15）+ cockpit-dock.ts 全部 7 DEAL_ARCHETYPE_IDS" },
+    { "criterion": "AC-4 P2 #12 & Host 修复 & 客户端浮点清零 & L3 诚实重标", "result": "pass", "evidence": "host/index.ts O(1) RAM & 严格同源 + helpers.ts/locales.ts 纯 BigInt + connector-model.ts 预览重标 + tests/host/host-route.host.test.ts" },
+    { "criterion": "AC-5 真替换测试（净删测试文件 >0、client-hooks<=12、tests any 下压）", "result": "pass", "evidence": "净删 7 份测试文件（testFiles 203->196）、client-hooks 21->12、tests AnyKeyword 1734->1580" },
+    { "criterion": "AC-6 真浏览器与审查", "result": "pass", "evidence": "Fresh-Context Spec ∥ Standards + Delta PASS + 1352/1352 + verify + gate-negative 112/112 + check:runtime (含 probe:page/invariants) + async dist-smoke exit 0" }
+  ],
+  "gates": [
+    { "command": "pnpm typecheck && pnpm build && pnpm test:nobuild", "exit": 0 },
+    { "command": "pnpm verify", "exit": 0 },
+    { "command": "pnpm gate:negative", "exit": 0 },
+    { "command": "pnpm check:runtime:nobuild", "exit": 0 },
+    { "command": "pnpm build:dist:nobuild && node probes/dsh/dist-smoke.ts", "exit": 0 }
+  ],
+  "unverified": [
+    "真人最终视觉审美与可用性签收",
+    "真实企业远程 MCP 连接器（Layer B 独立授权门）"
+  ]
+}
+```
 
 ## 反例走查
 
-- **执行者：** 待派独立 Fresh-Context 只读双轴子代理（`Spec ∥ Standards`）于落地收口时执行。
-- **命令：** 待运行（`git diff` 对照本卡 AC + `CODING_STANDARDS.md`）。
-- **结果：** 待执行。
-- **发现：** 待执行。
+- **执行者：** 独立 Fresh-Context 只读 `research` 子代理（首轮 `7ac8330d` Spec、`a5992dcc` Standards；Delta `b0594b74`）。
+- **命令：** 静态源码全审 + `tsc` + 294/294 client+host 测试 + 集成后全门禁与真浏览器探针。
+- **结果：** 首轮检出 9 项实质 P1（含幻影 `archetypeId`、`HomeSnapshot` 零消费、`new URL()` userinfo 绕过、遗漏 `BUG-*` 用例）全部修复；Delta 复核 `PASS`（0 open P1s）。
+- **发现：** 集成阶段另抓获 `probes/dsh/dist-smoke.ts` 阻塞式 `spawnSync` 死锁根因并改为异步 `runPageProbeAsync`。低风险 P2（`DockSnapshot`/`DeskSnapshot` 冗余别名、同步抛错 `fetchFn`、`decorate(dec: any)`）留档不阻塞收口。
 - **未覆盖：** 真人视觉审美、真实企业远程 MCP 连接器。
 
 ## 关闭条件

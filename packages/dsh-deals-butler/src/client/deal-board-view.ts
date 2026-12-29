@@ -17,26 +17,11 @@ import type {
 import type { BoolCode } from '../engine/i18n-codes.ts'
 import { isEnglishTranslator } from './handoff-prompts.ts'
 import { isImeEnter } from './interaction-primitives.ts'
-import { formatCompactMoney, formatMoney, formatPct, safeIntOrNull } from './helpers.ts'
+import type { ReactLike, TranslatorFn } from './client-types.ts'
+import { formatBpsRoundedPct, formatCompactMoney, formatMoney, formatPct, safeIntOrNull, type UiPrimitives } from './helpers.ts'
 
-type TranslateFn = (key: string) => string
-type CreateElementFn = (
-  type: unknown,
-  props?: Record<string, unknown> | null,
-  ...children: unknown[]
-) => unknown
-
-interface ReactLike {
-  readonly createElement: CreateElementFn
-  readonly useState: <T>(init: T | (() => T)) => [T, (next: T | ((prev: T) => T)) => void]
-  readonly useMemo?: <T>(fn: () => T, deps: readonly unknown[]) => T
-}
-
-interface UiLike {
-  readonly h: CreateElementFn
-  readonly Badge: unknown
-  readonly Icon: unknown
-}
+type TranslateFn = TranslatorFn
+type UiLike = Pick<UiPrimitives, 'h' | 'Badge' | 'Icon'>
 
 export type QualifyOverridesMap = Readonly<Record<string, Readonly<Record<string, boolean>>>>
 
@@ -216,7 +201,7 @@ function dealOneLineSummary(deal: DealBoardItem, t: TranslateFn): string {
     if (deal.quoteSummary) {
       const marginText = formatPct(deal.quoteSummary.trueMarginBps)
       const qAmt = formatCompactMoney(deal.quoteAmountCents, missing, style)
-      const adv = deal.quoteSummary.advanceRatioBps !== null ? `${Math.round(deal.quoteSummary.advanceRatioBps / 100)}%` : '—'
+      const adv = deal.quoteSummary.advanceRatioBps !== null ? formatBpsRoundedPct(deal.quoteSummary.advanceRatioBps) : '—'
       const days = deal.quoteSummary.fundingDays !== null ? `${deal.quoteSummary.fundingDays}${t('v8.daysUnit')}` : '—'
       const quoteLabel = deal.amountCents !== null && deal.quoteAmountCents !== null && deal.quoteAmountCents !== deal.amountCents
         ? `${t('v8.quotePrefix')} ${qAmt}`

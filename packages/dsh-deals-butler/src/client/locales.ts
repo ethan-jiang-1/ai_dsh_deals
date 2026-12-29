@@ -472,16 +472,16 @@ export const en = {
   intakeOpenItBtn: 'Advanced config bay →',
   bayTitle: 'Config bay',
   bayReturnCockpit: '← Return to cockpit',
-  bayPerspectiveAi: 'AI setup assistant',
+  bayPerspectiveAi: 'Setup wizard preview (demo sample)',
   bayPerspectiveIt: 'Advanced console',
-  bayAiIsoBadge: 'Isolated session',
-  bayAiIsoDesc: 'Never reads customer chats, emails, or business notes; drafts take effect only after you confirm.',
+  bayAiIsoBadge: 'Local static preview',
+  bayAiIsoDesc: 'No live LLM calls or remote connections; tests local secret blocking and previews sample read-only config templates.',
   bayUserRole: 'You',
-  bayPropApplied: 'Applied',
-  bayPropPending: 'Pending approval',
+  bayPropApplied: 'Preview loaded',
+  bayPropPending: 'Pending preview',
   bayPropAllow: 'Read-only allowed:',
   bayPropBlock: 'Write actions blocked:',
-  bayPropConfirmBtn: 'Confirm & apply',
+  bayPropConfirmBtn: 'Load template preview',
   bayVendorBriefBtn: '1-page vendor brief',
   bayDryRunTitle: 'Local snapshot dry-run preview',
   bayColContract: 'Contract',
@@ -733,7 +733,7 @@ export const en = {
   legacyRulesDetailsSummary: 'Advanced: Stage probabilities & global parameters (Admin)',
   bayAiEmptyTitle: 'Ready for a read-only setup request',
   bayAiEmptyDesc: 'Describe an internal finance or sales system below (or paste vendor notes). Nothing activates until you review and confirm.',
-  bayAiLoadDemoBtn: 'Load Yonyou Finance read-only demo',
+  bayAiLoadDemoBtn: 'Load read-only template demo',
   bayAiDemoBadge: 'Demo preview',
   bayRedteamSummaryPrefix: 'Read-only firewall self-checks',
   bayRedteamPassedSuffix: 'passed',
@@ -756,9 +756,9 @@ export const en = {
   bayBundleEnabled: 'Enabled',
   bayBundleDisabled: 'Disabled',
   bayBundleConnecting: 'Connecting…',
-  bayAiWelcome: 'Tell me what records you want to connect, or paste the vendor notes here. I work only inside an isolated setup session and never read client chats or emails; any generated plan requires your explicit click to activate.',
-  bayAiProposalTitle: 'Yonyou Finance · Read-only receivables plan',
-  bayAiProposalSummary: 'Enables only 3 read-only queries and blocks all edit/delete/payment actions; immediately dry-runs 3 real rows to verify after activation.',
+  bayAiWelcome: 'Static setup wizard preview (demo sample): no live LLM calls, no reading chats/emails, and no real remote connection. You can test local secret blocking and preview the read-only template below.',
+  bayAiProposalTitle: 'Yonyou Finance · Read-only template (demo sample)',
+  bayAiProposalSummary: 'Static preview only (not connected to a live server): lists 3 read-only queries and blocked write actions; confirming previews up to 3 local snapshot rows.',
   archLocale: 'en',
   archHubTitle: 'Deal Models & Rules',
   archHubSubtitle: 'All six commercial deal archetypes and universal baseline, with transparent formulas, redlines, and stage workflows.',
@@ -1312,7 +1312,7 @@ export const en = {
     decisionMaker: 'decision maker',
     budgetOwner: 'budget owner',
   },
-  bayUndoConnectedYonyouRo: 'Connected Yonyou Finance (read-only)',
+  bayUndoConnectedYonyouRo: 'Previewed Yonyou Finance template (not connected)',
   bayDryRunNoRows: 'No receivable schedule rows detected',
   bayDryRunPending: 'Pending verification',
   riskState: {
@@ -1873,16 +1873,16 @@ export const zh = {
   intakeOpenItBtn: '进入高级配置舱 →',
   bayTitle: '高级配置舱',
   bayReturnCockpit: '← 返回老板驾驶舱',
-  bayPerspectiveAi: 'AI 代配顾问',
+  bayPerspectiveAi: '配置向导预览（演示样例）',
   bayPerspectiveIt: '高级控制台',
-  bayAiIsoBadge: '物理隔离会话',
-  bayAiIsoDesc: '不读任何客户群聊、邮件或经营原表；所有方案均须你亲手点确认才会生效。',
+  bayAiIsoBadge: '本地静态预览',
+  bayAiIsoDesc: '不调用实时大模型，不连接真实远程系统；仅用于本地密钥拦截体验与只读模板样例预览。',
   bayUserRole: '你',
-  bayPropApplied: '已生效',
-  bayPropPending: '待确认生效',
+  bayPropApplied: '已载入预览',
+  bayPropPending: '待预览',
   bayPropAllow: '仅开只读查询：',
   bayPropBlock: '已自动拦下写操作：',
-  bayPropConfirmBtn: '确认生效',
+  bayPropConfirmBtn: '载入模板预览',
   bayVendorBriefBtn: '生成给 IT/软件商的一页清单',
   bayDryRunTitle: '本地回款快照验货预览（最多 3 条）',
   bayColContract: '合同号',
@@ -2134,8 +2134,8 @@ export const zh = {
   legacyRulesDetailsSummary: '高级：阶段成交概率与全局参数（仅管理员）',
   bayAiEmptyTitle: '随时告诉我你想接入什么资料',
   bayAiEmptyDesc: '在下方直接描述你想接入的财务或销售系统，或粘贴对方说明；生成的方案不经你亲手确认绝不生效。',
-  bayAiLoadDemoBtn: '展开用友财务只读演练示例',
-  bayAiDemoBadge: '演练示例',
+  bayAiLoadDemoBtn: '展开只读配置模板演示样例',
+  bayAiDemoBadge: '演示样例',
   bayRedteamSummaryPrefix: '安全自检',
   bayRedteamPassedSuffix: '项通过',
   bayRpcLive: 'DSH 实时 RPC 已接通',
@@ -2157,9 +2157,9 @@ export const zh = {
   bayBundleEnabled: '已启用',
   bayBundleDisabled: '已停用',
   bayBundleConnecting: '连接中…',
-  bayAiWelcome: '告诉我你想接入什么资料，或直接贴上对方的说明。我只在独立配置会话里工作，不读任何客户群聊或邮件；生成的方案须你亲手点确认才会生效。',
-  bayAiProposalTitle: '用友财务 · 只读回款查询方案',
-  bayAiProposalSummary: '仅开启 3 项只读查询，自动拦下全部修改/删除/付款动作；生效后立刻试拉 3 条真数验货。',
+  bayAiWelcome: '配置向导预览（演示样例）：不会调用实时大模型，也不读取群聊/邮件或连接真实外部系统。你可以在本地测试明文密钥拦截，并展开下方只读模板预览。',
+  bayAiProposalTitle: '用友财务 · 只读回款查询模板（演示样例）',
+  bayAiProposalSummary: '静态演示模板（未连接真实系统）：仅列出 3 项只读查询与写操作拦截清单；确认后仅用本地回款快照做界面预览。',
   bayBundleInstalled: '已安装',
   bayBundleMissing: '未安装',
   bayBundleUnknown: '连接状态尚未确认，请先刷新后重试',
@@ -2713,7 +2713,7 @@ export const zh = {
     decisionMaker: '拍板人',
     budgetOwner: '预算口',
   },
-  bayUndoConnectedYonyouRo: '接入 用友财务（只读）',
+  bayUndoConnectedYonyouRo: '预览 用友财务模板（未实际连接）',
   bayDryRunNoRows: '当前未检测到回款计划行',
   bayDryRunPending: '待核实',
   riskState: {
@@ -2816,25 +2816,36 @@ function formatStageLabel(stage: string, t: LocaleTranslateFn): string {
   return translated && translated !== key ? translated : stage
 }
 
-function formatCentsSimple(cents: number, isEn: boolean): string {
-  const sign = cents < 0 ? '-' : ''
-  const abs = Math.abs(cents)
-  const yuan = Math.floor(abs / 100)
-  const fen = abs % 100
-  const grouped = String(yuan).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
-  if (isEn) return `${sign}¥${grouped}${fen === 0 ? '' : `.${String(fen).padStart(2, '0')}`}`
-  return `${sign}¥${grouped}${fen === 0 ? '' : `.${String(fen).padStart(2, '0')}`}`
+function formatCentsSimple(cents: number, _isEn: boolean): string {
+  if (!Number.isSafeInteger(cents)) return '—'
+  const big = BigInt(cents)
+  const sign = big < 0n ? '-' : ''
+  const abs = big < 0n ? -big : big
+  const yuan = abs / 100n
+  const fen = abs % 100n
+  const grouped = yuan.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+  return `${sign}¥${grouped}${fen === 0n ? '' : `.${fen.toString().padStart(2, '0')}`}`
+}
+
+function formatTenthsBpsPct(bps: number): string {
+  if (!Number.isSafeInteger(bps)) return '—'
+  const big = BigInt(bps)
+  const neg = big < 0n
+  const abs = neg ? -big : big
+  const tenths = (abs + 5n) / 10n
+  const whole = tenths / 10n
+  const frac = tenths % 10n
+  const sign = neg && tenths !== 0n ? '-' : ''
+  return `${sign}${whole.toString()}${frac === 0n ? '' : `.${frac.toString()}`}%`
 }
 
 function formatBpsRate(bps: number, belowThreshold: boolean, thresholdBps: number | null, isEn: boolean): string {
   if (belowThreshold) {
     if (thresholdBps === null) return isEn ? 'just below threshold' : '略低于阈值'
-    const tPct = thresholdBps / 100
-    const tText = `${Number.isInteger(tPct) ? String(tPct) : tPct.toFixed(1)}%`
-    return isEn ? `just below ${tText}` : `略低于 ${thresholdBps} bps`
+    return isEn ? `just below ${formatTenthsBpsPct(thresholdBps)}` : `略低于 ${thresholdBps} bps`
   }
-  const pct = bps / 100
-  return `${bps > 0 ? '+' : ''}${Number.isInteger(pct) ? String(pct) : pct.toFixed(1)}%`
+  const prefix = bps > 0 ? '+' : ''
+  return `${prefix}${formatTenthsBpsPct(bps)}`
 }
 
 export const RISK_LABEL_KEYS: Readonly<Record<string, string>> = Object.freeze({

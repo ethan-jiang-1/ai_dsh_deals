@@ -10,11 +10,12 @@ import {
   type SubagentCatalogEntryLike,
 } from '../engine/workflow-audit-core.ts'
 import { formatCentsBig } from '../engine/quote-core.ts'
+import { createSessionStore, createUseEvidence, type EvidenceStoreHandle, type SessionStore } from './session-store/index.ts'
 
 export const EVIDENCE_TAB_ID = '@local/dsh-deals-butler/evidence'
 export const EVIDENCE_TAB_KIND = 'deals-evidence'
 
-interface ConnectorStoreNavLike {
+interface ConnectorStoreNav {
   readonly openConfigHub?: (tab: 'sources' | 'lineage' | 'rules' | 'advanced', perspective?: 'ai' | 'it', archetypeId?: string) => void
 }
 
@@ -31,18 +32,18 @@ function parseArgsRawWorkflowId(raw: unknown): string {
 // BUG-382: stable reference returned when a session has no subagentCatalog (useSyncExternalStore selector must not loop).
 const EMPTY_SUBAGENT_CATALOG: readonly SubagentCatalogEntryLike[] = Object.freeze([])
 
-import type { ClientComponent, ClientHostContextLike, ClientRef, ClientSnapshotLike, ReactLike, TranslatorFn, UnknownRecord } from './client-types.ts'
+import type { ClientComponent, ClientHostContextLike, ClientRef, ClientSidebarRightLike, ClientSnapshotLike, ReactLike, TranslatorFn, UnknownRecord } from './client-types.ts'
 import type { UiPrimitives } from './helpers.ts'
 import type { DealCanvasMeta } from '../engine/deal-canvas-core.ts'
 import type { DealCanvasEvidenceChip } from './deal-canvas-view.ts'
 
-interface ToolviewFusionStoreLike {
+type ToolviewFusionStore = {
   getSnapshot(): { readonly snapshot?: ClientSnapshotLike | null; readonly shellMode?: string }
   subscribe?(listener: () => void): () => void
-  setSelectedAnchorId?(id: string): void
+  loadEvidence?: SessionStore['loadEvidence']
 }
 
-interface ToolviewBlockLike {
+interface ToolviewBlock {
   readonly content?: readonly unknown[]
   readonly meta?: UnknownRecord
   readonly isError?: boolean
@@ -51,16 +52,10 @@ interface ToolviewBlockLike {
   readonly time?: number
 }
 
-interface ToolviewSnapshotLike extends UnknownRecord {
-  readonly dataDir?: string
-  readonly workspaceBinding?: { readonly dataDir?: string }
-  readonly archetypes?: { readonly workflows?: readonly { readonly id: string; readonly v2Summary?: { readonly steps?: readonly unknown[] } }[] }
-}
-
-interface ToolviewPropsLike {
+interface ToolviewProps {
   readonly t?: TranslatorFn
   readonly phase?: string
-  readonly block?: ToolviewBlockLike
+  readonly block?: ToolviewBlock
   readonly toolName?: string
   readonly useTabInfo?: () => UnknownRecord
   readonly tabInfo?: UnknownRecord
@@ -71,17 +66,12 @@ interface ToolviewPropsLike {
   readonly inspect?: () => void
 }
 
-interface SidebarRightLike {
-  openContent?: (kind: string, params: UnknownRecord, opts?: UnknownRecord) => void
-  openResource?: (address: string, opts?: UnknownRecord) => void
-}
-
 export function createToolviewModule(
   React: ReactLike,
   ui: Pick<UiPrimitives, 'h' | 'Badge' | 'ConfidenceBadge' | 'Icon'>,
   OriginalContent: ClientComponent<{ t: TranslatorFn; result: UnknownRecord | null | undefined }>,
   ctxRef?: ClientRef<ClientHostContextLike | null>,
-  fusionStore?: ToolviewFusionStoreLike,
+  fusionStore?: ToolviewFusionStore,
   DealCanvasPanel?: ClientComponent<{
     t: TranslatorFn
     meta: DealCanvasMeta
@@ -90,13 +80,21 @@ export function createToolviewModule(
     onSendToChat?: (prompt: string) => void
     onInspect?: () => void
   }>,
-  connectorStore?: ConnectorStoreNavLike,
+  connectorStore?: ConnectorStoreNav,
 ) {
   const { h, Badge, ConfidenceBadge, Icon } = ui
+  const hasLoadEvidence = Boolean(fusionStore && 'loadEvidence' in fusionStore && typeof (fusionStore as { loadEvidence?: unknown }).loadEvidence === 'function')
+  if (!hasLoadEvidence && typeof window !== 'undefined' && typeof console !== 'undefined' && typeof console.warn === 'function') {
+    console.warn('deals-butler: createToolviewModule called without shared evidenceStore; using isolated store')
+  }
+  const useEvidence = createUseEvidence(
+    React,
+    hasLoadEvidence ? (fusionStore as EvidenceStoreHandle) : createSessionStore(),
+  )
   const { useEffect, useState } = React
   const useCallback = React.useCallback
 
-  function fallbackText(block: ToolviewBlockLike | null | undefined): string {
+  function fallbackText(block: ToolviewBlock | null | undefined): string {
     const content = Array.isArray(block?.content) ? block.content : []
     const text = content
       .filter((part): part is UnknownRecord & { text: string } => Boolean(part) && typeof part === 'object' && (part as UnknownRecord).type === 'text' && typeof (part as UnknownRecord).text === 'string')
@@ -106,7 +104,7 @@ export function createToolviewModule(
   }
 
   function createDealsToolView(ctx: ClientHostContextLike | null | undefined, defaultTitleKey: string) {
-    return function DealsToolView(props: ToolviewPropsLike) {
+    return function DealsToolView(props: ToolviewProps) {
       const t: TranslatorFn = props?.t ?? ((k: string) => k)
       const phase = props?.phase ?? 'result'
       const block = props?.block
@@ -138,7 +136,7 @@ export function createToolviewModule(
 
       const chips = (Array.isArray(meta.evidenceChips) ? meta.evidenceChips : []) as readonly UnknownRecord[]
       const compatible = meta.evidenceRouteCompatible === true
-      const sidebarRight = (ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight) as SidebarRightLike | undefined
+      const sidebarRight = (ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight) as ClientSidebarRightLike | undefined
 
       const openEvidenceChip = (chip: UnknownRecord) => {
         if (!compatible || typeof sidebarRight?.openContent !== 'function') return
@@ -207,7 +205,7 @@ export function createToolviewModule(
     }
   }
 
-  function EvidenceSidebarTab(props: ToolviewPropsLike) {
+  function EvidenceSidebarTab(props: ToolviewProps) {
     // Unconditional top-level hooks for Rules of Hooks invariance
     const t: TranslatorFn = props?.t ?? ((k: string) => k)
     const tabInfo = typeof props?.useTabInfo === 'function' ? props.useTabInfo() : props?.tabInfo
@@ -219,47 +217,23 @@ export function createToolviewModule(
     const scope = typeof params?.scope === 'string' && params.scope !== '' ? params.scope : undefined
     const tabs: Array<{ id: string; label: string; content?: string }> = Array.isArray(params?.tabs) ? params.tabs as Array<{ id: string; label: string; content?: string }> : []
     const [activeTabId, setActiveTabId] = useState(() => tabs[0]?.id ?? 'original')
-    const [reloadTick, setReloadTick] = useState(0)
-    const [state, setState] = useState<{ loading: boolean; data: UnknownRecord | null; error: string | null }>({ loading: false, data: null, error: null })
+    const state = useEvidence({
+      sessionId: props?.sessionId,
+      evidenceId,
+      asOf,
+      quarter,
+      scope,
+    })
+    const stateData = state.data && typeof state.data === 'object' ? state.data as UnknownRecord : null
     const remoteProvenance = params?.remoteProvenance && typeof params.remoteProvenance === 'object'
       ? params.remoteProvenance
-      : (state.data?.provenanceHeader && typeof state.data.provenanceHeader === 'object'
-        ? state.data.provenanceHeader
+      : (stateData?.provenanceHeader && typeof stateData.provenanceHeader === 'object'
+        ? stateData.provenanceHeader
         : null)
 
     useEffect(() => {
       setActiveTabId(tabs[0]?.id ?? 'original')
     }, [evidenceId, tabs.map((item) => item.id).join(',')])
-
-    useEffect(() => {
-      if (!evidenceId) return undefined
-      const controller = new AbortController()
-      setState({ loading: true, data: null, error: null })
-      const query = new URLSearchParams()
-      query.set('id', evidenceId)
-      if (asOf) query.set('asOf', asOf)
-      if (quarter) query.set('quarter', quarter)
-      if (scope) query.set('scope', scope)
-      fetch(`/deals-butler/evidence?${query.toString()}`, {
-        method: 'GET',
-        cache: 'no-store',
-        credentials: 'same-origin',
-        signal: controller.signal,
-      })
-        .then(async (res) => {
-          let payload = null
-          try { payload = await res.json() } catch { payload = null }
-          if (!res.ok || payload?.ok !== true) {
-            throw new Error(payload?.message || payload?.code || `HTTP ${res.status}`)
-          }
-          setState({ loading: false, data: payload, error: null })
-        })
-        .catch((err) => {
-          if (err?.name === 'AbortError') return
-          setState({ loading: false, data: null, error: err instanceof Error ? err.message : String(err) })
-        })
-      return () => controller.abort()
-    }, [evidenceId, asOf, quarter, scope, reloadTick])
 
     if (!evidenceId) {
       return h('div', { className: 'dbt-rb-scroll-pane' },
@@ -272,8 +246,8 @@ export function createToolviewModule(
 
     const activeTabObj = tabs.find((item) => item.id === activeTabId)
     const runtimeCtx = props?.ctx ?? ctxRef?.current
-    const sidebarRight = (runtimeCtx?.get?.('sidebarRight') ?? runtimeCtx?.sidebarRight) as SidebarRightLike | undefined
-    const snap = fusionStore?.getSnapshot?.()?.snapshot as ToolviewSnapshotLike | null | undefined
+    const sidebarRight = (runtimeCtx?.get?.('sidebarRight') ?? runtimeCtx?.sidebarRight) as ClientSidebarRightLike | undefined
+    const snap = fusionStore?.getSnapshot?.()?.snapshot as ClientSnapshotLike | null | undefined
     const workspaceDir = typeof params?.workspaceDir === 'string'
       ? params.workspaceDir
       : (snap?.dataDir ?? snap?.workspaceBinding?.dataDir)
@@ -338,17 +312,17 @@ export function createToolviewModule(
                   type: 'button',
                   className: 'dbt-btn',
                   'data-testid': 'evidence-retry-btn',
-                  onClick: () => setReloadTick((n: number) => n + 1),
+                  onClick: () => state.retry(),
                 }, t('refresh')),
               )
-              : state.data
-                ? h(OriginalContent, { t, result: state.data })
+              : stateData
+                ? h(OriginalContent, { t, result: stateData })
                 : null,
         ),
     )
   }
 
-  function EvidenceSidebarTitle(props: ToolviewPropsLike) {
+  function EvidenceSidebarTitle(props: ToolviewProps) {
     const t: TranslatorFn = props?.t ?? ((k: string) => k)
     return h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 5 } },
       h(Icon, { name: 'doc', size: 13 }),
@@ -357,7 +331,7 @@ export function createToolviewModule(
   }
 
   function createAnalyzeDealToolView(ctx: ClientHostContextLike | null | undefined) {
-    return function DealsAnalyzeToolView(props: ToolviewPropsLike) {
+    return function DealsAnalyzeToolView(props: ToolviewProps) {
       const t: TranslatorFn = props?.t ?? ((k: string) => k)
       const phase = props?.phase ?? 'result'
       const block = props?.block
@@ -380,11 +354,11 @@ export function createToolviewModule(
           text ? h('pre', { className: 'dbt-tv-fallback' }, text) : null,
         )
       }
-      const sidebarRight = (ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight) as SidebarRightLike | undefined
+      const sidebarRight = (ctx?.get?.('sidebarRight') ?? ctx?.sidebarRight) as ClientSidebarRightLike | undefined
       const compatible = meta.evidenceRouteCompatible === true
       const openEvidence = (ev: DealCanvasEvidenceChip) => {
         if (!compatible || typeof sidebarRight?.openContent !== 'function') return
-        const snap = fusionStore?.getSnapshot?.()?.snapshot as ToolviewSnapshotLike | null | undefined
+        const snap = fusionStore?.getSnapshot?.()?.snapshot as ClientSnapshotLike | null | undefined
         sidebarRight.openContent(
           EVIDENCE_TAB_KIND,
           {
@@ -593,7 +567,7 @@ export function createToolviewModule(
         : undefined
       const openChip = (chip: { readonly evidenceId: string; readonly file: string; readonly locator: string; readonly excerpt: string }) => {
         if (!compatible || typeof sidebarRight?.openContent !== 'function') return
-        const snap = fusionStore?.getSnapshot?.()?.snapshot as ToolviewSnapshotLike | null | undefined
+        const snap = fusionStore?.getSnapshot?.()?.snapshot as ClientSnapshotLike | null | undefined
         sidebarRight.openContent(
           EVIDENCE_TAB_KIND,
           {

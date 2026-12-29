@@ -33,6 +33,7 @@ import { createToolviewModule } from './toolview.ts'
 import { createCustomizationStudio } from './customization-view.ts'
 import { createArchetypeHubView } from './archetype-hub-view.ts'
 import { createSessionFusion, sessionMatchesMatterAnchor } from './session-fusion.ts'
+import type { HomeSnapshot } from './client-types.ts'
 import { createAskDraftOwner, createSessionStore } from './session-store/index.ts'
 import { createStoreHook } from './store-hook.ts'
 import {
@@ -169,42 +170,21 @@ interface HomeCollectionItem extends UnknownRecord {
   readonly evidence?: readonly ClientEvidenceLike[]
 }
 
-interface HomeSnapshotData extends UnknownRecord {
+type HomeSnapshotData = UnknownRecord & Partial<Omit<HomeSnapshot, 'overview' | 'health' | 'quotes' | 'effectiveRules' | 'dealBoard' | 'crossBrief'>> & {
   readonly ok?: boolean
   readonly code?: string
   readonly message?: string
-  readonly asOf?: string
-  readonly quarter?: string
-  readonly generatedAt?: string
-  readonly demo?: boolean
   readonly ledgerSignature?: string
   readonly workspaceBinding?: { readonly dataDir?: string; readonly expectedWorkspaceDir?: string; readonly sharedViaEnv?: boolean; readonly autoCreateAllowed?: boolean }
-  readonly freshness?: { readonly available?: boolean; readonly lagDays?: number; readonly source?: string; readonly lastCoveredDate?: string }
   readonly effectiveRules?: UnknownRecord
-  readonly dealBoard?: { readonly deals?: readonly { readonly id?: string; readonly quoteId?: string | null; readonly [key: string]: unknown }[] }
+  readonly dealBoard?: { readonly deals?: readonly (Partial<HomeSnapshot['dealBoard']['deals'][number]> & UnknownRecord)[] }
   readonly crossBrief?: { readonly priorityAlerts?: readonly HomeAlertItem[] }
-  readonly overview?: {
-    readonly headline?: string
-    readonly quarter?: string
-    readonly asOf?: string
-    readonly figures?: {
-      readonly gapCents?: number | null
-      readonly signedCents?: number | null
-      readonly highConfidenceCents?: number | null
-      readonly targetCents?: number | null
-      readonly confidence?: { readonly gap?: string; readonly signed?: string; readonly highConfidence?: string; readonly target?: string }
-    }
+  readonly overview?: Partial<Omit<HomeSnapshot['overview'], 'figures' | 'collections' | 'figureEvidence' | 'unknowns'>> & {
+    readonly figures?: Partial<HomeSnapshot['overview']['figures']>
     readonly figureEvidence?: { readonly target?: readonly unknown[]; readonly signed?: readonly unknown[]; readonly highConfidence?: readonly unknown[] }
-    readonly gapCoverage?: { readonly deals?: readonly { readonly opportunityId?: string; readonly name?: string; readonly stage?: string; readonly amountCents?: number | null; readonly probabilityBps?: number | null; readonly missingCondition?: string; readonly evidence?: readonly unknown[] }[] }
-    readonly weekOverWeek?: {
-      readonly available?: boolean
-      readonly reason?: string
-      readonly baselineCapturedAt?: string
-      readonly changes?: readonly { readonly opportunityId?: string; readonly name?: string; readonly field?: string; readonly fieldCode?: string; readonly deltaCents?: number | null; readonly fromStage?: string; readonly toStage?: string; readonly fromCents?: number | null; readonly toCents?: number | null; readonly reason?: string; readonly evidence?: readonly unknown[] }[]
-    }
     readonly collections?: {
       readonly available?: boolean
-      readonly reason?: string
+      readonly reason?: string | null
       readonly dueCents?: number | null
       readonly receivedCents?: number | null
       readonly outstandingCents?: number | null
@@ -215,23 +195,14 @@ interface HomeSnapshotData extends UnknownRecord {
     }
     readonly unknowns?: readonly HomeUnknownItem[]
   }
-  readonly health?: {
-    readonly opportunityTableRead?: boolean
-    readonly checkedCount?: number
-    readonly flaggedDealCount?: number
-    readonly unknownDealCount?: number
-    readonly headline?: string
+  readonly health?: Partial<Omit<HomeSnapshot['health'], 'attention' | 'needsVerification' | 'opportunities' | 'unknowns'>> & {
     readonly attention?: readonly HomeDealItem[]
     readonly needsVerification?: readonly HomeDealItem[]
     readonly opportunities?: readonly HomeDealItem[]
     readonly unknowns?: readonly HomeUnknownItem[]
   }
-  readonly quotes?: {
-    readonly quotesTableRead?: boolean
-    readonly confidence?: string
-    readonly headline?: string
+  readonly quotes?: Partial<Omit<HomeSnapshot['quotes'], 'quotes' | 'unknowns'>> & {
     readonly quotes?: readonly HomeQuoteItem[]
-    readonly invalidQuotes?: readonly { readonly quoteId?: string; readonly row?: number; readonly reason?: string }[]
     readonly unknowns?: readonly HomeUnknownItem[]
   }
 }
@@ -246,7 +217,7 @@ interface HomeAlertItem extends UnknownRecord {
   readonly primaryAction?: { readonly kind?: string; readonly quoteId?: string }
 }
 
-interface HomeSessionLike extends UnknownRecord {
+interface HomeSession extends UnknownRecord {
   readonly id?: string
   readonly updatedAt?: number
   readonly displayTitle?: string
@@ -282,9 +253,9 @@ window.__ModuleLoader__.load({
     const { DealCanvasPanel } = createDealCanvasComponents(React, ui)
     const { DealBoardHome, Day0ColdStart } = createDealBoardViews(React, ui)
     const ctxRef: ClientRef<ClientHostContextLike | null> = { current: null }
-    const { OriginalContent, EvidenceDrawer, DataDrawer, DrawerShell } = createEvidenceWorkbench(React, ui)
-    const { DealBriefDrawer } = createDealBriefDrawer(React, ui, { QuoteSandboxPanel, OriginalContent })
     const fusionStore = createSessionStore()
+    const { OriginalContent, EvidenceDrawer, DataDrawer, DrawerShell } = createEvidenceWorkbench(React, ui, fusionStore)
+    const { DealBriefDrawer } = createDealBriefDrawer(React, ui, { QuoteSandboxPanel, OriginalContent, evidenceStore: fusionStore })
     const connectorStore = createConnectorOverlayStore(fusionStore)
     const { registerToolviews } = createToolviewModule(React, ui, OriginalContent, ctxRef, fusionStore, DealCanvasPanel, connectorStore)
     const { RhythmView } = createSessionBridge(React, ui)
@@ -383,7 +354,7 @@ window.__ModuleLoader__.load({
       readonly onOpenEvidence: (payload: HomeEvidencePayload) => void
       readonly onOpenData: () => void
       readonly snapshotData?: HomeSnapshotData | null
-      readonly dealsSessions?: readonly HomeSessionLike[]
+      readonly dealsSessions?: readonly HomeSession[]
       readonly archivedIds?: readonly string[]
       readonly onOpenSession?: (sessionId: string) => void
     }) {
@@ -588,7 +559,7 @@ window.__ModuleLoader__.load({
       readonly onLaunchPrompt?: (prompt: string, meta?: { readonly anchorId?: string; readonly anchorLabel?: string }) => unknown
       readonly freshness?: HomeSnapshotData['freshness']
       readonly snapshotData?: HomeSnapshotData | null
-      readonly dealsSessions?: readonly HomeSessionLike[]
+      readonly dealsSessions?: readonly HomeSession[]
       readonly archivedIds?: readonly string[]
       readonly onOpenSession?: (sessionId: string) => void
       readonly highlighted?: boolean
@@ -662,7 +633,7 @@ window.__ModuleLoader__.load({
       readonly onLaunchPrompt?: (prompt: string, meta?: { readonly anchorId?: string; readonly anchorLabel?: string }) => unknown
       readonly freshness?: HomeSnapshotData['freshness']
       readonly snapshotData?: HomeSnapshotData | null
-      readonly dealsSessions?: readonly HomeSessionLike[]
+      readonly dealsSessions?: readonly HomeSession[]
       readonly archivedIds?: readonly string[]
       readonly onOpenSession?: (sessionId: string) => void
       readonly highlightAnchorId?: string | null
@@ -756,7 +727,7 @@ window.__ModuleLoader__.load({
       readonly quote: HomeQuoteItem
       readonly onOpenEvidence: (payload: HomeEvidencePayload) => void
       readonly snapshotData?: HomeSnapshotData | null
-      readonly dealsSessions?: readonly HomeSessionLike[]
+      readonly dealsSessions?: readonly HomeSession[]
       readonly archivedIds?: readonly string[]
       readonly onOpenSession?: (sessionId: string) => void
       readonly highlighted?: boolean
@@ -900,7 +871,7 @@ window.__ModuleLoader__.load({
       readonly onLaunchPrompt?: (prompt: string, meta?: { readonly anchorId?: string; readonly anchorLabel?: string }) => unknown
       readonly freshness?: HomeSnapshotData['freshness']
       readonly snapshotData?: HomeSnapshotData | null
-      readonly dealsSessions?: readonly HomeSessionLike[]
+      readonly dealsSessions?: readonly HomeSession[]
       readonly archivedIds?: readonly string[]
       readonly onOpenSession?: (sessionId: string) => void
       readonly highlightAnchorId?: string | null
@@ -1120,7 +1091,7 @@ window.__ModuleLoader__.load({
       readonly draftMode?: 'keep' | 'append' | 'replace'
       readonly onDraftModeChange?: (mode: 'keep' | 'append' | 'replace') => void
       readonly bridgeStatus?: HomeBridgeStatus | null
-      readonly dealsSessions?: readonly HomeSessionLike[]
+      readonly dealsSessions?: readonly HomeSession[]
       readonly archivedIds?: readonly string[]
       readonly onOpenSession?: (sessionId: string) => void
       readonly onOpenConfigHub?: (tab: 'sources' | 'lineage' | 'rules' | 'advanced', archetypeId?: string) => void

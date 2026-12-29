@@ -173,27 +173,59 @@ test('BUG-279: stress preset does not cap fundingDays below engine max (5000 -> 
   }
 })
 
-test('BUG-280 (sandbox): onInsertDraft includes personDays and modified lever changes', async () => {
+test('BUG-280 (sandbox): clicking sandbox insert-draft button wires modified personDays into onInsertDraft', async () => {
   const { createSandboxComponents } = await import('../../packages/dsh-deals-butler/src/client/sandbox-view.ts')
   const { createUiPrimitives } = await import('../../packages/dsh-deals-butler/src/client/helpers.ts')
-  const { hookReact, mount, find } = await import('../helpers/client-hooks.ts')
-  const ui = createUiPrimitives(hookReact)
-  const { QuoteSandboxPanel: HookSandbox } = createSandboxComponents(hookReact, ui)
+  interface ElementNode { readonly type?: unknown; readonly props?: Record<string, unknown> }
+  const states: unknown[] = []
+  let idx = 0
+  const miniReact = {
+    createElement: (type: unknown, props?: Record<string, unknown> | null, ...children: unknown[]): ElementNode => ({
+      type,
+      props: { ...(props ?? {}), ...(children.length === 1 ? { children: children[0] } : children.length > 1 ? { children } : {}) },
+    }),
+    useState<T>(init: T | (() => T)): [T, (next: T | ((prev: T) => T)) => void] {
+      const slot = idx++
+      if (!(slot in states)) states[slot] = typeof init === 'function' ? (init as () => T)() : init
+      const set = (next: T | ((prev: T) => T)) => {
+        states[slot] = typeof next === 'function' ? (next as (prev: T) => T)(states[slot] as T) : next
+      }
+      return [states[slot] as T, set]
+    },
+    useEffect() {},
+    useMemo<T>(fn: () => T): T { return fn() },
+    useRef<T>(init: T): { current: T } { return { current: init } },
+  }
+  const findBtn = (node: unknown): ElementNode | null => {
+    if (!node || typeof node !== 'object') return null
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        const hit = findBtn(item)
+        if (hit) return hit
+      }
+      return null
+    }
+    const el = node as ElementNode
+    if (el.props?.['data-testid'] === 'sandbox-insert-draft-btn') return el
+    return findBtn(el.props?.children)
+  }
+  const ui = createUiPrimitives(miniReact as never)
+  const { QuoteSandboxPanel: RealSandbox } = createSandboxComponents(miniReact as never, ui)
   const data = { ok: true, ...(await buildHomeSnapshot(DEMO, { asOf: '2026-12-18', demo: true })) }
   const quote = { ...data.quotes.quotes[0], quoteId: 'Q-PD', inputs: { ...data.quotes.quotes[0].inputs, personDaysHundredths: 2000 } }
   let captured = ''
-  const root = mount(HookSandbox, {
+  idx = 0
+  const tree = RealSandbox({
     t,
     quote,
     effectiveRules: data.effectiveRules,
     initialDraft: { quoteWan: '100', personDays: '800', warrantyYears: '1', fundingDays: '30', advancePct: '30' },
     onInsertDraft: (text: string) => { captured = text },
   })
-  const btn = find(root.element, (el: any) => el.props?.['data-testid'] === 'sandbox-insert-draft-btn')
-  assert.ok(btn, 'sandbox insert draft button must render')
+  const btn = findBtn(tree)
+  assert.ok(btn && typeof btn.props?.onClick === 'function', 'sandbox insert draft button must render with onClick')
   assert.equal(btn.props.disabled, false)
-  btn.props.onClick()
+  ;(btn.props.onClick as () => void)()
   assert.match(captured, /800/, 'draft text must include modified personDays=800')
   assert.match(captured, /20\s*→\s*800/, 'draft text must include base->sim personDays change')
-  root.unmount()
 })

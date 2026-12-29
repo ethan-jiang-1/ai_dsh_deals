@@ -52,8 +52,6 @@ export const BATCH_TEST_NAME_RE = /(?:^|-)(?:bugfix|hunt\d*|repro|v\d+|wave\d+|w
 export const LEGACY_REGRESSION_TEST_FILES: ReadonlySet<string> = new Set([
   'tests/checks/backlog-and-gate-regressions.contract.test.ts',
   'tests/checks/doc-and-link-regressions.contract.test.ts',
-  'tests/client/browser-state-regressions.client.test.ts',
-  'tests/client/locale-and-focus-regressions.client.test.ts',
   'tests/client/panel-and-drawer-regressions.client.test.ts',
   'tests/engine/archetype-audit-regressions.contract.test.ts',
   'tests/engine/board-and-quote-regressions.contract.test.ts',
@@ -67,9 +65,9 @@ export const LEGACY_REGRESSION_TEST_FILES: ReadonlySet<string> = new Set([
   'tests/tools/tool-guard-regressions.tooling.test.ts',
 ])
 
-/** Downward-only ratchet baselines captured at HEAD 4943dd6 (Wave 0). */
-export const MAX_TESTS_EXPLICIT_ANY = 1734
-export const MAX_CLIENT_HOOKS_TEST_FILES = 21
+/** Downward-only ratchet baselines (lowered in Wave 1B from 1734 / 21). */
+export const MAX_TESTS_EXPLICIT_ANY = 1580
+export const MAX_CLIENT_HOOKS_TEST_FILES = 12
 
 const ACTIVE_BUG_FILE_RE = /^BUG-(\d{3,5})-[a-z0-9]+(?:-[a-z0-9]+)*\.md$/
 const BUG_ID_RE = /^BUG-\d{3,5}$/
