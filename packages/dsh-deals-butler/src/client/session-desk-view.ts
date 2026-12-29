@@ -13,6 +13,7 @@ import { formatBpsBig, formatCentsBig, formatWanFromCents } from '../engine/quot
 import { verdictToCode, type VerdictCode } from '../engine/i18n-codes.ts'
 import type { ClientComponent, ClientEvidenceLike, ClientHostContextLike, ClientSidebarRightLike, ClientSnapshotLike, ReactLike, TranslatorFn, UnknownRecord } from './client-types.ts'
 import { createStoreHook } from './store-hook.ts'
+import { evidenceCacheKey } from './session-store/index.ts'
 import type { UiPrimitives } from './helpers.ts'
 import type { DealCanvasMeta } from '../engine/deal-canvas-core.ts'
 import type { DealCanvasEvidenceChip } from './deal-canvas-view.ts'
@@ -275,6 +276,26 @@ interface DeskStoreLike {
   subscribe(listener: () => void): () => void
   focusAnchorForSession(sessionId: string): string | null | undefined
   setPendingSeedPrompt?(sessionId: string, text: string): void
+  loadEvidence?(sessionId: string, opts: {
+    readonly evidenceId: string
+    readonly asOf?: string
+    readonly quarter?: string
+    readonly scope?: string
+    readonly force?: boolean
+    readonly signal?: AbortSignal
+  }): Promise<unknown>
+  getSnapshot(): {
+    readonly snapshot: ClientSnapshotLike | null
+    readonly snapshotVersion: string
+    readonly seamExtensions?: { readonly heroCardMetaByAnchor?: Readonly<Record<string, HeroCardMeta>> }
+    readonly sessions?: Readonly<Record<string, { readonly evidenceByKey: Readonly<Record<string, {
+      readonly kind: string
+      readonly snapshotVersion: string
+      readonly data?: unknown
+      readonly error?: string
+      readonly errorCode?: string
+    }>> }>>
+  }
 }
 
 interface DeskViewProps extends UnknownRecord {
@@ -321,6 +342,33 @@ export function createSessionDeskView(
   const useEvidenceLoad = createEvidenceLoader(React)
 
   const useFusionState = createStoreHook(React, store)
+
+  function useStoreEvidenceLoad(sessionId: string | undefined, evidenceId: string | null | undefined, asOf: string | undefined, quarter: string | undefined, scope: string | undefined, version: unknown, owner: unknown) {
+    const state = useFusionState()
+    const [retryTick, setRetryTick] = useState(0)
+    const snapshotVersion = state.snapshotVersion
+    const entry = sessionId && evidenceId
+      ? state.sessions?.[sessionId]?.evidenceByKey?.[evidenceCacheKey(snapshotVersion, evidenceId, scope)]
+      : undefined
+    const active = entry && entry.snapshotVersion === snapshotVersion ? entry : null
+    useEffect(() => {
+      if (!sessionId || !evidenceId || typeof store.loadEvidence !== 'function') return undefined
+      const controller = new AbortController()
+      void store.loadEvidence(sessionId, {
+        evidenceId,
+        ...(asOf ? { asOf } : {}),
+        ...(quarter ? { quarter } : {}),
+        ...(scope ? { scope } : {}),
+        force: retryTick > 0,
+        signal: controller.signal,
+      })
+      return () => controller.abort()
+    }, [sessionId, evidenceId, asOf, quarter, scope, snapshotVersion, retryTick])
+    const retry = () => setRetryTick((tick) => tick + 1)
+    if (!evidenceId) return { kind: 'idle' as const, retry }
+    if (active) return { ...active, retry }
+    return { kind: 'loading' as const, retry }
+  }
 
   function readSessionProjection<T>(props: DeskViewProps, ctx: ClientHostContextLike | null | undefined, key: string): T | null {
     const sid = props?.sessionId
@@ -414,7 +462,7 @@ export function createSessionDeskView(
     return { mode: 'overview', quote: null, deal: null, collection: null, collectionKey: null }
   }
 
-  function InlineEvidenceViewer({ t, item, asOf, quarter, scope, version, owner, onClose }: {
+  function InlineEvidenceViewer({ t, item, asOf, quarter, scope, version, owner, sessionId, onClose }: {
     readonly t: TranslatorFn
     readonly item: ClientEvidenceLike | null
     readonly asOf?: string
@@ -422,10 +470,13 @@ export function createSessionDeskView(
     readonly scope?: string
     readonly version?: unknown
     readonly owner?: string
+    readonly sessionId?: string
     readonly onClose: () => void
   }) {
     const evidenceId = item?.evidenceId
-    const state = useEvidenceLoad(evidenceId, asOf, quarter, scope, version, owner)
+    const state = typeof store.loadEvidence === 'function' && typeof sessionId === 'string' && sessionId !== ''
+      ? useStoreEvidenceLoad(sessionId, evidenceId, asOf, quarter, scope, version, owner)
+      : useEvidenceLoad(evidenceId, asOf, quarter, scope, version, owner)
 
     useEffect(() => {
       if (!item || typeof document === 'undefined') return undefined
@@ -1377,6 +1428,7 @@ export function createSessionDeskView(
               quarter: snapshot?.quarter ?? '',
               version: fusion.snapshotVersion,
               owner: evidenceSourceKey,
+              sessionId: evidenceSelection?.sessionId ?? sessionId,
               // BUG-265 / BUG-421 / BUG-444: only session-level audit/canvas views
               // request scope='session'; snapshot-backed Quote/Deal/Collection tabs
               // must omit scope so host prefers verified snapshotEvidence.

@@ -5,7 +5,7 @@
   "exit": 0,
   "dsh": "0.3.0-rc.4",
   "node": "24.23.0",
-  "sourceDigest": "b4b17a060b84f1f3d5242623678479d3bbca181c774eb249533fe338ceff7eff",
+  "sourceDigest": "867e0496d7498b27ac52b15936f2408d773e71a24094ae60bdf70e774a5ce2e9",
   "counts": {
     "tests": 1381,
     "pass": 1381,
@@ -14,7 +14,7 @@
     "bugs": 542,
     "activeBugs": 0,
     "notes": 46,
-    "issues": 91,
+    "issues": 92,
     "methods": 7,
     "contractRows": 24,
     "gateNegative": 106,
