@@ -2,6 +2,8 @@
 
 > 本文件是按日期追加的历史验证日志；较早段落只代表当时 commit，不覆盖后续结果。**当前机器可读状态只看 [current-verification.json](current-verification.json)**：它绑定当前源码 digest，`pnpm verify` 会拒绝过期记录。最新日期条目提供上下文；计数以复跑命令输出为准。检查逻辑见 [checks/verify.ts](../../checks/verify.ts) 与各测试文件。
 
+**2026-12-29 What & Eval 第四轮全计划收口：** 第 1 节 12 个 ID 全部落地或实测否决（E2/E3/A1-余/A2/C1/C2-余/C3/B1-余 落地；C3 真模型 Smoke 无凭据 blocked；B2 部分落地 + ≤15/三分身/branded types 实测否决；B3/B4 实测否决；R3-余 落地）。终态 `test` 1384/1384、`test:teeth` 10/10、`verify` ok、`gate-negative` 106、`check:full` exit0。
+
 **2026-12-29 What & Eval 第四轮 R3-余：canary loader 失败可辨识、timeout/signal 回归测、floor 1201 侧** 落地并归档 [issue](../../_backlog/_archived/settled_issues/2026-12-29-what-and-eval-round-4-r3-residual.md)。`checks/test-teeth.ts` 新增 `classifyTestResult`（status1 + SyntaxError/ERR_MODULE_NOT_FOUND 等 stdout+stderr → error 非 killed；status0 survived；timeout/signal error）；`runTestTeeth` 可注入 runner；新增 3 测（classifier、真实 syntax-break 不算 killed、SIGTERM 不算 killed/survived）；`quote-core-boundary` 加 aboveFloor 913_627_565 → grossMarginBps=1201、有条件接。`test` 1384/1384（+3）、`test:teeth` 10/10、verify ok、gate 106/60.0s、check:full exit0（tests 75.07s、interaction 21.6s、dist ok；page-smoke flake 后重试）；未派生双轴（审查：跳过）。**R3-余 完成；第 1 节 12 个 ID 全部落地或实测否决。**
 
 **2026-12-29 What & Eval 第四轮 B4-1：B4 平铺巨石 — 实测否决** 落地并归档 [issue](../../_backlog/_archived/settled_issues/2026-12-29-what-and-eval-round-4-b4-1-veto.md)。实测 `packages/dsh-deals-butler/src/**/*.ts` 中 >800L 文件 **26 个 / 37,650L**（前 8 大 3,945/3,022/2,787/2,455/2,071/2,012/1,806/1,521）；B4 为长期 Strangler（不做大搬家），本轮不继续，**实测否决**；未改代码。`pnpm verify` ok；B2-4 1381/1381 沿用。
