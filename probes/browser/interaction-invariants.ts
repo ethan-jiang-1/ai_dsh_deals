@@ -165,7 +165,7 @@ async function auditFullDomContrast(session: E2eSession): Promise<Array<{ readon
       return r.width > 0.5 && r.height > 0.5;
     };
     const isPluginEl = (el) => Boolean(
-      el.closest('[class*="dbt-"], [data-testid^="deals-"], [data-testid^="v8-"], [data-testid^="config-hub"], [data-panel-id="deals"], [data-panel-id="deals-config-hub"]')
+      el.closest('[class*="dbt-"], [data-testid^="deals-"], [data-testid^="v8-"], [data-testid^="config-hub"], [data-panel-id="deals"], [data-panel-id="deals-ledger"], [data-panel-id="deals-rules"], [data-panel-id="deals-integrations"]')
     );
     const canvas = document.createElement('canvas');
     canvas.width = 1; canvas.height = 1;
@@ -383,7 +383,9 @@ async function runStandaloneMatrix(runBase: string, templateProfile: ReusablePro
       };
       return [
         checkBtn('sidebar.panellist:deals', 'button[aria-label="眼前生意"], button[aria-label="Deals"]'),
-        checkBtn('sidebar.panellist:deals-config-hub', 'button[aria-label="管家设置"], button[aria-label="Butler Settings"]'),
+        checkBtn('sidebar.panellist:deals-ledger', 'button[aria-label="资料账本"], button[aria-label="Ledger"]'),
+        checkBtn('sidebar.panellist:deals-rules', 'button[aria-label="生意规矩"], button[aria-label="Deal Rules"]'),
+        checkBtn('sidebar.panellist:deals-integrations', 'button[aria-label="接入与高级"], button[aria-label="Connections"]'),
       ];
     })()`)
     const navIconCheck = evaluateEmptySvgOracle(navIconRes)
@@ -399,7 +401,7 @@ async function runStandaloneMatrix(runBase: string, templateProfile: ReusablePro
       throw new Error(`V10 retired Home controls leaked: ${JSON.stringify(retiredHomeChecks)}`)
     }
     await auditSurfaceInvariants(session, 'home@1346x779', {
-      keySelectors: ['[data-testid="v8-search-input"]', 'button[aria-label="管家设置"], button[aria-label="Butler Settings"]'],
+      keySelectors: ['[data-testid="v8-search-input"]', 'button[aria-label="资料账本"], button[aria-label="Ledger"]'],
       contrastSelectors: ['.dbt-v8-title', '.dbt-v8-w-label', '.dbt-v8-pill', '.dbt-v8-urgent-meta'],
       fullDomContrast: true,
       requireLightAndDark: true,
@@ -445,12 +447,12 @@ async function runStandaloneMatrix(runBase: string, templateProfile: ReusablePro
       { timeoutMs: 4000, intervalMs: 100, label: 'drawer closed' },
     )
 
-    // 3. ConfigHub (V10: 3 tabs via left-sidebar 管家设置 / Butler Settings) @ 1346x779 light + true dark.
-    await session.realClick('button[aria-label="管家设置"], button[aria-label="Butler Settings"]')
-    await session.waitForSelector('[data-testid="deals-config-hub"]', 8000)
+    // 3. V11 Scheme A dedicated panels (资料账本 / 生意规矩 / 接入与高级) @ 1346x779 light + true dark.
+    await session.realClick('button[aria-label="资料账本"], button[aria-label="Ledger"]')
+    await session.waitForSelector('[data-testid="deals-config-hub"][data-hub-panel="deals-ledger"]', 8000)
     const directReturnBtn = await session.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="config-hub-return-btn"]'))`)
-    if (directReturnBtn) throw new Error('V10: direct left-nav entry to 管家设置 must not render config-hub-return-btn')
-    // Verify quick-refresh transient .is-done state inside ConfigHub header renders a real SVG checkmark (emptySvg === 0).
+    if (directReturnBtn) throw new Error('V11: direct left-nav entry to 资料账本 must not render config-hub-return-btn')
+    // Verify quick-refresh transient .is-done state inside Ledger header renders a real SVG checkmark (emptySvg === 0).
     await session.realClick('[data-testid="deals-ledger-quick-refresh"]')
     await waitFor(
       async () => await session!.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="deals-ledger-quick-refresh"].is-done'))`),
@@ -462,8 +464,7 @@ async function runStandaloneMatrix(runBase: string, templateProfile: ReusablePro
     interface HubGeometry {
       readonly topbar: { readonly top: number; readonly bottom: number; readonly height: number }
       readonly title: { readonly right: number; readonly top: number; readonly bottom: number }
-      readonly refresh: { readonly left: number; readonly top: number; readonly bottom: number; readonly height: number }
-      readonly tabs: { readonly top: number; readonly bottom: number; readonly height: number }
+      readonly rightAction: { readonly left: number; readonly top: number; readonly bottom: number; readonly height: number } | null
       readonly body: { readonly top: number }
       readonly scrollTop: number
       readonly scrollHeight: number
@@ -481,22 +482,19 @@ async function runStandaloneMatrix(runBase: string, templateProfile: ReusablePro
       const root = document.querySelector('[data-testid="deals-config-hub"]');
       const topbar = rect('[data-testid="studio-mode-topbar"]');
       const title = rect('.dbt-hub-title');
-      const refresh = rect('[data-testid="deals-ledger-quick-refresh"]');
-      const tabs = rect('.dbt-hub-tabs');
+      const rightAction = rect('[data-testid="deals-ledger-quick-refresh"], [data-testid="intake-offline-toggle"]');
       const body = rect('.dbt-hub-body');
       const bayHead = rect('.dbt-overlay-head');
       const bayPane = rect('[data-testid="bay-ai-pane"], [data-testid="bay-it-pane"]');
-      if (!root || !topbar || !title || !refresh || !tabs || !body) {
+      if (!root || !topbar || !title || !body) {
         throw new Error('ConfigHub geometry probe missing required element: ' + JSON.stringify({
-          root: Boolean(root), topbar: Boolean(topbar), title: Boolean(title),
-          refresh: Boolean(refresh), tabs: Boolean(tabs), body: Boolean(body),
+          root: Boolean(root), topbar: Boolean(topbar), title: Boolean(title), body: Boolean(body),
         }));
       }
       return {
         topbar: { top: topbar.top, bottom: topbar.bottom, height: topbar.height },
         title: { right: title.right, top: title.top, bottom: title.bottom },
-        refresh: { left: refresh.left, top: refresh.top, bottom: refresh.bottom, height: refresh.height },
-        tabs: { top: tabs.top, bottom: tabs.bottom, height: tabs.height },
+        rightAction: rightAction ? { left: rightAction.left, top: rightAction.top, bottom: rightAction.bottom, height: rightAction.height } : null,
         body: { top: body.top },
         scrollTop: root.scrollTop,
         scrollHeight: root.scrollHeight,
@@ -506,57 +504,41 @@ async function runStandaloneMatrix(runBase: string, templateProfile: ReusablePro
       };
     })()`)
     const hubFailures: string[] = []
-    let baseTabsTop: number | null = null
     let baseBodyTop: number | null = null
-    for (const tabId of ['sources', 'rules', 'advanced'] as const) {
-      if (tabId === 'rules') {
-        const scrollCheck = await session.evaluate<{ readonly scrollHeight: number; readonly clientHeight: number; readonly scrollTop: number }>(`(() => {
-          const el = document.querySelector('[data-testid="deals-config-hub"]');
-          if (!el) throw new Error('ConfigHub root missing before scroll-reset check');
-          el.scrollTop = 240;
-          return { scrollHeight: el.scrollHeight, clientHeight: el.clientHeight, scrollTop: el.scrollTop };
-        })()`)
-        if (!(scrollCheck.scrollHeight > scrollCheck.clientHeight && scrollCheck.scrollTop > 0)) {
-          throw new Error(`ConfigHub(sources): expected vertical overflow for scroll-reset check, got ${JSON.stringify(scrollCheck)}`)
-        }
-        // Trigger the tab switch while scrolled down (the tab strip scrolls under the sticky topbar at scrollTop=240).
-        await session.evaluate<void>(`(() => {
-          const btn = document.querySelector('[data-testid="config-hub-tab-rules"]');
-          if (!btn) throw new Error('config-hub-tab-rules missing');
-          btn.click();
-        })()`)
-      } else {
-        await session.realClick(`[data-testid="config-hub-tab-${tabId}"]`)
-      }
+    const panelSteps = [
+      { id: 'sources', panel: 'deals-ledger', nav: 'button[aria-label="资料账本"], button[aria-label="Ledger"]', keySel: '[data-testid="deals-ledger-quick-refresh"]' },
+      { id: 'rules', panel: 'deals-rules', nav: 'button[aria-label="生意规矩"], button[aria-label="Deal Rules"]', keySel: '[data-testid="archetype-card-fixed-delivery"]' },
+      { id: 'advanced', panel: 'deals-integrations', nav: 'button[aria-label="接入与高级"], button[aria-label="Connections"]', keySel: '[data-testid="bay-perspective-ai"]' },
+    ] as const
+    for (const step of panelSteps) {
+      await session.realClick(step.nav)
+      await session.waitForSelector(`[data-testid="deals-config-hub"][data-hub-panel="${step.panel}"]`, 6000)
       await waitForFrames(session.evaluate, 2)
       const geom = await sampleHubGeometry()
-      if (tabId === 'sources') {
-        const refreshCenterY = geom.refresh.top + geom.refresh.height / 2
-        const topbarCenterY = geom.topbar.top + geom.topbar.height / 2
-        if (geom.refresh.left < geom.title.right) {
-          hubFailures.push(`topbar-wrap(sources): refresh.left=${geom.refresh.left.toFixed(1)} < title.right=${geom.title.right.toFixed(1)}`)
+      if (step.id === 'sources') {
+        if (!geom.rightAction) {
+          hubFailures.push('topbar-missing(sources): refresh action missing')
+        } else {
+          const refreshCenterY = geom.rightAction.top + geom.rightAction.height / 2
+          const topbarCenterY = geom.topbar.top + geom.topbar.height / 2
+          if (geom.rightAction.left < geom.title.right) {
+            hubFailures.push(`topbar-wrap(sources): refresh.left=${geom.rightAction.left.toFixed(1)} < title.right=${geom.title.right.toFixed(1)}`)
+          }
+          if (Math.abs(refreshCenterY - topbarCenterY) > 12) {
+            hubFailures.push(`topbar-valign(sources): |refreshCenterY=${refreshCenterY.toFixed(1)} - topbarCenterY=${topbarCenterY.toFixed(1)}| > 12`)
+          }
         }
-        if (Math.abs(refreshCenterY - topbarCenterY) > 12) {
-          hubFailures.push(`topbar-valign(sources): |refreshCenterY=${refreshCenterY.toFixed(1)} - topbarCenterY=${topbarCenterY.toFixed(1)}| > 12`)
+        const bodyGap = geom.body.top - geom.topbar.bottom
+        if (bodyGap < 0 || bodyGap > 40) {
+          hubFailures.push(`body-gap(sources): body.top - topbar.bottom = ${bodyGap.toFixed(1)} (expected 0..40)`)
         }
-        const tabGap = geom.tabs.top - geom.topbar.bottom
-        if (tabGap < 0 || tabGap > 36) {
-          hubFailures.push(`tabs-gap(sources): tabs.top - topbar.bottom = ${tabGap.toFixed(1)} (expected 0..36)`)
-        }
-        baseTabsTop = geom.tabs.top
         baseBodyTop = geom.body.top
       } else {
-        if (tabId === 'rules' && geom.scrollTop !== 0) {
-          hubFailures.push(`scroll-reset(rules): expected scrollTop=0 after switching from scrolled sources, got ${geom.scrollTop}`)
-        }
-        if (baseTabsTop !== null && Math.abs(geom.tabs.top - baseTabsTop) > 2) {
-          hubFailures.push(`tabs-y-jump(${tabId}): tabs.top=${geom.tabs.top.toFixed(1)} vs base=${baseTabsTop.toFixed(1)}`)
-        }
         if (baseBodyTop !== null && Math.abs(geom.body.top - baseBodyTop) > 2) {
-          hubFailures.push(`body-y-jump(${tabId}): body.top=${geom.body.top.toFixed(1)} vs base=${baseBodyTop.toFixed(1)}`)
+          hubFailures.push(`body-y-jump(${step.id}): body.top=${geom.body.top.toFixed(1)} vs base=${baseBodyTop.toFixed(1)}`)
         }
       }
-      if (tabId === 'advanced') {
+      if (step.id === 'advanced') {
         const checkBayGap = (label: string, g: HubGeometry) => {
           if (!g.bayHead || !g.bayPane) {
             hubFailures.push(`bay-missing(${label}): bayHead=${Boolean(g.bayHead)} bayPane=${Boolean(g.bayPane)}`)
@@ -571,9 +553,6 @@ async function runStandaloneMatrix(runBase: string, templateProfile: ReusablePro
         await session.realClick('[data-testid="bay-perspective-it"]')
         await waitForFrames(session.evaluate, 2)
         const itGeom = await sampleHubGeometry()
-        if (baseTabsTop !== null && Math.abs(itGeom.tabs.top - baseTabsTop) > 2) {
-          hubFailures.push(`tabs-y-jump(advanced-it): tabs.top=${itGeom.tabs.top.toFixed(1)} vs base=${baseTabsTop.toFixed(1)}`)
-        }
         if (baseBodyTop !== null && Math.abs(itGeom.body.top - baseBodyTop) > 2) {
           hubFailures.push(`body-y-jump(advanced-it): body.top=${itGeom.body.top.toFixed(1)} vs base=${baseBodyTop.toFixed(1)}`)
         }
@@ -581,10 +560,10 @@ async function runStandaloneMatrix(runBase: string, templateProfile: ReusablePro
         await session.realClick('[data-testid="bay-perspective-ai"]')
         await waitForFrames(session.evaluate, 2)
       }
-      await auditSurfaceInvariants(session, `config-hub-${tabId}@1346x779`, {
-        keySelectors: [`[data-testid="config-hub-tab-${tabId}"]`],
-        contrastSelectors: ['.dbt-hub-title', '.dbt-hub-tab'],
-        requireLightAndDark: tabId === 'sources' || tabId === 'rules',
+      await auditSurfaceInvariants(session, `config-hub-${step.id}@1346x779`, {
+        keySelectors: [step.keySel],
+        contrastSelectors: ['.dbt-hub-title'],
+        requireLightAndDark: step.id === 'sources' || step.id === 'rules',
       })
     }
     if (hubFailures.length > 0) {
@@ -995,7 +974,7 @@ async function runSharedIsolationCheck(runBase: string): Promise<void> {
       hasCommonIntake: Boolean(document.querySelector('[data-testid="deals-common-intake"]')),
       hasConfigBay: Boolean(document.querySelector('[data-testid="deals-config-bay"]')),
       hasConfigGear: Boolean(document.querySelector('[data-testid="deals-ledger-config-gear"]')),
-      hasHubNav: Boolean(document.querySelector('button[aria-label="管家设置"], button[aria-label="Butler Settings"]')),
+      hasHubNav: Boolean(document.querySelector('button[aria-label="资料账本"], button[aria-label="Ledger"], button[aria-label="生意规矩"], button[aria-label="Deal Rules"], button[aria-label="接入与高级"], button[aria-label="Connections"]')),
     })`)
     if (afterNew.hasLauncher || afterNew.hasComposerDock || afterNew.hasLedgerDock || afterNew.hasRoPerm || afterNew.hasCommonIntake || afterNew.hasConfigBay || afterNew.hasConfigGear || afterNew.hasHubNav) {
       throw new Error(`Inv7(shared): leaked deals slots into standard session: ${JSON.stringify(afterNew)}`)

@@ -10,7 +10,7 @@
 |---|---|---|---|
 | [连接器 Layer B（Phase B2）：按户授权的真实企业连接试点与隔离 AI 代配实测](2026-12-21-connector-layer-b-live-wiring.md) | Feature | 等人拍板 | 未定 |
 
-当前活跃 issue `1` 张（`待落地` 卡 `0` 张），活跃 bug `0` 张。历史已结卡见 [_archived/settled_issues](../_archived/settled_issues/README.md)。连接器 MVP+、B2-0（OAuth 2.1 契约、`*:cli` 作用域遮蔽、原生账号槽与 Option A 4 触点 UI/UX、统一 `tools/mock-mcp/` 四场景与共存探针）以及企业 IdP 异构就绪/B2-2 本地红队（`564498a`：OIDC/no-DCR 预注册、回调复制、防注入红队、38 颗变异牙与 7 路 E2E）均已落地归档；唯一活跃卡 [连接器 Layer B（Phase B2）](2026-12-21-connector-layer-b-live-wiring.md) 仍为 `等人拍板`，B2-1/B2-2（真实企业 OAuth、改 preset、共享 profile 生产部署、远端 `schedule`）继续保持明确授权门。
+当前活跃 issue `1` 张（`待落地` 卡 `0` 张），活跃 bug `0` 张。历史已结卡见 [_archived/settled_issues](../_archived/settled_issues/README.md)。V11 方案 A 侧栏四项分层与 Minke 品牌/小须鲸 LOGO、连接器 MVP+、B2-0（OAuth 2.1 契约、`*:cli` 作用域遮蔽、原生账号槽与 Option A 4 触点 UI/UX、统一 `tools/mock-mcp/` 四场景与共存探针）以及企业 IdP 异构就绪/B2-2 本地红队（`564498a`：OIDC/no-DCR 预注册、回调复制、防注入红队、38 颗变异牙与 7 路 E2E）均已落地归档；唯一活跃卡 [连接器 Layer B（Phase B2）](2026-12-21-connector-layer-b-live-wiring.md) 仍为 `等人拍板`，B2-1/B2-2（真实企业 OAuth、改 preset、共享 profile 生产部署、远端 `schedule`）继续保持明确授权门。
 
 ## 写一张卡
 

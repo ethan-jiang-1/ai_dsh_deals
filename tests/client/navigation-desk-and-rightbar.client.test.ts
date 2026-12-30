@@ -107,8 +107,8 @@ test('Wave C-1: Single-anchor navigation hides duplicate Home topbar studio btn 
     assert.equal(env.activeRegs().filter((r) => r.opts.name === 'sidebar.panellist').length, 1)
 
     env.plugin.fusionStore.setSnapshotData(STANDALONE_SNAPSHOT)
-    assert.equal(env.activeRegs().length, 35, 'standalone active slot count must be 27 - 1 + 9 = 35')
-    assert.equal(env.activeRegs().filter((r) => r.opts.name === 'sidebar.panellist').length, 2)
+    assert.equal(env.activeRegs().length, 40, 'standalone active slot count must be 27 - 1 + 14 = 40')
+    assert.equal(env.activeRegs().filter((r) => r.opts.name === 'sidebar.panellist').length, 4)
     const HomeView = env.plugin.components.HomeView
     const homeHtml = renderToStaticMarkup(React.createElement(HomeView, {
       t: tZh,

@@ -107,7 +107,7 @@ function loadClient(lang: 'zh' | 'en') {
     plugin,
     t,
     regs,
-    hubComp: () => regs.find((r) => !r.disposed && r.opts.name === 'main' && r.opts.key === 'deals-config-hub')?.comp,
+    hubComp: () => regs.find((r) => !r.disposed && r.opts.name === 'main' && r.opts.key === 'deals-rules')?.comp,
     deskComp: () => regs.find((r) => !r.disposed && r.opts.name === 'conversation.view' && r.opts.id === 'deals-session-desk')?.comp,
     auditToolview: () => regs.find((r) => !r.disposed && r.opts.name === 'tool.call.toolview' && r.opts.key === 'deals_audit_workflow')?.comp,
     disposeAll: () => { for (const d of disposers.splice(0)) d() },

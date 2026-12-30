@@ -123,70 +123,74 @@ function loadClient(options: { lang?: 'zh' | 'en'; initialPanelId?: string | nul
   }
 }
 
-test('V10 Config Hub: registers standalone-only panellist 管家设置 + trailing dot + main panel deals-config-hub, handles deepLinkOrigin vs normal nav, normalizes lineage -> sources, and disposes in shared mode', () => {
+test('V11 Config Hub (Scheme A): registers standalone-only 4-item panellist + trailing count/dots + 3 main panels, handles deepLinkOrigin vs normal nav, normalizes lineage -> sources, and disposes in shared mode', () => {
   const env = loadClient({ initialPanelId: null })
-  // Shared/default before standalone snapshot: deals-config-hub MUST NOT be registered in main or panellist
-  assert.equal(env.activeRegs().some((r) => r.opts.name === 'main' && r.opts.key === 'deals-config-hub'), false)
+  // Shared/default before standalone snapshot: V11 panels MUST NOT be registered in main or panellist
+  assert.equal(env.activeRegs().some((r) => r.opts.name === 'main' && (r.opts.key === 'deals-ledger' || r.opts.key === 'deals-rules' || r.opts.key === 'deals-integrations')), false)
   assert.equal(env.activeRegs().filter((r) => r.opts.name === 'sidebar.panellist').length, 1, 'shared mode must keep only 1 panellist item')
 
-  // Enter standalone mode -> dynamic main panel + panellist + trailing mount cleanly
+  // Enter standalone mode -> dynamic 3 main panels + 3 panellists + 2 trailing mount cleanly
   env.plugin.fusionStore.setSnapshotData(STANDALONE_SNAPSHOT)
-  const hubReg = env.activeRegs().find((r) => r.opts.name === 'main' && r.opts.key === 'deals-config-hub')
-  assert.ok(hubReg, 'standalone mode must register main panel deals-config-hub')
+  const ledgerReg = env.activeRegs().find((r) => r.opts.name === 'main' && r.opts.key === 'deals-ledger')
+  const rulesReg = env.activeRegs().find((r) => r.opts.name === 'main' && r.opts.key === 'deals-rules')
+  const integReg = env.activeRegs().find((r) => r.opts.name === 'main' && r.opts.key === 'deals-integrations')
+  assert.ok(ledgerReg && rulesReg && integReg, 'standalone mode must register deals-ledger, deals-rules, deals-integrations')
   const panellists = env.activeRegs().filter((r) => r.opts.name === 'sidebar.panellist')
-  assert.equal(panellists.length, 2, 'standalone mode must register 管家设置 right below 眼前生意')
-  const hubNav = panellists.find((r) => r.opts.id === 'deals-config-hub')
-  assert.ok(hubNav, 'panellist must include id=deals-config-hub')
-  assert.equal(hubNav.opts.order, 10)
-  assert.equal(typeof hubNav.opts.label === 'function' ? hubNav.opts.label() : hubNav.opts.label, '管家设置')
-  assert.ok(env.activeRegs().some((r) => r.opts.name === 'sidebar.panellist.trailing' && r.opts.id === 'deals-config-hub'), 'trailing status dot slot must mount in standalone mode')
+  assert.equal(panellists.length, 4, 'standalone mode must register 4 panellist items under Scheme A')
+  const ledgerNav = panellists.find((r) => r.opts.id === 'deals-ledger')
+  assert.ok(ledgerNav, 'panellist must include id=deals-ledger')
+  assert.equal(ledgerNav.opts.order, 10)
+  assert.equal(typeof ledgerNav.opts.label === 'function' ? ledgerNav.opts.label() : ledgerNav.opts.label, '资料账本')
+  assert.ok(env.activeRegs().some((r) => r.opts.name === 'sidebar.panellist.trailing' && r.opts.id === 'deals-ledger'), 'ledger trailing slot must mount in standalone mode')
 
-  // Healthy/demo snapshot renders NO trailing status dot noise
-  const trailingReg = env.activeRegs().find((r) => r.opts.name === 'sidebar.panellist.trailing' && r.opts.id === 'deals-config-hub')!
-  assert.doesNotMatch(renderToStaticMarkup(React.createElement(trailingReg.comp, { t: env.t })), /deals-config-hub-status-dot/)
+  // Healthy/demo snapshot renders tabular count in wide mode, zero error dot noise, and hides count in 56px rail
+  const trailingReg = env.activeRegs().find((r) => r.opts.name === 'sidebar.panellist.trailing' && r.opts.id === 'deals-ledger')!
+  assert.doesNotMatch(renderToStaticMarkup(React.createElement(trailingReg.comp, { t: env.t, wide: true })), /deals-config-hub-status-dot/)
+  assert.match(renderToStaticMarkup(React.createElement(trailingReg.comp, { t: env.t, wide: true })), /deals-ledger-count/)
+  assert.doesNotMatch(renderToStaticMarkup(React.createElement(trailingReg.comp, { t: env.t, wide: false })), /deals-ledger-count/)
 
   // Error/lag extra source lights trailing status dot; cold-start DATA_EMPTY/DATA_DIR_NOT_FOUND stays calm ('missing'),
   // while real snapshot errors light the error dot.
   env.plugin.fusionStore.setSeamExtensions({
     extraSources: [{ id: 'src-err', kind: 'office', label: '用友', status: 'expired', detail: 'expired', readOnly: true }],
   })
-  const expiredDotHtml = renderToStaticMarkup(React.createElement(trailingReg.comp, { t: env.t }))
+  const expiredDotHtml = renderToStaticMarkup(React.createElement(trailingReg.comp, { t: env.t, wide: true }))
   assert.match(expiredDotHtml, /deals-config-hub-status-dot/)
   assert.match(expiredDotHtml, /dbt-sr-only/, 'status dot must expose screen-reader status text')
   env.plugin.fusionStore.setSeamExtensions({ extraSources: [] })
   for (const code of ['DATA_EMPTY', 'DATA_DIR_NOT_FOUND'] as const) {
     env.plugin.fusionStore.setSnapshotError({ code, message: code }, 'standalone')
-    const coldDotHtml = renderToStaticMarkup(React.createElement(trailingReg.comp, { t: env.t }))
+    const coldDotHtml = renderToStaticMarkup(React.createElement(trailingReg.comp, { t: env.t, wide: true }))
     assert.doesNotMatch(coldDotHtml, /deals-config-hub-status-dot/, `${code} is calm cold-start missing (not an error dot)`)
   }
   env.plugin.fusionStore.setSnapshotError({ code: 'HTTP_500', message: 'boom' }, 'standalone')
-  const errDotHtml = renderToStaticMarkup(React.createElement(trailingReg.comp, { t: env.t }))
+  const errDotHtml = renderToStaticMarkup(React.createElement(trailingReg.comp, { t: env.t, wide: true }))
   assert.match(errDotHtml, /deals-config-hub-status-dot/)
   assert.match(errDotHtml, /data-ledger-tone="error"/)
   env.plugin.fusionStore.setSnapshotData(STANDALONE_SNAPSHOT)
 
-  // Opening Config Hub with legacy tab 'lineage' normalizes to 'sources' with deepLinkOrigin=null
+  // Opening Config Hub with legacy tab 'lineage' normalizes to 'sources' and routes to deals-ledger with deepLinkOrigin=null
   env.ctx.layout.selectPanel(null)
   env.plugin.connectorStore.openConfigHub('lineage')
-  assert.equal(env.getActivePanelId(), 'deals-config-hub')
+  assert.equal(env.getActivePanelId(), 'deals-ledger')
   assert.equal(env.plugin.connectorStore.getSnapshot().hubTab, 'sources')
   assert.equal(env.plugin.connectorStore.getSnapshot().deepLinkOrigin, null)
 
-  // Deep-link from deal records originLabel, cleared when leaving deals-config-hub
+  // Deep-link from deal records originLabel, routes to deals-rules, and clears when leaving deals-rules
   env.ctx.layout.selectPanel('deals')
   env.plugin.connectorStore.openConfigHub('rules', undefined, 'fixed-delivery', { originLabel: '江北机场智慧运维一期' })
-  assert.equal(env.getActivePanelId(), 'deals-config-hub')
+  assert.equal(env.getActivePanelId(), 'deals-rules')
   assert.equal(env.plugin.connectorStore.getSnapshot().previousPanelId, 'deals')
   assert.equal(env.plugin.connectorStore.getSnapshot().deepLinkOrigin?.label, '江北机场智慧运维一期')
   env.plugin.connectorStore.returnFromConfigHub()
   assert.equal(env.getActivePanelId(), 'deals')
   assert.equal(env.plugin.connectorStore.getSnapshot().deepLinkOrigin, null)
 
-  // Switching back to shared mode disposes deals-config-hub main, panellist, and trailing cleanly
+  // Switching back to shared mode disposes all 3 standalone panels, panellists, and trailing slots cleanly
   env.plugin.fusionStore.setSnapshotData({ ...STANDALONE_SNAPSHOT, shellMode: 'shared' })
-  assert.equal(env.activeRegs().some((r) => r.opts.name === 'main' && r.opts.key === 'deals-config-hub'), false)
+  assert.equal(env.activeRegs().some((r) => r.opts.name === 'main' && (r.opts.key === 'deals-ledger' || r.opts.key === 'deals-rules' || r.opts.key === 'deals-integrations')), false)
   assert.equal(env.activeRegs().filter((r) => r.opts.name === 'sidebar.panellist').length, 1)
-  assert.equal(env.activeRegs().some((r) => r.opts.name === 'sidebar.panellist.trailing' && r.opts.id === 'deals-config-hub'), false)
+  assert.equal(env.activeRegs().some((r) => r.opts.name === 'sidebar.panellist.trailing' && (r.opts.id === 'deals-ledger' || r.opts.id === 'deals-integrations')), false)
   // Disposing the plugin must unsubscribe registerSettingsSection so later shellMode flips do not re-register it
   env.disposeAll()
   const regsAfterDispose = env.activeRegs().length
@@ -194,69 +198,71 @@ test('V10 Config Hub: registers standalone-only panellist 管家设置 + trailin
   assert.equal(env.activeRegs().length, regsAfterDispose, 'disposed plugin must not re-register settings.section on shellMode change')
 })
 
-test('V10 Config Hub: renders 3 unified tabs (merged sources+lineage with raw paths collapsed, zero-jargon + EN zero-CJK, rules, advanced), header refresh, and contextual return strip only on deep-link', () => {
+test('V11 Config Hub (Scheme A): renders dedicated Ledger, Rules, and Integrations panels without L1 horizontal tabs, zero-jargon + EN zero-CJK, header refresh, and contextual return strip only on deep-link', () => {
   const envZh = loadClient({ lang: 'zh', initialPanelId: 'deals' })
   envZh.plugin.fusionStore.setSnapshotData(STANDALONE_SNAPSHOT)
-  const hubReg = envZh.activeRegs().find((r) => r.opts.name === 'main' && r.opts.key === 'deals-config-hub')!
-  assert.ok(hubReg)
+  const ledgerReg = envZh.activeRegs().find((r) => r.opts.name === 'main' && r.opts.key === 'deals-ledger')!
+  const rulesReg = envZh.activeRegs().find((r) => r.opts.name === 'main' && r.opts.key === 'deals-rules')!
+  const integReg = envZh.activeRegs().find((r) => r.opts.name === 'main' && r.opts.key === 'deals-integrations')!
+  assert.ok(ledgerReg && rulesReg && integReg)
   const banned: string[] = envZh.plugin.connectorApi.BOSS_BANNED_JARGON
 
-  // Tab 1: merged sources + lineage (inline, no modal backdrop, NO permanent back button, raw paths collapsed inside <details>)
+  // Ledger panel: local folder hero + lineage above the fold, NO L1 tabs, NO permanent back button, raw paths collapsed inside <details>
   envZh.plugin.connectorStore.openConfigHub('sources')
-  const sourcesHtml = renderToStaticMarkup(React.createElement(hubReg.comp, { t: envZh.t }))
+  const sourcesHtml = renderToStaticMarkup(React.createElement(ledgerReg.comp, { t: envZh.t }))
   assert.match(sourcesHtml, /data-testid="deals-config-hub"/)
   assert.match(sourcesHtml, /data-testid="deals-common-intake"/)
   assert.match(sourcesHtml, /data-testid="lineage-card-view"/)
   assert.match(sourcesHtml, /data-testid="deals-ledger-quick-refresh"/)
-  assert.doesNotMatch(sourcesHtml, /data-testid="config-hub-tab-lineage"/, 'V10 must consolidate to 3 tabs (no separate lineage tab)')
+  assert.doesNotMatch(sourcesHtml, /data-testid="config-hub-tab-sources"/, 'V11 Scheme A removes L1 horizontal hub tabs')
   assert.doesNotMatch(sourcesHtml, /data-testid="config-hub-return-btn"/, 'direct left-nav visit must NOT show modal-style return button')
   assert.doesNotMatch(sourcesHtml, /dbt-overlay-backdrop/)
-  // Verify only 3 tabs render
-  assert.equal((sourcesHtml.match(/role="tab"/g) ?? []).length, 3, 'Config Hub must render exactly 3 tabs')
   // Check visible text (including <summary>, excluding collapsed raw-paths body) passes 21-term BOSS_BANNED_JARGON
   const withoutCollapsedRawPaths = stripCollapsedRawPathsBody(sourcesHtml)
   assert.notEqual(withoutCollapsedRawPaths, sourcesHtml, 'raw filenames & dataDir must live inside collapsed <details data-testid="lineage-raw-paths">')
   const sourcesText = withoutCollapsedRawPaths.replace(/<[^>]+>/g, ' ').toLowerCase()
   for (const term of banned) {
-    assert.equal(sourcesText.includes(term.toLowerCase()), false, `Config Hub Tab 1 leaked boss jargon "${term}"`)
+    assert.equal(sourcesText.includes(term.toLowerCase()), false, `Ledger panel leaked boss jargon "${term}"`)
   }
 
-  // Deep-link shows contextual return strip with config-hub-return-btn
+  // Deep-link shows contextual return strip with config-hub-return-btn on deals-rules
   envZh.plugin.connectorStore.openConfigHub('rules', undefined, undefined, { originLabel: '江北机场' })
-  const deepLinkHtml = renderToStaticMarkup(React.createElement(hubReg.comp, { t: envZh.t }))
+  const deepLinkHtml = renderToStaticMarkup(React.createElement(rulesReg.comp, { t: envZh.t }))
   assert.match(deepLinkHtml, /data-testid="config-hub-context-return"/)
   assert.match(deepLinkHtml, /data-testid="config-hub-return-btn"/)
   assert.match(deepLinkHtml, /data-testid="rules-json-preview"/)
 
-  // Tab 3: advanced (AI + IT 4 tabs)
+  // Integrations panel (AI + quiet collapsible office connectors + IT 4 tabs)
   envZh.plugin.connectorStore.setHubTab('advanced')
-  const advAiHtml = renderToStaticMarkup(React.createElement(hubReg.comp, { t: envZh.t }))
+  const advAiHtml = renderToStaticMarkup(React.createElement(integReg.comp, { t: envZh.t }))
   assert.match(advAiHtml, /data-testid="deals-config-bay"/)
   assert.match(advAiHtml, /data-testid="bay-ai-pane"/)
+  assert.match(advAiHtml, /data-testid="quiet-office-connectors"/)
   assert.doesNotMatch(advAiHtml, /dbt-overlay-backdrop/)
   envZh.plugin.connectorStore.setConfigPerspective('it')
-  const advItHtml = renderToStaticMarkup(React.createElement(hubReg.comp, { t: envZh.t }))
+  const advItHtml = renderToStaticMarkup(React.createElement(integReg.comp, { t: envZh.t }))
   assert.match(advItHtml, /data-testid="bay-it-pane"/)
   assert.match(advItHtml, /data-testid="bay-tab-conflicts"/)
+  assert.match(advItHtml, /data-testid="it-audience-bar"/)
 
-  // Cold-start null snapshot on sources renders safely without crashing
+  // Cold-start null snapshot on ledger renders 2-step onboarding safely without crashing
   envZh.plugin.fusionStore.setSnapshotData(null)
   envZh.plugin.connectorStore.setHubTab('sources')
-  const coldSources = renderToStaticMarkup(React.createElement(hubReg.comp, { t: envZh.t }))
-  assert.match(coldSources, /data-testid="deals-config-hub"/)
+  const coldSources = renderToStaticMarkup(React.createElement(ledgerReg.comp, { t: envZh.t }))
+  assert.match(coldSources, /data-testid="ledger-cold-empty"/)
   envZh.disposeAll()
 
-  // EN Tab 1 zero CJK check across ALL UI chrome (only user-authored Chinese doc filenames in data fixture may carry CJK)
+  // EN Ledger zero CJK check across ALL UI chrome
   const envEn = loadClient({ lang: 'en' })
   envEn.plugin.fusionStore.setSnapshotData(STANDALONE_SNAPSHOT)
-  const hubEn = envEn.activeRegs().find((r) => r.opts.name === 'main' && r.opts.key === 'deals-config-hub')!
+  const ledgerEn = envEn.activeRegs().find((r) => r.opts.name === 'main' && r.opts.key === 'deals-ledger')!
   envEn.plugin.connectorStore.openConfigHub('sources')
-  const enSourcesHtml = renderToStaticMarkup(React.createElement(hubEn.comp, { t: envEn.t }))
+  const enSourcesHtml = renderToStaticMarkup(React.createElement(ledgerEn.comp, { t: envEn.t }))
   const enWithoutRaw = stripCollapsedRawPathsBody(enSourcesHtml)
   const enVisible = maskFixtureDocTitles(enWithoutRaw.replace(/<[^>]+>/g, ' '), STANDALONE_SNAPSHOT)
-  assert.equal(/[\u4e00-\u9fff]/.test(enVisible), false, `EN Config Hub Tab 1 leaked CJK: ${enVisible.match(/[\u4e00-\u9fff]+/g)?.join(', ')}`)
-  const enNav = envEn.activeRegs().find((r) => r.opts.name === 'sidebar.panellist' && r.opts.id === 'deals-config-hub')!
-  assert.equal(typeof enNav.opts.label === 'function' ? enNav.opts.label() : enNav.opts.label, 'Butler Settings')
+  assert.equal(/[\u4e00-\u9fff]/.test(enVisible), false, `EN Ledger leaked CJK: ${enVisible.match(/[\u4e00-\u9fff]+/g)?.join(', ')}`)
+  const enNav = envEn.activeRegs().find((r) => r.opts.name === 'sidebar.panellist' && r.opts.id === 'deals-ledger')!
+  assert.equal(typeof enNav.opts.label === 'function' ? enNav.opts.label() : enNav.opts.label, 'Ledger')
   envEn.disposeAll()
 })
 
@@ -335,7 +341,7 @@ test('BUG-481: mobile Config Hub 眼前生意 forces the deals panel even when p
   env.plugin.fusionStore.setSnapshotData(STANDALONE_SNAPSHOT)
   env.ctx.layout.selectPanel(null)
   env.plugin.connectorStore.openConfigHub('lineage')
-  assert.equal(env.getActivePanelId(), 'deals-config-hub')
+  assert.equal(env.getActivePanelId(), 'deals-ledger')
   assert.equal(env.plugin.connectorStore.getSnapshot().previousPanelId, null)
   env.plugin.connectorStore.returnFromConfigHub('deals', true)
   assert.equal(env.getActivePanelId(), 'deals', 'mobile 眼前生意 must land on the deals panel, not null/session')

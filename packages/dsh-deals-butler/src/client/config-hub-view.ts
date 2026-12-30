@@ -1,15 +1,21 @@
 /**
- * V10 Full-Width Workspace Settings Hub (`main` slot `deals-config-hub` +
- * standalone `sidebar.panellist` entry `管家设置` directly below `眼前生意`).
- * Consolidates 4 prior tabs into 3 clear boss-facing tabs:
- * 1. Sources & Read Files (`ConnectorIntakeView` inline + `LineageCardView` with raw paths collapsed)
- * 2. Deal Rules (`RulesStudioView` split form + live BigInt preview)
- * 3. Advanced (`ConfigBayView` Live Read-Only Wizard + IT 4-tab console)
+ * V11 Scheme A Dedicated Workspace Panels (`deals-ledger`, `deals-rules`,
+ * `deals-integrations`) mounted as standalone-only `main` + `sidebar.panellist`
+ * items right below `眼前生意`. Eliminates L1 horizontal hub tabs:
+ * - `deals-ledger` (`forcedTab: 'sources'`): local folder + synced cloud + full `LineageCardView` above the fold (or 2-step cold-start onboarding)
+ * - `deals-rules` (`forcedTab: 'rules'`): `RulesStudioView` (7 archetypes + live BigInt preview)
+ * - `deals-integrations` (`forcedTab: 'advanced'`): 2-perspective `ConfigBayView` + quiet collapsible office connectors
  */
-import type { ClientComponent, ClientSnapshotLike, ReactLike, RenderFactorySlotFn, TranslatorFn, UnknownRecord } from './client-types.ts'
+import type { ClientComponent, ClientEventLike, ClientSnapshotLike, ReactLike, RenderFactorySlotFn, TranslatorFn, UnknownRecord } from './client-types.ts'
 import type { SessionStore } from './session-store/index.ts'
 import { createStoreHook } from './store-hook.ts'
-import type { ConfigHubTab, ConnectorOverlayStore } from './connector-model.ts'
+import {
+  INTEGRATIONS_PANEL_ID,
+  LEDGER_PANEL_ID,
+  RULES_PANEL_ID,
+  type ConfigHubTab,
+  type ConnectorOverlayStore,
+} from './connector-model.ts'
 import type { RulesConfigDraft } from './customization-view.ts'
 import { formatDateTime, type UiPrimitives } from './helpers.ts'
 import { collectSnapshotSources, resolveDisplayRulesSource } from './snapshot-summary.ts'
@@ -44,7 +50,11 @@ export function createConfigHubView(
     const doneTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
     const mountedRef = useRef(true)
     const rootRef = useRef<HTMLDivElement | null>(null)
-    const activeTab: ConfigHubTab = conn.hubTab === 'lineage' ? 'sources' : (conn.hubTab ?? 'sources')
+
+    const forcedTab: Exclude<ConfigHubTab, 'lineage'> | undefined = props?.forcedTab === 'sources'
+      ? 'sources'
+      : (props?.forcedTab === 'rules' ? 'rules' : (props?.forcedTab === 'advanced' ? 'advanced' : undefined))
+    const activeTab: Exclude<ConfigHubTab, 'lineage'> = forcedTab ?? (conn.hubTab === 'lineage' ? 'sources' : (conn.hubTab ?? 'sources'))
 
     useEffect(() => {
       mountedRef.current = true
@@ -74,12 +84,6 @@ export function createConfigHubView(
       const rulesSource = resolveDisplayRulesSource(snapshot)
       return collected.tables.length + collected.docs.length + collected.snapshots.length + (rulesSource ? 1 : 0)
     })()
-
-    const tabs: Array<{ id: Exclude<ConfigHubTab, 'lineage'>; label: string; count?: string }> = [
-      { id: 'sources', label: t('hubTabSources'), ...(lineageCount > 0 ? { count: String(lineageCount) } : {}) },
-      { id: 'rules', label: t('hubTabRules') },
-      { id: 'advanced', label: t('hubTabAdvanced') },
-    ]
 
     const handleRefresh = () => {
       if (typeof fetch !== 'function' || typeof deps.fusionStore?.forceRefresh !== 'function' || refreshing) return
@@ -144,9 +148,72 @@ export function createConfigHubView(
       h('span', null, refreshDone ? t('refreshDone') : t('refresh')),
     )
 
+    const offlineToggle = h('label', { className: 'dbt-intake-offline-toggle' },
+      h('input', {
+        type: 'checkbox',
+        checked: conn.offlineMode,
+        'data-testid': 'intake-offline-toggle',
+        onChange: (ev: ClientEventLike) => deps.connectorStore.setOfflineMode(Boolean(ev?.target?.checked)),
+      }),
+      t('intakeOfflineLabel'),
+    )
+
+    const headerTitle = activeTab === 'sources'
+      ? t('navLedgerTitle')
+      : (activeTab === 'rules' ? t('navRulesTitle') : t('navIntegrationsTitle'))
+    const headerSub = activeTab === 'sources'
+      ? t('ledgerSubtitle')
+      : (activeTab === 'rules' ? t('rulesSubtitle') : t('integrationsSubtitle'))
+    const panelKey = activeTab === 'sources'
+      ? LEDGER_PANEL_ID
+      : (activeTab === 'rules' ? RULES_PANEL_ID : INTEGRATIONS_PANEL_ID)
+
     const origin = conn.deepLinkOrigin ?? null
 
-    return h('div', { ref: rootRef, className: 'dbt-hub-root dbt-studio-shell', 'data-testid': 'deals-config-hub' },
+    const coldStartLedger = h('div', { className: 'dbt-cold-start-card', 'data-testid': 'ledger-cold-empty' },
+      h('div', { className: 'dbt-intake-local-copy' },
+        h('span', { className: 'dbt-intake-glyph is-local', 'aria-hidden': true }, h(Icon, { name: 'folder', size: 18 })),
+        h('div', null,
+          h('strong', null, t('ledgerColdTitle')),
+          h('p', { className: 'dbt-detail-note', style: { margin: '2px 0 0' } }, t('ledgerColdDesc')),
+        ),
+      ),
+      h('div', { className: 'dbt-cold-steps' },
+        h('div', { className: 'dbt-cold-step' },
+          h(Badge, { tone: 'success' }, t('ledgerColdStep1Badge')),
+          h('strong', null, t('ledgerColdStep1Title')),
+          h('p', { className: 'dbt-detail-note', style: { margin: 0 } }, t('ledgerColdStep1Desc')),
+        ),
+        h('div', { className: 'dbt-cold-step' },
+          h(Badge, { tone: 'neutral' }, t('ledgerColdStep2Badge')),
+          h('strong', null, t('ledgerColdStep2Title')),
+          h('p', { className: 'dbt-detail-note', style: { margin: 0 } }, t('ledgerColdStep2Desc')),
+          h('button', {
+            type: 'button',
+            className: 'dbt-btn dbt-btn-primary',
+            'data-testid': 'ledger-cold-open-wizard-btn',
+            onClick: () => deps.connectorStore.openConfigHub('advanced', 'ai', undefined, { originLabel: t('navLedgerTitle') }),
+          }, t('ledgerColdStep2Btn')),
+        ),
+      ),
+    )
+
+    const officeConnectorsSlot = h(deps.ConnectorIntakeView, {
+      t,
+      state: conn,
+      snapshot,
+      inline: true,
+      section: 'office-compact',
+      renderFactorySlot,
+    })
+
+    return h('div', {
+      ref: rootRef,
+      className: 'dbt-hub-root dbt-studio-shell',
+      'data-testid': 'deals-config-hub',
+      'data-hub-panel': panelKey,
+      'data-lineage-count': String(lineageCount),
+    },
       origin
         ? h('div', { className: 'dbt-hub-context-strip', 'data-testid': 'config-hub-context-return' },
           h('span', null, t('hubDeepLinkFrom').replace('{origin}', origin.label)),
@@ -162,53 +229,43 @@ export function createConfigHubView(
         h('div', { className: 'dbt-studio-topbar-left' },
           h('div', { className: 'dbt-studio-topbar-copy' },
             h('div', { className: 'dbt-hub-title-row' },
-              h('h1', { className: 'dbt-hub-title' }, t('hubNavTitle')),
+              h('h1', { className: 'dbt-hub-title' }, headerTitle),
               h(Badge, { tone: 'success' },
                 h(Icon, { name: 'lock', size: 11 }),
                 t('studioModeBadge'),
               ),
             ),
-            h('p', { className: 'dbt-hub-sub' }, t('hubSubtitle')),
+            h('p', { className: 'dbt-hub-sub' }, headerSub),
           ),
         ),
         h('div', { className: 'dbt-hub-header-actions' },
-          Tooltip ? h(Tooltip, { content: refreshTip, placement: 'below' }, refreshBtn) : refreshBtn,
+          activeTab === 'advanced'
+            ? offlineToggle
+            : (Tooltip ? h(Tooltip, { content: refreshTip, placement: 'below' }, refreshBtn) : refreshBtn),
         ),
       ),
 
       h('div', { className: 'dbt-hub-inner' },
-        h('nav', { className: 'dbt-hub-tabs', role: 'tablist', 'aria-label': t('hubNavTitle') },
-          tabs.map((tab) => {
-            const isSelected = activeTab === tab.id
-            return h('button', {
-              key: tab.id,
-              type: 'button',
-              role: 'tab',
-              'aria-selected': isSelected,
-              className: `dbt-hub-tab${isSelected ? ' is-active' : ''}`,
-              'data-testid': `config-hub-tab-${tab.id}`,
-              onClick: () => deps.connectorStore.setHubTab(tab.id),
-            },
-              h('span', null, tab.label),
-              tab.count ? h('span', { className: 'dbt-hub-tab-count dbt-tabular' }, tab.count) : null,
-            )
-          }),
-        ),
-
         h('div', { className: 'dbt-hub-body' },
           activeTab === 'sources'
-            ? h('div', { className: 'dbt-hub-inline-pane' },
-              h(deps.ConnectorIntakeView, { t, state: conn, snapshot, inline: true, renderFactorySlot }),
-              h('section', { className: 'dbt-hub-section-divider', 'data-testid': 'hub-sources-lineage' },
-                h('h2', { className: 'dbt-hub-section-title' }, t('hubSectionLineageTitle')),
-                snapshot?.ok
-                  ? h(deps.LineageCardView, { t, data: snapshot })
-                  : h('div', { className: 'dbt-hub-empty' },
-                    h(Icon, { name: 'folder', size: 22 }),
-                    h('strong', null, t('emptyTitle')),
-                    h('p', { className: 'dbt-detail-note' }, t('hubColdLineageDesc')),
+            ? h('div', { className: 'dbt-hub-inline-pane', 'data-testid': 'deals-ledger-pane' },
+              snapshot?.ok
+                ? [
+                  h(deps.ConnectorIntakeView, {
+                    key: 'ledger-top',
+                    t,
+                    state: conn,
+                    snapshot,
+                    inline: true,
+                    section: 'ledger-top',
+                    renderFactorySlot,
+                  }),
+                  h('section', { key: 'lineage', className: 'dbt-hub-section-divider', 'data-testid': 'hub-sources-lineage' },
+                    h('h2', { className: 'dbt-hub-section-title' }, t('hubSectionLineageTitle')),
+                    h(deps.LineageCardView, { t, data: snapshot }),
                   ),
-              ),
+                ]
+                : coldStartLedger,
             )
             : activeTab === 'rules'
               ? (snapshot?.ok
@@ -230,16 +287,23 @@ export function createConfigHubView(
                   h('button', {
                     type: 'button',
                     className: 'dbt-btn dbt-btn-primary',
-                    onClick: () => deps.connectorStore.setHubTab('sources'),
+                    onClick: () => deps.connectorStore.openConfigHub('sources'),
                   }, t('hubGoSources')),
                 ))
-              : h(deps.ConfigBayView, { t, state: conn, snapshot, inline: true, renderFactorySlot }),
+              : h(deps.ConfigBayView, {
+                t,
+                state: conn,
+                snapshot,
+                inline: true,
+                renderFactorySlot,
+                officeConnectorsSlot,
+              }),
         ),
       ),
       h('nav', {
-        className: 'dbt-mobile-bottom-nav',
+        className: 'dbt-mobile-bottom-nav is-four-col',
         'data-testid': 'deals-mobile-bottom-nav',
-        'aria-label': t('hubNavTitle'),
+        'aria-label': headerTitle,
       },
         h('button', {
           type: 'button',
@@ -248,14 +312,19 @@ export function createConfigHubView(
         }, t('mobileNavHome')),
         h('button', {
           type: 'button',
-          className: 'dbt-mobile-nav-btn',
-          onClick: () => deps.connectorStore.returnFromConfigHub('deals', false),
-        }, t('mobileNavChat')),
+          className: `dbt-mobile-nav-btn${activeTab === 'sources' ? ' is-active' : ''}`,
+          onClick: () => deps.connectorStore.openConfigHub('sources'),
+        }, t('mobileNavLedger')),
         h('button', {
           type: 'button',
-          className: 'dbt-mobile-nav-btn is-active',
-          onClick: () => deps.connectorStore.setHubTab(activeTab),
-        }, t('mobileNavConfig')),
+          className: `dbt-mobile-nav-btn${activeTab === 'rules' ? ' is-active' : ''}`,
+          onClick: () => deps.connectorStore.openConfigHub('rules'),
+        }, t('mobileNavRules')),
+        h('button', {
+          type: 'button',
+          className: `dbt-mobile-nav-btn${activeTab === 'advanced' ? ' is-active' : ''}`,
+          onClick: () => deps.connectorStore.openConfigHub('advanced'),
+        }, t('mobileNavIntegrations')),
       ),
     )
   }

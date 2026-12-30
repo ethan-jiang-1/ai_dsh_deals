@@ -119,7 +119,22 @@ export const V8_L0_BANNED_JARGON: readonly string[] = Object.freeze(Array.from(n
   'Rules & lineage',
 ])))
 
-export const CONFIG_HUB_PANEL_ID = 'deals-config-hub'
+export const LEDGER_PANEL_ID = 'deals-ledger'
+export const RULES_PANEL_ID = 'deals-rules'
+export const INTEGRATIONS_PANEL_ID = 'deals-integrations'
+export const CONFIG_PANEL_IDS: readonly string[] = Object.freeze([
+  LEDGER_PANEL_ID,
+  RULES_PANEL_ID,
+  INTEGRATIONS_PANEL_ID,
+])
+export function isConfigPanelId(panelId: string | null | undefined): boolean {
+  return typeof panelId === 'string' && CONFIG_PANEL_IDS.includes(panelId)
+}
+export function panelIdForHubTab(tab: ConfigHubTab): string {
+  if (tab === 'rules') return RULES_PANEL_ID
+  if (tab === 'advanced') return INTEGRATIONS_PANEL_ID
+  return LEDGER_PANEL_ID
+}
 export type ConfigHubTab = 'sources' | 'lineage' | 'rules' | 'advanced'
 export type ConnectorPhase = 'uninstalled' | 'disconnected' | 'connecting' | 'connected' | 'expired' | 'failed'
 export type ConfigPerspective = 'ai' | 'it'
@@ -1132,7 +1147,7 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
           : (item.phase === 'expired' ? t('intakePhaseExpired') : t('readonlyShort')),
         readOnly: true,
         ...(item.cacheTag || s.offlineMode ? { cacheTag: cacheLabel } : {}),
-        ...(item.phase === 'expired' ? { reconnectAction: () => api.openCommonIntake() } : {}),
+        ...(item.phase === 'expired' ? { reconnectAction: () => api.openConfigBay('ai') } : {}),
       })
     }
     for (const c of s.custom) {
@@ -1224,6 +1239,7 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
   let currentT: (k: string) => string = (k) => k
   let boundLayout: BoundLayout | null = null
   let configHubMounted = false
+  let deepLinkTargetPanelId: string | null = null
   const remoteServices: RemoteServiceBag = {
     pluginManager: null,
     connectors: null,
@@ -1601,7 +1617,8 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
       if (boundLayout && typeof boundLayout.panelInfo?.subscribe === 'function') {
         const offPanel = boundLayout.panelInfo.subscribe(() => {
           const active = boundLayout?.panelInfo?.getSnapshot?.()?.activePanelId
-          if (active !== CONFIG_HUB_PANEL_ID && state.deepLinkOrigin !== null) {
+          if (state.deepLinkOrigin !== null && active !== deepLinkTargetPanelId) {
+            deepLinkTargetPanelId = null
             state = { ...state, deepLinkOrigin: null }
             emit()
           }
@@ -2467,8 +2484,8 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
     },
     setConfigHubMounted(mounted: boolean) {
       configHubMounted = mounted
-      if (!mounted && boundLayout?.panelInfo?.getSnapshot?.()?.activePanelId === CONFIG_HUB_PANEL_ID) {
-        try { boundLayout.selectPanel?.('deals') } catch { /* noop */ }
+      if (!mounted && isConfigPanelId(boundLayout?.panelInfo?.getSnapshot?.()?.activePanelId)) {
+        try { boundLayout?.selectPanel?.('deals') } catch { /* noop */ }
       }
     },
     isConfigHubMounted: () => configHubMounted,
@@ -2479,13 +2496,15 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
       opts?: { readonly originLabel?: string },
     ) {
       const normalizedTab: ConfigHubTab = tab === 'lineage' ? 'sources' : tab
+      const targetPanelId = panelIdForHubTab(normalizedTab)
       const currentPanel = boundLayout?.panelInfo?.getSnapshot?.()?.activePanelId
-      const nextPrevious = currentPanel !== undefined && currentPanel !== CONFIG_HUB_PANEL_ID
+      const nextPrevious = currentPanel !== undefined && currentPanel !== targetPanelId
         ? currentPanel
         : state.previousPanelId
       const originLabel = typeof opts?.originLabel === 'string' && opts.originLabel.trim() !== ''
         ? opts.originLabel.trim()
         : null
+      deepLinkTargetPanelId = originLabel !== null ? targetPanelId : null
       state = {
         ...state,
         activeView: 'none',
@@ -2497,7 +2516,7 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
       }
       emit()
       if (configHubMounted && typeof boundLayout?.selectPanel === 'function') {
-        try { boundLayout.selectPanel(CONFIG_HUB_PANEL_ID) } catch { /* noop */ }
+        try { boundLayout.selectPanel(targetPanelId) } catch { /* noop */ }
       }
       api.ensureRemoteSynced()
       if (state.hostRuntimeLoaded && !state.hostActionPending && typeof fetch === 'function') {
@@ -2994,8 +3013,12 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
     },
     setHubTab(tab: ConfigHubTab) {
       const normalizedTab: ConfigHubTab = tab === 'lineage' ? 'sources' : tab
-      state = { ...state, hubTab: normalizedTab }
+      deepLinkTargetPanelId = null
+      state = { ...state, hubTab: normalizedTab, deepLinkOrigin: null }
       emit()
+      if (configHubMounted && typeof boundLayout?.selectPanel === 'function') {
+        try { boundLayout.selectPanel(panelIdForHubTab(normalizedTab)) } catch { /* noop */ }
+      }
       api.ensureRemoteSynced()
       if (state.hostRuntimeLoaded && !state.hostActionPending && typeof fetch === 'function') {
         void api.syncHostConnectorRuntime()
@@ -3058,6 +3081,7 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
       const targetPanel = forceFallback
         ? fallbackPanelId
         : (state.deepLinkOrigin ? state.deepLinkOrigin.panelId : state.previousPanelId)
+      deepLinkTargetPanelId = null
       state = { ...state, activeView: 'none', deepLinkOrigin: null, aiSecretError: null, addFormError: null }
       emit()
       if (typeof boundLayout?.selectPanel === 'function') {
@@ -3091,7 +3115,7 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
       }
     },
     closeOverlay() {
-      const onHub = boundLayout?.panelInfo?.getSnapshot?.()?.activePanelId === CONFIG_HUB_PANEL_ID
+      const onHub = isConfigPanelId(boundLayout?.panelInfo?.getSnapshot?.()?.activePanelId)
       state = { ...state, activeView: 'none', aiSecretError: null, addFormError: null }
       emit()
       if (onHub) {

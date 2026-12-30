@@ -27,11 +27,11 @@ const ui = {
   Icon: ({ name }: { readonly name: string }) => React.createElement('span', { 'data-icon': name }),
 }
 
-function makeFusionStore() {
+function makeFusionStore(snapshot: UnknownRecord | null = null) {
   const snap = {
     ok: true,
     shellMode: 'standalone',
-    snapshot: null as UnknownRecord | null,
+    snapshot,
     snapshotError: null,
     loadState: { status: 'ready' as const },
   }
@@ -157,8 +157,8 @@ test('DealsConfigHubPanel and DealsConnectorOverlay forward renderFactorySlot th
       },
     },
   }, 'deals', translate)
-  const hubPanel = dockSlots.get('main:deals-config-hub')
-  assert.ok(hubPanel, 'deals-config-hub main panel must be registered')
+  const hubPanel = dockSlots.get('main:deals-ledger')
+  assert.ok(hubPanel, 'deals-ledger main panel must be registered')
   const hubHtml = renderToStaticMarkup(React.createElement(hubPanel, { t: translate, renderFactorySlot }) as never)
   assert.ok(hubHtml.includes('deals-config-hub'))
   assert.equal(hubReceivedSlot, true, 'DealsConfigHubPanel must forward renderFactorySlot to ConfigHubView')
@@ -170,7 +170,7 @@ test('DealsConfigHubPanel and DealsConnectorOverlay forward renderFactorySlot th
 })
 
 test('ConfigHubView forwards renderFactorySlot; Tab 1 renders status presentation only, keeps 5 official cards, zero jargon, and survives slot throws', () => {
-  const fusion = makeFusionStore()
+  const fusion = makeFusionStore({ ok: true })
   const store = createConnectorOverlayStore(fusion as never)
   const received: Array<{ target: string; hasSlot: boolean }> = []
   const Intake = createConnectorIntakeView(React, ui, store)
@@ -214,9 +214,9 @@ test('ConfigHubView forwards renderFactorySlot; Tab 1 renders status presentatio
     }],
   }
 
-  // Forward through Hub
-  renderToStaticMarkup(React.createElement(Hub, { t: translate, renderFactorySlot }) as never)
-  assert.ok(received.some((r) => r.target === 'intake' && r.hasSlot), 'ConfigHubView must forward renderFactorySlot to Tab 1')
+  // Forward through Hub (standalone snapshot present so ledger-top renders Intake)
+  renderToStaticMarkup(React.createElement(Hub, { t: translate, renderFactorySlot, forcedTab: 'sources' }) as never)
+  assert.ok(received.some((r) => r.target === 'intake' && r.hasSlot), 'ConfigHubView must forward renderFactorySlot to Ledger Intake')
 
   // Tab 1 renders 'status' ONLY, keeps 5 official cards, zero jargon
   const html = renderToStaticMarkup(React.createElement(Intake, {

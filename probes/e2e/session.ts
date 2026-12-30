@@ -943,6 +943,7 @@ export async function openE2eSession(options: {
         || body.includes('预览版说明')
         || body.includes('眼前生意盘')
         || body.includes('Deals at a glance')
+        || body.includes('Minke')
         || body.includes('Business butler')
         || body.includes('生意管家')
       ) {

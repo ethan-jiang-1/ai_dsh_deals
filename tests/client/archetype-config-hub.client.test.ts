@@ -90,7 +90,7 @@ function loadClient(lang: 'zh' | 'en') {
   return {
     plugin,
     t,
-    hubComp: () => regs.find((r) => !r.disposed && r.opts.name === 'main' && r.opts.key === 'deals-config-hub')?.comp,
+    hubComp: () => regs.find((r) => !r.disposed && r.opts.name === 'main' && r.opts.key === 'deals-rules')?.comp,
     disposeAll: () => { for (const d of disposers.splice(0)) d() },
   }
 }

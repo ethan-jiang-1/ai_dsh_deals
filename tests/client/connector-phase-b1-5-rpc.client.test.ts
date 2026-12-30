@@ -258,18 +258,19 @@ test('Phase B1.5 client: real saveServer/removeServer/setServerEnabled/probe + c
   const probedServer = store.getSnapshot().custom.find((s: any) => s.serverName === 'mock_crm')
   assert.deepEqual(probedServer?.tools?.map((x: any) => x.name), ['query_deals', 'get_ar_summary', 'delete_deal', 'publish_forecast'])
 
-  // Config Hub Tab 4 IT Console renders real Probe / Toggle / Remove buttons and Firewall blocks write verbs
+  // Config Hub IT Console renders real Probe / Toggle / Remove buttons and Firewall blocks write verbs inside deals-integrations
   store.openConfigHub('advanced', 'it')
   store.setConfigTab('systems')
-  const hubReg = env.activeRegs().find((r) => r.opts.name === 'main' && r.opts.key === 'deals-config-hub')!
-  const systemsHtml = renderToStaticMarkup(React.createElement(hubReg.comp, { t: env.t }))
+  const integReg = env.activeRegs().find((r) => r.opts.name === 'main' && r.opts.key === 'deals-integrations')!
+  const ledgerReg = env.activeRegs().find((r) => r.opts.name === 'main' && r.opts.key === 'deals-ledger')!
+  const systemsHtml = renderToStaticMarkup(React.createElement(integReg.comp, { t: env.t }))
   assert.match(systemsHtml, /data-testid="mcp-probe-mock_crm"/)
   assert.match(systemsHtml, /data-testid="mcp-toggle-mock_crm"/)
   assert.match(systemsHtml, /data-testid="mcp-remove-mock_crm"/)
   assert.match(systemsHtml, /data-testid="bay-rpc-status"/)
 
   store.setConfigTab('firewall')
-  const fwHtml = renderToStaticMarkup(React.createElement(hubReg.comp, { t: env.t }))
+  const fwHtml = renderToStaticMarkup(React.createElement(integReg.comp, { t: env.t }))
   assert.match(fwHtml, /mcp__mock_crm__query_deals/)
   assert.match(fwHtml, /mcp__mock_crm__delete_deal/)
   assert.match(fwHtml, /mcp__mock_crm__publish_forecast/)
@@ -285,9 +286,9 @@ test('Phase B1.5 client: real saveServer/removeServer/setServerEnabled/probe + c
   assert.equal(removedIds.length, 1)
   assert.equal(store.getSnapshot().custom.some((s: any) => s.serverName === 'mock_crm'), false)
 
-  // Tab 1 boss intake stays 100% zero-jargon
+  // Ledger boss intake stays 100% zero-jargon
   store.setHubTab('sources')
-  const sourcesText = renderToStaticMarkup(React.createElement(hubReg.comp, { t: env.t })).replace(/<[^>]+>/g, ' ')
+  const sourcesText = renderToStaticMarkup(React.createElement(ledgerReg.comp, { t: env.t })).replace(/<[^>]+>/g, ' ')
   for (const term of env.plugin.connectorApi.BOSS_BANNED_JARGON) {
     assert.equal(sourcesText.includes(term), false, `Tab 1 leaked banned jargon "${term}"`)
   }

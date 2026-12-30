@@ -49,7 +49,7 @@ import {
 } from './cockpit-seams.ts'
 import { createCockpitDock } from './cockpit-dock.ts'
 import { registerDealsActionCard } from './action-card-view.ts'
-import { BOSS_BANNED_JARGON, V8_L0_BANNED_JARGON, WORKFLOW_BOSS_BANNED_JARGON, createConnectorOverlayStore } from './connector-model.ts'
+import { BOSS_BANNED_JARGON, CONFIG_PANEL_IDS, V8_L0_BANNED_JARGON, WORKFLOW_BOSS_BANNED_JARGON, createConnectorOverlayStore } from './connector-model.ts'
 import { createConnectorIntakeView } from './connector-intake-view.ts'
 import { createConfigBayView } from './config-bay-view.ts'
 import { createConfigHubView } from './config-hub-view.ts'
@@ -291,7 +291,7 @@ window.__ModuleLoader__.load({
     })
 
     function BrandMark({ size = 24 }: { readonly size?: number }) {
-      return h(Icon, { name: 'book', size })
+      return h(Icon, { name: 'minke', size })
     }
 
     function BrandName({ t }: { readonly t: TranslatorFn }) {
@@ -1453,13 +1453,14 @@ window.__ModuleLoader__.load({
         h(SmartRouterModal, { t, onLaunchPrompt, onOpenSession }),
         fusionState.shellMode === 'standalone'
           ? h('nav', {
-            className: 'dbt-mobile-bottom-nav',
+            className: 'dbt-mobile-bottom-nav is-four-col',
             'data-testid': 'deals-mobile-bottom-nav',
             'aria-label': t('title'),
           },
             h('button', { type: 'button', className: `dbt-mobile-nav-btn${activeView === 'brief' ? ' is-active' : ''}`, onClick: () => setActiveView('brief') }, t('mobileNavHome')),
-            h('button', { type: 'button', className: 'dbt-mobile-nav-btn', onClick: () => { void onLaunchPrompt?.('') } }, t('mobileNavChat')),
-            h('button', { type: 'button', className: 'dbt-mobile-nav-btn', onClick: () => onOpenConfigHub?.('sources') }, t('mobileNavConfig')),
+            h('button', { type: 'button', className: 'dbt-mobile-nav-btn', onClick: () => onOpenConfigHub?.('sources') }, t('mobileNavLedger')),
+            h('button', { type: 'button', className: 'dbt-mobile-nav-btn', onClick: () => onOpenConfigHub?.('rules') }, t('mobileNavRules')),
+            h('button', { type: 'button', className: 'dbt-mobile-nav-btn', onClick: () => onOpenConfigHub?.('advanced') }, t('mobileNavIntegrations')),
           )
           : null,
       )
@@ -1932,7 +1933,7 @@ window.__ModuleLoader__.load({
         ctx.effect?.(() => cockpitDock.registerDynamicPermissionLock(ctx, NS), 'deals-butler: standalone permission lock')
         ctx.effect?.(() => cockpitDock.registerDynamicSessionDeskView(ctx, NS, t), 'deals-butler: standalone session desk view')
         ctx.effect?.(() => cockpitDock.registerDynamicConfigHubPanel(ctx, NS, t), 'deals-butler: standalone config hub panel')
-        ctx.effect?.(() => createMainViewPersistenceController(ctx, fusionStore, PANEL_ID, 'deals-config-hub'), 'deals-butler: standalone main view persistence')
+        ctx.effect?.(() => createMainViewPersistenceController(ctx, fusionStore, PANEL_ID, CONFIG_PANEL_IDS), 'deals-butler: standalone main view persistence')
         cockpitDock.registerHeroFrame(ctx)
         cockpitDock.registerComposerControls(ctx, NS)
         cockpitDock.registerCompanionTabs(ctx, NS, t)

@@ -137,14 +137,20 @@ function formatBoardMoney(cents: number, locale: 'zh' | 'en'): string {
   return formatCompactMoney(cents, '', locale === 'en' ? 'en' : 'zh')
 }
 
-/** V10 single anchor: left-sidebar 管家设置 / Butler Settings opens ConfigHub (standalone). */
-async function openConfigHubFromSidebar(session: E2eSession, tab: 'sources' | 'rules' = 'sources'): Promise<void> {
-  await session.click('button[aria-label="管家设置"], button[aria-label="Butler Settings"]')
-  await session.waitForSelector('[data-testid="deals-config-hub"]')
+/** V11 Scheme A: left-sidebar 资料账本 / 生意规矩 / 接入与高级 opens dedicated panel directly (standalone). */
+async function openConfigHubFromSidebar(session: E2eSession, tab: 'sources' | 'rules' | 'advanced' = 'sources'): Promise<void> {
   if (tab === 'rules') {
-    await session.click('[data-testid="config-hub-tab-rules"]')
+    await session.click('button[aria-label="生意规矩"], button[aria-label="Deal Rules"]')
     await session.waitForSelector('[data-testid="archetype-hub-view"]')
+    return
   }
+  if (tab === 'advanced') {
+    await session.click('button[aria-label="接入与高级"], button[aria-label="Connections"]')
+    await session.waitForSelector('[data-testid="deals-config-bay"]')
+    return
+  }
+  await session.click('button[aria-label="资料账本"], button[aria-label="Ledger"]')
+  await session.waitForSelector('[data-testid="deals-config-hub"]')
 }
 
 /** V9 single anchor: the left DSH panel entry 眼前生意/Deals returns from ConfigHub. */
@@ -983,16 +989,14 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       }
     })
 
-    await session.step('en-studio-and-configbay', 'Sweep V10 3 ConfigHub tabs (Sources+Lineage, Rules, Advanced) in real EN locale', async () => {
+    await session.step('en-studio-and-configbay', 'Sweep V11 Scheme A dedicated sidebar panels (Ledger, Rules, Connections) in real EN locale', async () => {
       await openConfigHubFromSidebar(session, 'sources')
-      await session.click('[data-testid="config-hub-tab-sources"]')
       await waitForFrames(session.evaluate, 3)
       const intakeText = await session.evaluate<string>('document.querySelector(\'[data-testid="deals-common-intake"]\')?.innerText ?? ""')
       const hubChromeText = await session.evaluate<string>(`(() => {
         const header = document.querySelector('[data-testid="studio-mode-topbar"]')?.innerText ?? '';
-        const tabs = document.querySelector('.dbt-hub-tabs')?.innerText ?? '';
         const lineageHeading = document.querySelector('[data-testid="hub-sources-lineage"] .dbt-hub-section-title')?.innerText ?? '';
-        return [header, tabs, lineageHeading].filter(Boolean).join('\\n');
+        return [header, lineageHeading].filter(Boolean).join('\\n');
       })()`)
       const lineageText = await session.evaluate<string>('document.querySelector(\'[data-testid="lineage-card-view"]\')?.innerText ?? ""')
       const snapForLineage = await session.fetchSnapshot<{
@@ -1018,11 +1022,11 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       const intakeCjkAll = intakeText.match(/[\u4e00-\u9fff]+/g) ?? []
       const hubChromeCjkAll = hubChromeText.match(/[\u4e00-\u9fff]+/g) ?? []
       const lineageResidualCjk = residualCjkTokens(lineageText, lineageDataValues)
-      await session.click('[data-testid="config-hub-tab-rules"]')
+      await openConfigHubFromSidebar(session, 'rules')
       await session.waitForSelector('[data-testid="archetype-hub-view"]')
       const studioText = await session.evaluate<string>('document.querySelector(\'[data-testid="archetype-hub-view"]\')?.innerText ?? ""')
       await session.screenshot('03-en-studio.png')
-      await session.click('[data-testid="config-hub-tab-advanced"]')
+      await openConfigHubFromSidebar(session, 'advanced')
       await session.waitForSelector('[data-testid="deals-config-bay"]')
       const bayText = await session.evaluate<string>('document.querySelector(\'[data-testid="deals-config-bay"]\')?.innerText ?? ""')
       await session.screenshot('04-en-configbay.png')
@@ -1086,7 +1090,7 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
           return { max: s?.getAttribute('max') ?? '', value: s?.value ?? '', step: s?.getAttribute('step') ?? '' };
         })()`)
         await session.setColorScheme('dark')
-        const studioSelectors = ['.dbt-arch-hub h3', '.dbt-hub-tab', '.dbt-hub-title', '.dbt-q-label']
+        const studioSelectors = ['.dbt-arch-hub h3', '.dbt-hub-title', '.dbt-q-label', '.dbt-studio-subtab']
         const contrast = await session.auditContrast(studioSelectors)
         const missingSelectors = studioSelectors.filter((sel) => !contrast.some((item) => item.selector === sel))
         const contrastOracle = evaluateContrastOracle({ lightItems: [], darkItems: contrast, requireLight: false, missingSelectors })
@@ -1409,16 +1413,15 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       }
     })
 
-    await session.step('confighub-jargon-secret-and-it-tabs', 'Audit Sources+Lineage 21-term zero-jargon, unknowns, AI secret block, and IT 4 tabs', async () => {
+    await session.step('confighub-jargon-secret-and-it-tabs', 'Audit Ledger 21-term zero-jargon, unknowns, AI secret block, and IT 4 tabs', async () => {
       await openConfigHubFromSidebar(session, 'sources')
-      await session.click('[data-testid="config-hub-tab-sources"]')
       await waitForFrames(session.evaluate, 3)
       const srcText = await session.evaluate<string>('document.querySelector(\'[data-testid="deals-config-hub"]\')?.innerText ?? ""')
       const leakedJargon = BOSS_BANNED_JARGON.filter((w) => srcText.includes(w))
       const snap = await session.fetchSnapshot<SnapshotPayload>()
       const dealBoardUnknownCount = snap.payload?.dealBoard?.unknowns?.length ?? 0
       const lineageShowsDealBoardUnknown = dealBoardUnknownCount > 0 && (srcText.includes('商机行解析异常') || srcText.includes('expectedClose') || srcText.includes('预计签约日'))
-      await session.click('[data-testid="config-hub-tab-advanced"]')
+      await openConfigHubFromSidebar(session, 'advanced')
       await session.waitForSelector('[data-testid="deals-config-bay"]')
       await session.fillInput('[data-testid="wizard-server-name"]', 'demo_crm')
       await session.fillInput('[data-testid="wizard-endpoint-url"]', 'https://example.com/mcp')

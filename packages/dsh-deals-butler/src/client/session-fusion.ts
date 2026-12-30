@@ -197,7 +197,7 @@ function readModelDirSnapshot(ctx: ClientHostContextLike, sessionId: string): Cl
   }
 }
 
-export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h' | 'Icon'> & { readonly Tooltip?: UiPrimitives['Tooltip'] }, store: ReturnType<typeof createSessionFusionStore>) {
+export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h' | 'Icon' | 'MinkeBadgeIcon'> & { readonly Tooltip?: UiPrimitives['Tooltip'] }, store: ReturnType<typeof createSessionFusionStore>) {
   const { h, Icon, Tooltip } = ui
   const { useEffect, useState } = React
   const PortalPopover = createPortalPopover(React)
@@ -446,7 +446,7 @@ export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h'
           name: 'conversation.hero.brand.mark',
           priority: -1,
         }, function DealsHeroBrandMark(props: FusionSlotProps) {
-          return h(Icon, { name: 'book', size: props?.size ?? 34 })
+          return h(ui.MinkeBadgeIcon, { size: props?.size ?? 34 })
         }) ?? null
         return () => {
           localDispose?.()

@@ -5,7 +5,7 @@
  * - Right-aligned borderless ghost `伴读台` button (`conversation.input.right`)
  * - Right-sidebar `deals-dossier` & `deals-sandbox` (`keepMounted: true`) + standalone `sidebar.right.tab.guide`
  * - Shared-only `settings.section` (`id: 'deals-butler'`, unmounted in standalone)
- * - Standalone `main` + `sidebar.panellist` (`管家设置`, `order: 10`) + alert-only `sidebar.panellist.trailing`
+ * - Standalone `main` + `sidebar.panellist` V11 Scheme A frequency-tiered panels (`deals-ledger` order 10, `deals-rules` order 15, `deals-integrations` order 20) + `sidebar.panellist.trailing`
  * - Optional native services: `resources` (`dsh-resource://deals-ledger/current`), `inputTriggers` (`@` anchors),
  *   `shortcuts` (3 commands), `contextMenus` (2 session actions), and `commandUi` (`/deal` + 4 `+` menu entries).
  *
@@ -24,7 +24,12 @@ import {
   type LedgerSourceSummary,
   type SandboxPrefillParams,
 } from './cockpit-seams.ts'
-import { CONFIG_HUB_PANEL_ID } from './connector-model.ts'
+import {
+  INTEGRATIONS_PANEL_ID,
+  LEDGER_PANEL_ID,
+  RULES_PANEL_ID,
+  type ConnectorOverlayStore,
+} from './connector-model.ts'
 import { registerDealCommandUi } from './deal-command-ui.ts'
 import {
   buildCollectionFollowupPrompt,
@@ -33,7 +38,7 @@ import {
 } from './handoff-prompts.ts'
 import { formatCollectionRatio, formatCompactMoney, formatMoney, formatPct, friendlyFileTitle, safeIntOrNull } from './helpers.ts'
 import { formatRiskLabelById, formatStructuredMessage } from './locales.ts'
-import { collectSnapshotSources, type SnapshotSourceEntry } from './snapshot-summary.ts'
+import { collectSnapshotSources, resolveDisplayRulesSource, type SnapshotSourceEntry } from './snapshot-summary.ts'
 import {
   SESSION_DESK_VIEW_ID,
   createSessionDeskView,
@@ -147,7 +152,7 @@ interface DockSlotProps extends UnknownRecord {
 
 export function createCockpitDock(
   React: ReactLike,
-  ui: UiPrimitives,
+  ui: Pick<UiPrimitives, 'h' | 'Badge' | 'ConfidenceBadge' | 'HealthBadge' | 'VerdictBadge' | 'Icon' | 'Tooltip'>,
   store: DockFusionStore,
   deps: {
     QuoteSandboxPanel: ClientComponent<SandboxProps>
@@ -158,8 +163,8 @@ export function createCockpitDock(
       onOpenEvidence?: (ev: DealCanvasEvidenceChip) => void
       onSendToChat?: (prompt: string) => void
     }>
-    ConfigHubView?: ClientComponent<{ readonly t: TranslatorFn; readonly renderFactorySlot?: RenderFactorySlotFn }>
-    connectorStore?: {
+    ConfigHubView?: ClientComponent<{ readonly t: TranslatorFn; readonly forcedTab?: 'sources' | 'rules' | 'advanced'; readonly renderFactorySlot?: RenderFactorySlotFn }>
+    connectorStore?: Pick<ConnectorOverlayStore, 'getSnapshot' | 'subscribe'> & {
       readonly setConfigHubMounted?: (mounted: boolean) => void
       readonly resetTurnSources?: () => void
     }
@@ -1631,85 +1636,167 @@ export function createCockpitDock(
   }
 
   /**
-   * Dynamic standalone-only `main` panel `deals-config-hub` plus its paired
-   * `sidebar.panellist` entry (`管家设置`) and alert-only trailing status dot.
+   * V11 Scheme A standalone-only `main` panels + `sidebar.panellist` entries:
+   * - `deals-ledger` (order 10, 资料账本, trailing live count when wide / alert dot)
+   * - `deals-rules` (order 15, 生意规矩)
+   * - `deals-integrations` (order 20, 接入与高级, trailing alert dot only when attention needed)
    * Zero registration in shared profiles; cleanly disposes on mode switch / unload.
    */
   function registerDynamicConfigHubPanel(ctx: ClientHostContextLike, ns: string, fallbackT: TranslatorFn) {
-    const HubComp = function DealsConfigHubPanel(props: DockSlotProps) {
+    const useConnectorState = deps.connectorStore
+      ? createStoreHook(React, deps.connectorStore)
+      : null
+    const makePanelComp = (forcedTab: 'sources' | 'rules' | 'advanced') => function DealsConfigHubPanel(props: DockSlotProps) {
       if (typeof deps.ConfigHubView !== 'function') return null
       return h(deps.ConfigHubView, {
         t: typeof props?.t === 'function' ? props.t : fallbackT,
+        forcedTab,
         renderFactorySlot: typeof props?.renderFactorySlot === 'function' ? props.renderFactorySlot : undefined,
       })
     }
-    const HubNavIcon = function DealsConfigHubNavIcon({ size = 16 }: { readonly size?: number }) {
+    const LedgerPanel = makePanelComp('sources')
+    const RulesPanel = makePanelComp('rules')
+    const IntegrationsPanel = makePanelComp('advanced')
+
+    const LedgerNavIcon = function DealsLedgerNavIcon({ size = 16 }: { readonly size?: number }) {
+      return h(Icon, { name: 'folder', size })
+    }
+    const RulesNavIcon = function DealsRulesNavIcon({ size = 16 }: { readonly size?: number }) {
       return h(Icon, { name: 'sliders', size })
     }
-    const HubNavTrailing = function DealsConfigHubNavTrailing(props: DockSlotProps) {
+    const IntegrationsNavIcon = function DealsIntegrationsNavIcon({ size = 16 }: { readonly size?: number }) {
+      return h(Icon, { name: 'plug', size })
+    }
+
+    const LedgerNavTrailing = function DealsLedgerNavTrailing(props: DockSlotProps) {
       const fusion = useFusionState()
       if (fusion.shellMode !== 'standalone') return null
       const translate = typeof props?.t === 'function' ? props.t : fallbackT
       const extraSources = fusion.seamExtensions?.extraSources ?? []
       const sources = buildLedgerSources(fusion.snapshot, fusion.snapshotError, extraSources, translate)
       const tone = toneOfPrimarySource(sources)
-      if (tone !== 'error' && tone !== 'warn' && tone !== 'lag' && tone !== 'expired') return null
-      const statusText = tone === 'error' ? translate('dockErrTitle') : translate('dockStatusLag')
-      return h('span', { className: 'dbt-panellist-trailing-status', 'data-testid': 'deals-config-hub-status-dot', 'data-ledger-tone': tone },
-        h('span', { className: `dbt-panellist-status-dot is-${tone}`, 'aria-hidden': true }),
-        h('span', { className: 'dbt-sr-only' }, statusText),
+      if (tone === 'error' || tone === 'warn' || tone === 'lag' || tone === 'expired') {
+        const statusText = tone === 'error' ? translate('dockErrTitle') : translate('dockStatusLag')
+        return h('span', { className: 'dbt-panellist-trailing-status', 'data-testid': 'deals-config-hub-status-dot', 'data-ledger-tone': tone },
+          h('span', { className: `dbt-panellist-status-dot is-${tone}`, 'aria-hidden': true }),
+          h('span', { className: 'dbt-sr-only' }, statusText),
+        )
+      }
+      // Per DSH SidebarPanelTrailingOwnerProps contract, hide multi-digit count in 56px collapsed rail.
+      if (props?.wide === false) return null
+      const snapshot = fusion.snapshot
+      if (!snapshot?.ok) return null
+      const collected = collectSnapshotSources(snapshot)
+      const rulesSource = resolveDisplayRulesSource(snapshot)
+      const count = collected.tables.length + collected.docs.length + collected.snapshots.length + (rulesSource ? 1 : 0)
+      if (count <= 0) return null
+      return h('span', { className: 'dbt-panellist-count dbt-tabular', 'data-testid': 'deals-ledger-count' },
+        String(count),
+        h('span', { className: 'dbt-sr-only' }, ` ${translate('ledgerCountSr')}`),
       )
     }
+
+    const IntegrationsNavTrailing = function DealsIntegrationsNavTrailing(props: DockSlotProps) {
+      const fusion = useFusionState()
+      const conn = useConnectorState ? useConnectorState() : null
+      if (fusion.shellMode !== 'standalone' || !conn) return null
+      const translate = typeof props?.t === 'function' ? props.t : fallbackT
+      const quarantined = (conn.hostQuarantinedServers?.length ?? 0) > 0
+        || (conn.hostManagedServers ?? []).some((s) => s.status === 'quarantined')
+      const needsAuth = (conn.hostManagedServers ?? []).some((s) => s.enabled && (
+        s.status === 'waiting-authorization'
+        || s.status === 'waiting-credentials'
+        || (s.authMode === 'oauth' && (s.authorizationPhase === 'disconnected' || s.authorizationPhase === 'error'))
+      ))
+      const expired = (conn.official ?? []).some((a) => a.phase === 'expired')
+      if (!quarantined && !needsAuth && !expired) return null
+      const tone = quarantined ? 'error' : 'warn'
+      return h('span', { className: 'dbt-panellist-trailing-status', 'data-testid': 'deals-integrations-status-dot', 'data-ledger-tone': tone },
+        h('span', { className: `dbt-panellist-status-dot is-${tone}`, 'aria-hidden': true }),
+        h('span', { className: 'dbt-sr-only' }, translate('integrationsStatusAlert')),
+      )
+    }
+
     return createStandaloneSlotController(store, () => {
-      let mainDispose: (() => void) | null = null
-      let navDispose: (() => void) | null = null
-      let trailingDispose: (() => void) | null = null
+      const activeRegs = new Set<() => void>()
+      const injectDisposers: Array<() => void> = []
+      const trackReg = (d: unknown) => {
+        if (typeof d === 'function') activeRegs.add(d as () => void)
+      }
+      const disposeReg = (d: unknown) => {
+        if (typeof d === 'function' && activeRegs.delete(d as () => void)) {
+          (d as () => void)()
+        }
+      }
+      const trackInject = (d: unknown) => {
+        if (typeof d === 'function') injectDisposers.push(d as () => void)
+      }
       const mainInject = ctx.slots?.inject?.('main', () => {
         deps.connectorStore?.setConfigHubMounted?.(true)
-        mainDispose = ctx.slots?.register?.({
-          name: 'main',
-          key: CONFIG_HUB_PANEL_ID,
-          locale: ns,
-        }, HubComp) ?? null
+        const d1 = ctx.slots?.register?.({ name: 'main', key: LEDGER_PANEL_ID, locale: ns }, LedgerPanel)
+        const d2 = ctx.slots?.register?.({ name: 'main', key: RULES_PANEL_ID, locale: ns }, RulesPanel)
+        const d3 = ctx.slots?.register?.({ name: 'main', key: INTEGRATIONS_PANEL_ID, locale: ns }, IntegrationsPanel)
+        trackReg(d1); trackReg(d2); trackReg(d3)
         return () => {
           deps.connectorStore?.setConfigHubMounted?.(false)
-          mainDispose?.()
-          mainDispose = null
+          disposeReg(d1); disposeReg(d2); disposeReg(d3)
         }
       })
+      trackInject(mainInject)
+
       const navInject = ctx.slots?.inject?.('sidebar.panellist', () => {
-        navDispose = ctx.slots?.register?.({
+        const d1 = ctx.slots?.register?.({
           name: 'sidebar.panellist',
-          id: CONFIG_HUB_PANEL_ID,
+          id: LEDGER_PANEL_ID,
           order: 10,
-          label: () => fallbackT('hubNavTitle'),
+          label: () => fallbackT('navLedgerTitle'),
           locale: ns,
-        }, HubNavIcon) ?? null
+        }, LedgerNavIcon)
+        const d2 = ctx.slots?.register?.({
+          name: 'sidebar.panellist',
+          id: RULES_PANEL_ID,
+          order: 15,
+          label: () => fallbackT('navRulesTitle'),
+          locale: ns,
+        }, RulesNavIcon)
+        const d3 = ctx.slots?.register?.({
+          name: 'sidebar.panellist',
+          id: INTEGRATIONS_PANEL_ID,
+          order: 20,
+          label: () => fallbackT('navIntegrationsTitle'),
+          locale: ns,
+        }, IntegrationsNavIcon)
+        trackReg(d1); trackReg(d2); trackReg(d3)
         return () => {
-          navDispose?.()
-          navDispose = null
+          disposeReg(d1); disposeReg(d2); disposeReg(d3)
         }
       })
+      trackInject(navInject)
+
       const trailingInject = ctx.slots?.inject?.('sidebar.panellist.trailing', () => {
-        trailingDispose = ctx.slots?.register?.({
+        const d1 = ctx.slots?.register?.({
           name: 'sidebar.panellist.trailing',
-          id: CONFIG_HUB_PANEL_ID,
+          id: LEDGER_PANEL_ID,
           order: 10,
           locale: ns,
-        }, HubNavTrailing) ?? null
+        }, LedgerNavTrailing)
+        const d2 = ctx.slots?.register?.({
+          name: 'sidebar.panellist.trailing',
+          id: INTEGRATIONS_PANEL_ID,
+          order: 20,
+          locale: ns,
+        }, IntegrationsNavTrailing)
+        trackReg(d1); trackReg(d2)
         return () => {
-          trailingDispose?.()
-          trailingDispose = null
+          disposeReg(d1); disposeReg(d2)
         }
       })
+      trackInject(trailingInject)
+
       return () => {
         deps.connectorStore?.setConfigHubMounted?.(false)
-        mainDispose?.(); mainDispose = null
-        navDispose?.(); navDispose = null
-        trailingDispose?.(); trailingDispose = null
-        if (typeof mainInject === 'function') mainInject()
-        if (typeof navInject === 'function') navInject()
-        if (typeof trailingInject === 'function') trailingInject()
+        for (const d of injectDisposers.splice(0)) d()
+        for (const d of [...activeRegs]) disposeReg(d)
       }
     })
   }

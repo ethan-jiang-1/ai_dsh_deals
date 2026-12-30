@@ -212,7 +212,7 @@ test('dsh-bridge.ts exists and exposes real-DSH-aligned helpers without phantom 
   assert.equal(bridge.formatRemoteCommandError(new Error('boom')).includes('[object Object]'), false)
 })
 
-test('shared mode isolation: 27 static slots only, zero brand/title/favicon/whale/landing hijacks; standalone activates 35 and cleans up', () => {
+test('shared mode isolation: 27 static slots only, zero brand/title/favicon/whale/landing hijacks; standalone activates 40 and cleans up', () => {
   const env = loadClientBundle({ initialPanelId: null, title: 'DeepSeek Harness', iconHref: '/dsh.svg' })
   try {
     env.plugin.fusionStore.setSnapshotData({ ok: true, shellMode: 'shared' })
@@ -228,17 +228,17 @@ test('shared mode isolation: 27 static slots only, zero brand/title/favicon/whal
     ]) {
       assert.equal(sharedSlots.includes(forbidden), false, `shared mode must not register ${forbidden}`)
     }
-    assert.equal(env.activeRegs().some((r) => r.opts.name === 'main' && r.opts.key === 'deals-config-hub'), false)
+    assert.equal(env.activeRegs().some((r) => r.opts.name === 'main' && (r.opts.key === 'deals-ledger' || r.opts.key === 'deals-rules' || r.opts.key === 'deals-integrations')), false)
     assert.equal(env.activeRegs().some((r) => r.opts.name === 'settings.section' && r.opts.id === 'deals-butler'), true, 'shared mode keeps settings.section summary')
     assert.equal(env.fakeDoc.title, 'DeepSeek Harness', 'shared mode must not mutate document.title')
     assert.equal(env.linkEl.getAttribute('href'), '/dsh.svg', 'shared mode must not replace favicon')
     assert.deepEqual(env.selectPanelCalls, [], 'shared mode must never auto-select deals home panel')
 
-    // Switching to standalone unmounts settings.section (-1) and registers 9 standalone slots (27 - 1 + 9 = 35)
+    // Switching to standalone unmounts settings.section (-1) and registers 14 standalone slots (27 - 1 + 14 = 40)
     env.plugin.fusionStore.setSnapshotData({ ok: true, shellMode: 'standalone' })
-    assert.equal(env.activeRegs().length, 35, `standalone mode must register 35 active slots, got ${env.activeRegs().length}`)
+    assert.equal(env.activeRegs().length, 40, `standalone mode must register 40 active slots, got ${env.activeRegs().length}`)
     assert.equal(env.activeRegs().some((r) => r.opts.name === 'settings.section' && r.opts.id === 'deals-butler'), false)
-    assert.equal(env.fakeDoc.title, '生意管家')
+    assert.equal(env.fakeDoc.title, 'Minke 生意管家')
     assert.notEqual(env.linkEl.getAttribute('href'), '/dsh.svg')
 
     // Returning to shared disposes all standalone slots, restores settings.section, document title & favicon
@@ -276,8 +276,38 @@ test('standalone reload preservation: active conversation is not hijacked back t
   try {
     coldStart.plugin.fusionStore.setSnapshotData({ ok: true, shellMode: 'standalone' })
     assert.deepEqual(coldStart.selectPanelCalls, ['deals'], 'cold start in standalone must land on deals panel')
+    // Switching across V11 Scheme A panels persists each panel id
+    for (const panelId of ['deals-ledger', 'deals-rules', 'deals-integrations'] as const) {
+      coldStart.setPanel(panelId)
+      assert.equal(coldStart.storage.getItem('dsh.deals.lastMainView'), `panel:${panelId}`)
+    }
   } finally {
     coldStart.disposeAll()
+  }
+
+  for (const panelId of ['deals-ledger', 'deals-rules', 'deals-integrations'] as const) {
+    const restored = loadClientBundle({
+      initialPanelId: null,
+      storageSeed: { 'dsh.deals.lastMainView': `panel:${panelId}` },
+    })
+    try {
+      restored.plugin.fusionStore.setSnapshotData({ ok: true, shellMode: 'standalone' })
+      assert.deepEqual(restored.selectPanelCalls, [panelId], `reload must restore persisted ${panelId} panel`)
+    } finally {
+      restored.disposeAll()
+    }
+  }
+
+  // Legacy V10 panel:deals-config-hub upgrades cleanly to deals-ledger
+  const legacyUpgrade = loadClientBundle({
+    initialPanelId: null,
+    storageSeed: { 'dsh.deals.lastMainView': 'panel:deals-config-hub' },
+  })
+  try {
+    legacyUpgrade.plugin.fusionStore.setSnapshotData({ ok: true, shellMode: 'standalone' })
+    assert.deepEqual(legacyUpgrade.selectPanelCalls, ['deals-ledger'], 'legacy panel:deals-config-hub must upgrade to deals-ledger')
+  } finally {
+    legacyUpgrade.disposeAll()
   }
 })
 

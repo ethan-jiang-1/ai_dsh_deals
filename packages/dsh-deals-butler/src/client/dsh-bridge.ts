@@ -16,7 +16,13 @@ import type {
 export const LAST_MAIN_VIEW_STORAGE_KEY = 'dsh.deals.lastMainView'
 export const DSH_CURRENT_SESSION_STORAGE_KEY = 'dsh.sessions.current'
 
-export type PersistedMainView = 'panel:deals' | 'panel:deals-config-hub' | 'conversation'
+export type PersistedMainView =
+  | 'panel:deals'
+  | 'panel:deals-ledger'
+  | 'panel:deals-rules'
+  | 'panel:deals-integrations'
+  | 'panel:deals-config-hub'
+  | 'conversation'
 
 export interface StandaloneShellStoreLike {
   getSnapshot(): { readonly shellMode?: string }
@@ -277,7 +283,7 @@ function readStorage(key: string): string | null {
   }
 }
 
-function writeStorage(key: string, value: PersistedMainView): void {
+function writeStorage(key: string, value: string): void {
   try {
     if (typeof localStorage === 'undefined') return
     localStorage.setItem(key, value)
@@ -298,16 +304,19 @@ export function createMainViewPersistenceController(
   ctx: ClientHostContextLike,
   store: StandaloneShellStoreLike,
   panelId: string,
-  configHubPanelId: string,
+  configPanelIds: string | readonly string[],
 ): () => void {
+  const validConfigPanels = Array.isArray(configPanelIds) ? configPanelIds : [configPanelIds]
+  const legacyFallbackPanel = validConfigPanels[0] ?? panelId
   let bootDecided = false
   let mounted = true
 
   const persistCurrent = (activePanelId: string | null | undefined) => {
     if (!bootDecided || store.getSnapshot().shellMode !== 'standalone') return
     if (activePanelId === panelId) writeStorage(LAST_MAIN_VIEW_STORAGE_KEY, 'panel:deals')
-    else if (activePanelId === configHubPanelId) writeStorage(LAST_MAIN_VIEW_STORAGE_KEY, 'panel:deals-config-hub')
-    else if (activePanelId === null) writeStorage(LAST_MAIN_VIEW_STORAGE_KEY, 'conversation')
+    else if (typeof activePanelId === 'string' && validConfigPanels.includes(activePanelId)) {
+      writeStorage(LAST_MAIN_VIEW_STORAGE_KEY, `panel:${activePanelId}`)
+    } else if (activePanelId === null) writeStorage(LAST_MAIN_VIEW_STORAGE_KEY, 'conversation')
   }
 
   const tryBootRoute = () => {
@@ -326,8 +335,15 @@ export function createMainViewPersistenceController(
       return
     }
     if (lastView === 'panel:deals-config-hub') {
-      ctx.layout?.selectPanel?.(configHubPanelId)
+      ctx.layout?.selectPanel?.(legacyFallbackPanel)
       return
+    }
+    if (typeof lastView === 'string' && lastView.startsWith('panel:')) {
+      const targetPanel = lastView.slice('panel:'.length)
+      if (validConfigPanels.includes(targetPanel)) {
+        ctx.layout?.selectPanel?.(targetPanel)
+        return
+      }
     }
     ctx.layout?.selectPanel?.(panelId)
   }

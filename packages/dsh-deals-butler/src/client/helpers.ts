@@ -20,7 +20,7 @@ import {
   zh,
 } from './locales.ts'
 
-export const FAVICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none"><path d="M10 6.5h15.5A2.5 2.5 0 0 1 28 9v18a2.5 2.5 0 0 1-2.5 2.5H10A2.5 2.5 0 0 1 7.5 27V9A2.5 2.5 0 0 1 10 6.5Z" stroke="#2563EB" stroke-width="1.8" stroke-linejoin="round"/><path d="M12.5 6.5v23" stroke="#1D4ED8" stroke-width="1.8"/><path d="M16.5 13h7.5M16.5 18h7.5M16.5 23h5" stroke="#0F766E" stroke-width="1.8" stroke-linecap="round"/><circle cx="15.4" cy="9.7" r="1" fill="#0F766E"/></svg>'
+export const FAVICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none" data-brand="minke"><defs><linearGradient id="mk-fav" x1="2" y1="2" x2="34" y2="34" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#3B82F6"/><stop offset="62%" stop-color="#1D4ED8"/><stop offset="100%" stop-color="#0F766E"/></linearGradient></defs><rect x="2" y="2" width="32" height="32" rx="9" fill="url(#mk-fav)"/><path d="M7.2 21.8C9.8 13.4 18.4 11.4 24.3 16.2C25.8 14.0 28.2 12.0 30.2 11.5C29.4 14.0 28.6 15.9 27.7 17.3C29.0 18.7 29.8 20.3 30.1 21.8C27.9 21.5 25.9 20.4 24.6 19.2C20.2 23.0 13.1 24.1 7.2 21.8Z" fill="#FFFFFF"/><path d="M14.2 19.6L18.8 17.3" stroke="#14B8A6" stroke-width="2.3" stroke-linecap="round"/><circle cx="11.2" cy="18.6" r="1.15" fill="#1D4ED8"/><path d="M8.5 27.2C14.2 25.4 21.8 25.4 27.5 27.2" stroke="#5EEAD4" stroke-width="2.0" stroke-linecap="round"/></svg>'
 export const FAVICON_URL = `data:image/svg+xml,${encodeURIComponent(FAVICON_SVG)}`
 
 export function safeIntOrNull(value: unknown): number | null {
@@ -451,10 +451,20 @@ export function createUiPrimitives(React: ReactLike) {
         ['path', { d: 'M18 7v22M11 29h14M9 12h18', stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round', fill: 'none' }],
         ['path', { d: 'm9 12-4 9h8l-4-9ZM27 12l-4 9h8l-4-9Z', stroke: 'currentColor', strokeWidth: 1.8, strokeLinejoin: 'round', fill: 'none' }],
       ],
+      minke: [
+        ['path', { d: 'M5.5 20.8C8.8 12.2 18.6 10.6 24.8 16.4C26.4 14.3 29.1 12.2 31.4 11.8C30.4 14.4 29.5 16.4 28.4 17.8C29.8 19.3 30.8 21.1 31.2 22.8C28.8 22.4 26.6 21.2 25.1 19.8C20.5 23.6 12.2 24.4 5.5 20.8Z', stroke: '#3B82F6', strokeWidth: 2.1, strokeLinejoin: 'round', strokeLinecap: 'round', fill: 'none' }],
+        ['path', { d: 'M13.8 19.6C16.2 17.4 19.0 17.2 20.8 18.5', stroke: '#14B8A6', strokeWidth: 2.2, strokeLinecap: 'round', fill: 'none' }],
+        ['circle', { cx: 10.4, cy: 18.3, r: 1.25, fill: '#14B8A6' }],
+        ['path', { d: 'M7.5 27.6C13.8 25.8 22.2 25.8 28.5 27.6', stroke: '#14B8A6', strokeWidth: 1.8, strokeLinecap: 'round', fill: 'none' }],
+      ],
+      plug: [
+        ['path', { d: 'M18 30v-6.5M14 12.5V6.5M22 12.5V6.5M25.5 12.5v6a5.5 5.5 0 0 1-5.5 5.5h-4a5.5 5.5 0 0 1-5.5-5.5v-6h15Z', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', fill: 'none' }],
+      ],
     }
     const children = (paths[name] ?? []).map(([tag, attrs], index) => h(tag, { key: index, ...attrs }))
     return h('svg', {
       className: 'dbt-icon',
+      'data-icon': name,
       xmlns: 'http://www.w3.org/2000/svg',
       width: size,
       height: size,
@@ -465,8 +475,36 @@ export function createUiPrimitives(React: ReactLike) {
     }, children)
   }
 
+  function MinkeBadgeIcon({ size = 34 }: { readonly size?: number }) {
+    const gradId = `dbt-minke-badge-${size}`
+    return h('svg', {
+      className: 'dbt-icon',
+      'data-brand': 'minke-badge',
+      xmlns: 'http://www.w3.org/2000/svg',
+      width: size,
+      height: size,
+      viewBox: '0 0 36 36',
+      fill: 'none',
+      'aria-hidden': true,
+      focusable: 'false',
+    },
+      h('defs', null,
+        h('linearGradient', { id: gradId, x1: 2, y1: 2, x2: 34, y2: 34, gradientUnits: 'userSpaceOnUse' },
+          h('stop', { offset: '0%', stopColor: '#3B82F6' }),
+          h('stop', { offset: '62%', stopColor: '#1D4ED8' }),
+          h('stop', { offset: '100%', stopColor: '#0F766E' }),
+        ),
+      ),
+      h('rect', { x: 2, y: 2, width: 32, height: 32, rx: 9, fill: `url(#${gradId})` }),
+      h('path', { d: 'M7.2 21.8C9.8 13.4 18.4 11.4 24.3 16.2C25.8 14.0 28.2 12.0 30.2 11.5C29.4 14.0 28.6 15.9 27.7 17.3C29.0 18.7 29.8 20.3 30.1 21.8C27.9 21.5 25.9 20.4 24.6 19.2C20.2 23.0 13.1 24.1 7.2 21.8Z', fill: '#FFFFFF' }),
+      h('path', { d: 'M14.2 19.6L18.8 17.3', stroke: '#14B8A6', strokeWidth: 2.3, strokeLinecap: 'round' }),
+      h('circle', { cx: 11.2, cy: 18.6, r: 1.15, fill: '#1D4ED8' }),
+      h('path', { d: 'M8.5 27.2C14.2 25.4 21.8 25.4 27.5 27.2', stroke: '#5EEAD4', strokeWidth: 2, strokeLinecap: 'round' }),
+    )
+  }
+
   const Tooltip: PortalTooltipComponent = createPortalTooltip(React)
-  return { h, Badge, ConfidenceBadge, HealthBadge, VerdictBadge, Icon, Tooltip }
+  return { h, Badge, ConfidenceBadge, HealthBadge, VerdictBadge, Icon, MinkeBadgeIcon, Tooltip }
 }
 
 export type UiPrimitives = ReturnType<typeof createUiPrimitives>

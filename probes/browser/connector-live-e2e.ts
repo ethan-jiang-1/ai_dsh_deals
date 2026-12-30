@@ -82,22 +82,22 @@ function assertNoBannedJargon(text: string, surface: string): void {
 }
 
 async function openConfigHubTab(browser: CdpPageHandle, tab: 'sources' | 'rules' | 'advanced'): Promise<void> {
+  const panelKey = tab === 'rules' ? 'deals-rules' : (tab === 'advanced' ? 'deals-integrations' : 'deals-ledger')
+  const selector = tab === 'rules'
+    ? 'button[aria-label="生意规矩"], button[aria-label="Deal Rules"]'
+    : (tab === 'advanced'
+      ? 'button[aria-label="接入与高级"], button[aria-label="Connections"]'
+      : 'button[aria-label="资料账本"], button[aria-label="Ledger"]')
   await waitUntil(async () => {
-    const alreadyOpen = await browser.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="deals-config-hub"]'))`)
-    if (alreadyOpen) return true
-    await browser.evaluate(`document.querySelector('button[aria-label="管家设置"], button[aria-label="Butler Settings"]')?.click()`)
-    return browser.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="deals-config-hub"]'))`)
-  }, 'deals-config-hub visible', 25000).catch(async (err: unknown) => {
-    const diag = await browser.evaluate<string>(`JSON.stringify({ hasBtn: Boolean(document.querySelector('button[aria-label="管家设置"], button[aria-label="Butler Settings"]')), labels: Array.from(document.querySelectorAll('button[aria-label]')).map((b) => b.getAttribute('aria-label')).slice(0, 40), testids: Array.from(document.querySelectorAll('[data-testid]')).map((e) => e.getAttribute('data-testid')).slice(0, 40), body: (document.body?.innerText || '').slice(0, 260) })`).catch(() => '')
+    const alreadyOnTarget = await browser.evaluate<boolean>(`document.querySelector('[data-testid="deals-config-hub"]')?.getAttribute('data-hub-panel') === ${JSON.stringify(panelKey)}`)
+    if (alreadyOnTarget) return true
+    await browser.evaluate(`document.querySelector(${JSON.stringify(selector)})?.click()`)
+    return browser.evaluate<boolean>(`document.querySelector('[data-testid="deals-config-hub"]')?.getAttribute('data-hub-panel') === ${JSON.stringify(panelKey)}`)
+  }, `${panelKey} visible`, 25000).catch(async (err: unknown) => {
+    const diag = await browser.evaluate<string>(`JSON.stringify({ hasBtn: Boolean(document.querySelector(${JSON.stringify(selector)})), labels: Array.from(document.querySelectorAll('button[aria-label]')).map((b) => b.getAttribute('aria-label')).slice(0, 40), testids: Array.from(document.querySelectorAll('[data-testid]')).map((e) => e.getAttribute('data-testid')).slice(0, 40), body: (document.body?.innerText || '').slice(0, 260) })`).catch(() => '')
     const snapDiag = await browser.evaluate<string>(`(async () => { try { const r = await fetch('/deals-butler/snapshot', { credentials: 'same-origin' }); const t = await r.text(); return r.status + ' ' + t.slice(0, 300); } catch (e) { return 'ERR ' + String(e); } })()`).catch(() => '')
     throw new Error(`${err instanceof Error ? err.message : String(err)} [openConfigHubTab diag=${diag}] [snapshot=${snapDiag}] [runtime=${JSON.stringify(browser.runtimeGuard.list())}]`)
   })
-  await waitUntil(async () => {
-    const btn = await browser.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="config-hub-tab-${tab}"]'))`)
-    if (!btn) return null
-    await browser.evaluate(`document.querySelector('[data-testid="config-hub-tab-${tab}"]')?.click()`)
-    return true
-  }, `config-hub-tab-${tab} clicked`, 10000)
 }
 
 async function openDealsHome(browser: CdpPageHandle): Promise<void> {

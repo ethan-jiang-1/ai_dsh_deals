@@ -230,7 +230,7 @@ interface DeskEvidenceSelection {
 
 export function createSessionDeskView(
   React: ReactLike,
-  ui: UiPrimitives,
+  ui: Pick<UiPrimitives, 'h' | 'Badge' | 'ConfidenceBadge' | 'HealthBadge' | 'VerdictBadge' | 'Icon' | 'Tooltip'>,
   store: DeskStore,
   deps: {
     QuoteSandboxPanel: ClientComponent<SandboxProps>

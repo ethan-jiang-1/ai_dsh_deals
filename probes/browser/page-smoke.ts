@@ -586,19 +586,18 @@ async function main() {
     if (frontDeskCheck.overflow1440) throw new Error('前台首屏 1440px 出现横向溢出')
 
     const openedDock = await evaluate<boolean>(`(() => {
-      const btn = document.querySelector('button[aria-label="管家设置"], button[aria-label="Butler Settings"]');
+      const btn = document.querySelector('button[aria-label="生意规矩"], button[aria-label="Deal Rules"]');
       if (!btn) return false;
       btn.click();
       return true;
     })()`)
-    if (!openedDock) throw new Error('没有找到左侧栏「管家设置」入口')
+    if (!openedDock) throw new Error('没有找到左侧栏「生意规矩」入口')
     await waitForDom(evaluate, `Boolean(document.querySelector('[data-testid="studio-mode-topbar"]'))`, { timeoutMs: 4500, intervalMs: 100, label: 'studio-mode-topbar' })
     const studioEntered = await evaluate<boolean>(`Boolean(document.querySelector('[data-testid="deals-config-hub"]') && document.querySelector('[data-testid="studio-mode-topbar"]'))`)
-    if (!studioEntered) throw new Error('进入后台工作室后未显示隔离深色顶栏')
+    if (!studioEntered) throw new Error('进入后台工作室后未显示隔离顶栏')
     const directReturnBtn = await evaluate<boolean>(`Boolean(document.querySelector('[data-testid="config-hub-return-btn"]'))`)
-    if (directReturnBtn) throw new Error('左栏直达管家设置不应显示常驻返回按钮')
+    if (directReturnBtn) throw new Error('左栏直达生意规矩不应显示常驻返回按钮')
 
-    await evaluate(`document.querySelector('[data-testid="config-hub-tab-rules"]')?.click()`)
     await waitForDom(evaluate, `Boolean(document.querySelector('[data-testid="archetype-hub-view"]'))`, { timeoutMs: 4500, intervalMs: 100, label: 'archetype-hub-view' })
     const pickedMfg = await evaluate<boolean>(`(() => {
       const card = document.querySelector('[data-testid="archetype-card-milestone-mfg"]');
@@ -708,10 +707,8 @@ async function main() {
     })()`)
     if (!closedDeal2) throw new Error('OPP-1101 复核后缺少 v8-deal-drawer-close 按钮')
     await waitForDom(evaluate, `!document.querySelector('[data-testid="v8-deal-drawer"]')`, { timeoutMs: 3000, intervalMs: 50, label: 'deal drawer closed 2' })
-    // Re-enter Studio via left-sidebar 管家设置 / Butler Settings and reset 01-fixed-delivery back to factory default cleanly
-    await evaluate(`document.querySelector('button[aria-label="管家设置"], button[aria-label="Butler Settings"]')?.click()`)
-    await waitForDom(evaluate, `Boolean(document.querySelector('[data-testid="config-hub-tab-rules"]'))`, { timeoutMs: 4500, intervalMs: 100, label: 'config-hub-tab-rules' })
-    await evaluate(`document.querySelector('[data-testid="config-hub-tab-rules"]')?.click()`)
+    // Re-enter Studio via left-sidebar 生意规矩 / Deal Rules and reset 01-fixed-delivery back to factory default cleanly
+    await evaluate(`document.querySelector('button[aria-label="生意规矩"], button[aria-label="Deal Rules"]')?.click()`)
     await waitForDom(evaluate, `Boolean(document.querySelector('[data-testid="archetype-card-fixed-delivery"]'))`, { timeoutMs: 4500, intervalMs: 100, label: 'fixed-delivery card' })
     await evaluate(`document.querySelector('[data-testid="archetype-card-fixed-delivery"]')?.click()`)
     await waitForFrames(evaluate, 2)
@@ -756,7 +753,7 @@ async function main() {
         }),
       };
     })()`)
-    if (!mobileBottomNav.present || mobileBottomNav.display === 'none' || mobileBottomNav.itemCount !== 3 || !mobileBottomNav.hitTestAll) {
+    if (!mobileBottomNav.present || mobileBottomNav.display === 'none' || mobileBottomNav.itemCount !== 4 || !mobileBottomNav.hitTestAll) {
       throw new Error(`page-smoke 390px mobile bottom nav missing or not clickable: ${JSON.stringify(mobileBottomNav)}`)
     }
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })

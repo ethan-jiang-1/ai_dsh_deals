@@ -1,5 +1,5 @@
 /**
- * V10「管家设置」Tab 3（连接器向导与 IT 高级控制台）view:
+ * V11「接入与高级」面板（deals-integrations，连接器向导与 IT 高级控制台）view:
  * - Perspective A: 实时只读连接向导（64%/36% 分栏，本地 `detectPlaintextSecret()`
  *   拦截明文密钥、经 owner-only Host 路由探测/一键生效并同步远端只读 MCP、单事务
  *   `.history/` 一键撤销与给软件商的只读接口需求清单）。
@@ -29,6 +29,7 @@ export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h'
     readonly snapshot?: HostSnapshotLike | null
     readonly inline?: boolean
     readonly renderFactorySlot?: RenderFactorySlotFn
+    readonly officeConnectorsSlot?: unknown
   }) {
     // Unconditional top-level hook for Rules of Hooks invariance. The form
     // drafts live in connectorStore.advancedDraft, so a Hub tab switch that
@@ -149,7 +150,9 @@ export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h'
               onClick: () => connectorStore.closeOverlay(),
             }, t('bayReturnCockpit'))
             : null,
-          h('h2', { className: 'dbt-overlay-title', style: { margin: 0 } }, t('bayTitle')),
+          !inline
+            ? h('h2', { className: 'dbt-overlay-title', style: { margin: 0 } }, t('bayTitle'))
+            : null,
         ),
           h('div', { className: 'dbt-bay-switcher', role: 'tablist' },
             h('button', {
@@ -172,7 +175,8 @@ export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h'
         ),
 
         isAi
-          ? h('div', { className: 'dbt-ai-split', 'data-testid': 'bay-ai-pane' },
+          ? h('div', { className: 'dbt-hub-inline-pane' },
+            h('div', { className: 'dbt-ai-split', 'data-testid': 'bay-ai-pane' },
             h('div', { className: 'dbt-ai-main' },
               h('div', { className: 'dbt-bay-card dbt-wizard-card', 'data-testid': 'bay-live-wizard' },
                 h('div', { className: 'dbt-proposal-head' },
@@ -531,8 +535,13 @@ export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h'
                   : null,
               ),
             ),
+            ),
+            props.officeConnectorsSlot ?? null,
           )
           : h('div', { className: 'dbt-it-shell', 'data-testid': 'bay-it-pane' },
+            h('div', { className: 'dbt-it-audience-bar', 'data-testid': 'it-audience-bar' },
+              h('span', null, t('integrationsItAudienceBar')),
+            ),
             state.hostQuarantinedServers.length > 0
               ? h('div', { className: 'dbt-bay-alert is-danger dbt-quarantine-banner', role: 'alert', 'data-testid': 'bay-quarantine-banner' },
                 h('div', null,

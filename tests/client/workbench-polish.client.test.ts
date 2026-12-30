@@ -204,9 +204,9 @@ test('V10 hub & command strings avoid L0/L1/BOSS_BANNED_JARGON and EN/ZH locale 
   const env = loadClientPlugin()
   const store = env.plugin.fusionStore
   store.setSnapshotData(SAMPLE_SNAPSHOT)
-  const trailingReg = env.activeRegs().find((r) => r.opts.name === 'sidebar.panellist.trailing' && r.opts.id === 'deals-config-hub')!
-  assert.ok(trailingReg, 'V10 panellist trailing slot must register in standalone mode')
-  for (const k of ['hubNavTitle', 'hubTabSources', 'hubTabRules', 'hubTabAdvanced', 'cmdWeeklyLabel', 'cmdSandboxLabel', 'cmdAnchorLabel', 'dockCovTables', 'dockCovL1', 'dockPopoverTitle', 'dockTablesUnit', 'dockDocsUnit', 'companionToggleLabel', 'menuOpenAria']) {
+  const trailingReg = env.activeRegs().find((r) => r.opts.name === 'sidebar.panellist.trailing' && r.opts.id === 'deals-ledger')!
+  assert.ok(trailingReg, 'V11 panellist trailing slot must register in standalone mode')
+  for (const k of ['navLedgerTitle', 'navRulesTitle', 'navIntegrationsTitle', 'ledgerConnectMoreBtn', 'cmdWeeklyLabel', 'cmdSandboxLabel', 'cmdAnchorLabel', 'dockCovTables', 'dockCovL1', 'dockPopoverTitle', 'dockTablesUnit', 'dockDocsUnit', 'companionToggleLabel', 'menuOpenAria']) {
     assert.doesNotMatch(tZh(k), /\bL0\b|\bL1\b/, `ZH key ${k} must not leak L0/L1`)
     assert.doesNotMatch(tEn(k), /\bL0\b|\bL1\b/, `EN key ${k} must not leak L0/L1`)
     for (const term of BOSS_BANNED_JARGON) {

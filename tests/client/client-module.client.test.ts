@@ -107,9 +107,9 @@ test('client module registers the panel and sidebar entry and uses the configure
   ])
   assert.deepEqual(selectedPanels, [], 'initial/shared mode must NOT hijack active panel')
 
-  // Switching to standalone mounts the 9 dynamic standalone slots (27 static + 9 dynamic = 36 register calls; settings.section unmounts leaving 35 active) and lands on deals
+  // Switching to standalone mounts the 14 dynamic standalone slots (27 static + 14 dynamic = 41 register calls; settings.section unmounts leaving 40 active) and lands on deals
   plugin.fusionStore.setSnapshotData({ ok: true, shellMode: 'standalone' })
-  assert.equal(registrations.length, 36, 'standalone mode must make 27 static + 9 dynamic register calls (35 active after settings.section unmounts)')
+  assert.equal(registrations.length, 41, 'standalone mode must make 27 static + 14 dynamic register calls (40 active after settings.section unmounts)')
   const placeholderReg = registrations.find((item) => item.name === 'conversation.input.placeholder')
   assert.equal(typeof placeholderReg?.select, 'function', 'chain slot conversation.input.placeholder must provide select()')
   assert.equal(placeholderReg?.priority, -1)

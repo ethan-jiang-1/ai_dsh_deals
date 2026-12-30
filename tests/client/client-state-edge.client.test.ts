@@ -282,8 +282,8 @@ test('BUG-177: advanced ConfigBay drafts live in the connector store and survive
     get: () => undefined,
   })
   plugin.fusionStore.setSnapshotData({ ok: true, shellMode: 'standalone' })
-  const hub = regs.find((r: any) => r.opts.name === 'main' && r.opts.key === 'deals-config-hub')
-  assert.ok(hub, 'standalone Config Hub main panel is registered')
+  const hub = regs.find((r: any) => r.opts.name === 'main' && r.opts.key === 'deals-integrations')
+  assert.ok(hub, 'standalone Integrations main panel is registered')
   plugin.connectorStore.setHubTab('advanced')
   plugin.connectorStore.setAdvancedDraft({ wizardDisplayName: '我的配置草稿', mcpName: 'erp_ro' })
   plugin.connectorStore.setHubTab('sources')

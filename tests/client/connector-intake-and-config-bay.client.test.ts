@@ -168,28 +168,31 @@ test('Issue 02 Layer A: Layer 1 seams and Layer 2 common intake pass 21-term zer
   assertNoBannedJargon(stripTags(heroHtml), 'Layer 1 hero dock', banned)
   assert.match(heroHtml, /万元/)
 
-  // Layer 2: Common Intake 3x2 grid + collapsed-path LineageCardView inside full-width deals-config-hub
+  // Layer 2: Ledger panel + quiet collapsible office connectors in Integrations pass 21-term zero-jargon boss gate
   env.plugin.connectorStore.openCommonIntake()
-  const hubReg = env.activeRegs().find((r) => r.opts.name === 'main' && r.opts.key === 'deals-config-hub')!
-  assert.ok(hubReg, 'standalone mode must register full-width deals-config-hub main panel')
-  const layer2Html = renderToStaticMarkup(React.createElement(hubReg.comp, { t: env.t }))
+  const ledgerReg = env.activeRegs().find((r) => r.opts.name === 'main' && r.opts.key === 'deals-ledger')!
+  const integReg = env.activeRegs().find((r) => r.opts.name === 'main' && r.opts.key === 'deals-integrations')!
+  assert.ok(ledgerReg && integReg, 'standalone mode must register deals-ledger and deals-integrations main panels')
+  const layer2Html = renderToStaticMarkup(React.createElement(ledgerReg.comp, { t: env.t }))
   const layer2WithoutRaw = stripCollapsedRawPathsBody(layer2Html)
-  assertNoBannedJargon(stripTags(layer2WithoutRaw), 'Layer 2 common intake', banned)
+  assertNoBannedJargon(stripTags(layer2WithoutRaw), 'Layer 2 ledger', banned)
+  assert.match(layer2Html, /ledger-connect-more-btn/)
+  env.plugin.connectorStore.openConfigBay('ai')
+  const officeHtml = renderToStaticMarkup(React.createElement(integReg.comp, { t: env.t }))
   for (const app of ['腾讯文档', '企业微信', '飞书', '钉钉', '腾讯会议']) {
-    assert.ok(layer2Html.includes(app), `Layer 2 must include ${app}`)
+    assert.ok(officeHtml.includes(app), `Integrations office shelf must include ${app}`)
   }
-  assert.equal(layer2Html.includes('Notion'), false, 'Layer 2 must omit Notion')
-  assert.equal(layer2Html.includes('Linear'), false, 'Layer 2 must omit Linear')
-  assert.match(layer2Html, /查看接入向导/)
-  assert.match(layer2Html, /高级配置舱/)
+  assert.equal(officeHtml.includes('Notion'), false, 'Integrations must omit Notion')
+  assert.equal(officeHtml.includes('Linear'), false, 'Integrations must omit Linear')
+  assert.match(officeHtml, /quiet-office-connectors/)
 
   // English mode Layer 2 has zero CJK UI chrome leaks (aside from user-authored doc titles & collapsed raw paths)
   const enEnv = loadClientPlugin({ lang: 'en' })
   enEnv.plugin.fusionStore.setSnapshotData(STANDALONE_SNAPSHOT)
   enEnv.plugin.connectorStore.seedDemoConnectedState()
   enEnv.plugin.connectorStore.openCommonIntake()
-  const enHubReg = enEnv.activeRegs().find((r) => r.opts.name === 'main' && r.opts.key === 'deals-config-hub')!
-  const enL2Html = stripCollapsedRawPathsBody(renderToStaticMarkup(React.createElement(enHubReg.comp, { t: enEnv.t })))
+  const enLedgerReg = enEnv.activeRegs().find((r) => r.opts.name === 'main' && r.opts.key === 'deals-ledger')!
+  const enL2Html = stripCollapsedRawPathsBody(renderToStaticMarkup(React.createElement(enLedgerReg.comp, { t: enEnv.t })))
   const enL2Text = maskFixtureDocTitles(stripTags(enL2Html), STANDALONE_SNAPSHOT)
   assert.equal(/[\u4e00-\u9fff]/.test(enL2Text.replace(/生意管家/g, '')), false, `EN Layer 2 leaked CJK: ${enL2Text.slice(0, 300)}`)
 })
@@ -226,9 +229,9 @@ test('Issue 02 Layer A: Layer 3 Live Read-Only Wizard secret block, vendor brief
   assert.match(brief, /只读/)
   assert.match(brief, /周五/)
 
-  // Render Layer 3 Live Read-Only Wizard and IT Console 4 tabs inside full-width deals-config-hub
+  // Render Layer 3 Live Read-Only Wizard and IT Console 4 tabs inside full-width deals-integrations
   cs.openConfigBay('ai')
-  const hubReg = env.activeRegs().find((r) => r.opts.name === 'main' && r.opts.key === 'deals-config-hub')!
+  const hubReg = env.activeRegs().find((r) => r.opts.name === 'main' && r.opts.key === 'deals-integrations')!
   const aiHtml = renderToStaticMarkup(React.createElement(hubReg.comp, { t: env.t }))
   assert.doesNotMatch(aiHtml, /data-testid="config-hub-return-btn"/, 'direct left-nav visit to Hub has no modal return button')
   assert.doesNotMatch(aiHtml, /data-testid="ai-proposal-card"/, 'legacy fake yonyou_fin proposal card must not be rendered')

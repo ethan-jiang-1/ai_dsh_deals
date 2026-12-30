@@ -765,8 +765,10 @@ test('Issue 01 class guard: all Icon names used across cockpit render non-empty 
   store.setSnapshotData(SAMPLE_SNAPSHOT)
   const guideReg = env.activeRegs().find((r) => r.opts.name === 'sidebar.right.tab.guide')!
   assert.doesNotMatch(renderToStaticMarkup(React.createElement(guideReg.comp, { t: (k: string) => k })), /<svg[^>]*><\/svg>/)
-  const trailingReg = env.activeRegs().find((r) => r.opts.name === 'sidebar.panellist.trailing' && r.opts.id === 'deals-config-hub')!
-  assert.doesNotMatch(renderToStaticMarkup(React.createElement(trailingReg.comp, { t: (k: string) => k })), /<svg[^>]*><\/svg>/)
+  const trailingReg = env.activeRegs().find((r) => r.opts.name === 'sidebar.panellist.trailing' && r.opts.id === 'deals-ledger')!
+  assert.doesNotMatch(renderToStaticMarkup(React.createElement(trailingReg.comp, { t: (k: string) => k, wide: true })), /<svg[^>]*><\/svg>/)
+  const integNavReg = env.activeRegs().find((r) => r.opts.name === 'sidebar.panellist' && r.opts.id === 'deals-integrations')!
+  assert.doesNotMatch(renderToStaticMarkup(React.createElement(integNavReg.comp, { size: 16 })), /<svg[^>]*><\/svg>/)
   const compBtnReg = env.activeRegs().find((r) => r.opts.name === 'conversation.input.right' && r.opts.id === 'deals-companion-btn')!
   assert.doesNotMatch(renderToStaticMarkup(React.createElement(compBtnReg.comp, {
     sessionId: 's1',

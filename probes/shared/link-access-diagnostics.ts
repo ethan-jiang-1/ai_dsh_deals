@@ -65,7 +65,7 @@ export function classifyLinkAccessPage(text: string): LinkAccessPageKind {
     trimmed.includes('生意管家')
     || trimmed.includes('眼前生意盘')
     || trimmed.includes('本周三问')
-    || /Business butler|Deals at a glance|This week's three questions/i.test(trimmed)
+    || /Minke|Business butler|Deals at a glance|This week's three questions/i.test(trimmed)
   ) return 'landing'
   return 'other'
 }

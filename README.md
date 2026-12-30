@@ -3,7 +3,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="assets/hero-light.svg">
-    <img src="assets/hero-light.svg" alt="生意管家 · Business Butler" width="100%">
+    <img src="assets/hero-light.svg" alt="Minke 生意管家 · Minke" width="100%">
   </picture>
 
   <p><strong>给老板本人用的只读生意参谋——把散落表格与纪要算成眼前几单生意，纯 BigInt 零心算、逐条溯源原文、零代码定制审单规程（Overlay, not a fork）。</strong></p>
@@ -28,7 +28,7 @@
 
 </div>
 
-> **社区独立项目声明**：`@local/dsh-deals-butler`（产品名：**生意管家 / Business Butler**）基于 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 以标准 DSH Bundle Overlay 形式构建，不 fork 上游内核；本项目由社区独立维护，与 DeepSeek 官方无从属或背书关系。
+> **社区独立项目声明**：`@local/dsh-deals-butler`（产品名：**Minke 生意管家 / Minke**）基于 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 以标准 DSH Bundle Overlay 形式构建，不 fork 上游内核；本项目由社区独立维护，与 DeepSeek 官方无从属或背书关系。
 
 ---
 
@@ -48,7 +48,7 @@
 |---|---|
 | **单子简明账 + 原地原文溯源**<br>点击任一商机展开单层简明账抽屉，点「证据」原地切入二级原文视图并高亮关键摘录与出处（零双层叠抽屉）；按 `Escape` 逐层返回并归还焦点。 | ![单子简明账与原地原文溯源](assets/preview-brief-original.png) |
 | **正式报价防自欺沙盒**<br>将质保、垫资资金成本与税费一并计入真实毛利，动态渲染底线标尺与达线条件；非法输入实时标脏拦截，不让模型心算也不放过拍脑袋低价。 | ![正式报价防自欺沙盒与底线标尺](assets/preview-quote-sandbox.png) |
-| **管家设置与多角色流水线**<br>左栏直达「管家设置」，一屏管理本地与云端只读来源、6+1 类生意原型百分数阈值与局部性优先的多角色联审步骤；仅老板本人可同源防 CSRF 保存并一键撤销。 | ![管家设置与多角色流水线](assets/preview-audit-studio.png) |
+| **左栏四级分频工作面与多角色流水线**<br>左栏按使用频次直达「资料账本」「生意规矩」「接入与高级」，零横向 Tab 拥挤；集中管理本机/云端只读来源、6+1 类生意原型百分数阈值与多角色联审步骤；仅老板本人可同源防 CSRF 保存并一键撤销。 | ![资料账本、生意规矩与多角色流水线](assets/preview-audit-studio.png) |
 
 ---
 
@@ -98,7 +98,7 @@ flowchart LR
 - **眼前生意盘与渐进深潜（零表也能起手）**：不再用僵硬的周报门禁拦住老板。首屏 10 秒看清今日先盯 3 件事、钱袋子逾期与未排期水位、跨季回款时间线与四态生意盘（清单/四列看板一键切换）；即使目录里一张表都没有，也能在 Day 0 冷启动态直接丢进一段话开聊眼前这一单。
 - **纯代码算账与利润拆解桥**：把质保、垫资资金成本与税负一并纳入真实毛利（纯 BigInt 整数分 / 基点运算，杜绝浮点误差与模型心算）；会话顶部「决策研判」给出严守会计守恒的利润拆解桥与三条达线谈判路径，并自动收起右栏防重影。
 - **每条风险都能点回原文**：文档摘录、表格行与快照条目都走独立只读 `/deals-butler/evidence` 接口原地高亮展示；找不到出处或原文校验失败，一律诚实标示「待核实」，绝不编造「已发现」风险。
-- **前台纯净跑单，后台 30 秒改规程**：日常审单界面零配置滑块噪音；左栏直达「管家设置」（3 Tab：资料来源与清单 / 生意规矩 / 高级接入），集中管理本地与云端只读来源、百分比阈值、多角色核查步骤与只读连接向导。规程与连接保存仅限老板在控制台显式点击同源防 CSRF 路由，AI 工具完全无权调用，且可一键撤回或恢复出厂默认。
+- **前台纯净跑单，后台按频次分屏管理**：日常审单界面零配置滑块噪音；左栏按频次直达「资料账本」「生意规矩」「接入与高级」三个独立工作面，不再把高频账本与低频 IT 调试挤进一层横向 Tab。规程与连接保存仅限老板在控制台显式点击同源防 CSRF 路由，AI 工具完全无权调用，且可一键撤回或恢复出厂默认。
 
 ---
 
@@ -156,7 +156,7 @@ node tools/deals/demo.ts --asOf 2026-12-17
 # 终端 1：启动标准 MCP 2025-03-26 模拟企业服务（支持 cn-erp 与 en-saas 2 页分页 + 6 写陷阱 + 6 对抗模式）
 pnpm mcp:sim
 
-# 终端 2：启动独立隔离 harness，进入「管家设置 → 高级接入 → 只读接入向导」试探并一键生效同步
+# 终端 2：启动独立隔离 harness，进入「接入与高级 → 只读接入向导」试探并一键生效同步
 pnpm harness setup && pnpm start
 ```
 
@@ -166,7 +166,7 @@ pnpm harness setup && pnpm start
 
 1. **10 秒扫盘**：在「眼前生意盘」展开跨季回款时间线、切换清单/四列看板，点开 `OPP-1101` 抽屉查看简明账并点击「证据」回看沟通纪要原文。
 2. **试算报价底线**：在单子抽屉里打开正式报价沙盒，调整人天或质保期限，观察底线标尺与必须谈的条款如何即时变化。
-3. **体验模拟企业 MCP 混合账本**：按 [MCP-SIMULATOR-PLAYBOOK.md](docs/operations/MCP-SIMULATOR-PLAYBOOK.md) 跑 `pnpm mcp:sim`，在「管家设置 → 高级接入」试探并同步云端商机，对比 `OPP-1101` 本地/云端差额、查看远端原文头，再一键整包撤销。
+3. **体验模拟企业 MCP 混合账本**：按 [MCP-SIMULATOR-PLAYBOOK.md](docs/operations/MCP-SIMULATOR-PLAYBOOK.md) 跑 `pnpm mcp:sim`，在「接入与高级」试探并同步云端商机，对比 `OPP-1101` 本地/云端差额、查看远端原文头，再一键整包撤销。
 4. **会话追问与核查**：新建会话时 Workspace 选 `deals-workspace/`、preset 选「生意管家」，直接问：「跑本周三问」或「帮我核一下江北机场这笔报价能不能接」。
 
 ---
@@ -176,7 +176,7 @@ pnpm harness setup && pnpm start
 公司专属口径与审单流程按 **3 层优先级**解耦，无需改核心源码：
 
 1. **Layer 0（随包标准库）**：[`packages/dsh-deals-butler/`](packages/dsh-deals-butler/README.md) 内的 `archetypes/` 标准蓝图；
-2. **Layer 1（公司纯数据热覆盖）**：在 `<dataDir>/定制叠加/archetypes/<slug>/` 放纯 JSON 覆盖文件（例如调高 `01-fixed-delivery` 毛利底线），亦可直接在「管家设置 → 生意规矩」可视化保存与回退：
+2. **Layer 1（公司纯数据热覆盖）**：在 `<dataDir>/定制叠加/archetypes/<slug>/` 放纯 JSON 覆盖文件（例如调高 `01-fixed-delivery` 毛利底线），亦可直接在「生意规矩」可视化保存与回退：
 
 ```json
 {

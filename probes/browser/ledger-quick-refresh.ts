@@ -86,14 +86,14 @@ async function main(): Promise<void> {
     writeFileSync(oppFile, before.replace('江北机场智慧运维一期', marker), 'utf8')
     must(!initial.includes(marker), 'marker unexpectedly already on the page')
 
-    // V10: quick-refresh lives in the Butler Settings (管家设置) ConfigHub header.
+    // V11 Scheme A: quick-refresh lives in the 资料账本 / Ledger panel header.
     const openedHub = await page.evaluate<boolean>(`(() => {
-      const btn = document.querySelector('button[aria-label="管家设置"], button[aria-label="Butler Settings"]');
+      const btn = document.querySelector('button[aria-label="资料账本"], button[aria-label="Ledger"]');
       if (!btn) return false;
       btn.click();
       return true;
     })()`)
-    must(openedHub, 'V10 left-sidebar 管家设置 / Butler Settings entry is missing')
+    must(openedHub, 'V11 left-sidebar 资料账本 / Ledger entry is missing')
     await waitForDom(
       page.evaluate,
       `Boolean(document.querySelector('[data-testid="deals-config-hub"] [data-testid="deals-ledger-quick-refresh"]'))`,
