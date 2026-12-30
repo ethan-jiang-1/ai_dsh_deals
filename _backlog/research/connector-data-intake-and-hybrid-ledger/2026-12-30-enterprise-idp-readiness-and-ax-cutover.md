@@ -54,3 +54,16 @@ intent: 沉淀无真实企业账号条件下的企业 IdP 异构 OAuth 协议补
 | **阶段 3B：7 路 `connector-live-e2e.ts` + 桌面/`390×844` 全幅截图审查** | **已完成（绿）** | 最终 7 路 `connector-live-e2e.ts` 退出 `0`：7/7 全绿、`writes=0`/`cliWrites=0`（Pass 6 复制回调显式反馈；Pass 7 真令牌 `403 insufficient_scope` + 升权后 `tools/call`）；已目视复审全部 9 张截图（桌面 `1440×900` 与 `780×1688`@390 CSS 全幅零左缘裁切；`dbt-input` 与 `--dbt-muted` 视觉统一，`oauth-step3-desktop.png` 明确列出 `docs_share_external` 已拦截） | 无需重做；高负载下若截屏侧栏切换动画未完会左缘裁切，已在 `captureUiScreenshot` 加入 `settleUiTransition` 等待有限 CSS transition |
 | **阶段 4：Playbook AX 切接地图 + Agent Note + 双轴复审 + `pnpm check:full`** | **已完成（绿）** | 已更新 [MCP-SIMULATOR-PLAYBOOK.md](../../../docs/operations/MCP-SIMULATOR-PLAYBOOK.md) 与 [架构 Note](../../../notes/implemented/architecture/2026-12-30-connector-enterprise-idp-readiness-and-redteam.md)（已注明 `403` vs `401` 上游边界及 DNS Rebinding TOCTOU）；`pnpm check:full` **EXIT=0**（typecheck、build、1468/1468 tests、verify、118 gate-negative、38/38 teeth、check:runtime:nobuild、build:dist:nobuild、dist-smoke 全绿；`npm_config_cache` 用临时可写目录规避宿主 `~/.npm` 缓存权限错误）；`current-verification.json` 已对齐 `sourceDigest 8d799b73…` | 确认 `git diff -- presets/deals.patch.yml` 为空（0 bytes）；不自动 `git commit` |
 | **阶段 5：启动实机供用户 5 分钟浏览器手点** | **已完成（实机运行中）** | `pnpm harness setup` 已刷新隔离 profile；后台 `pnpm mcp:sim --scenario enterprise-oidc --port 4314 --auth-port 4315`（因 4310/4312 被既有模拟进程占用）→ `http://127.0.0.1:4314/mcp`，Split-Origin IdP `http://127.0.0.1:4315/tenants/acme/v2.0`，`clientId=ent-crm-public-app`；已预登记 live `ent_crm` 精确回调 `http://127.0.0.1:55295/mcp/oauth/callback/e6f671fa02aa0c5725768eb9d25ea307439a96471836c6cf8e946a1d2df14f8d`（Redirect URI 由确定性 `credentialKey` 得出）；后台 `pnpm start` 已通过隔离 `page-smoke --url` 验证（首屏、/deals-butler/snapshot 200、零报错），一次性带 token URL 只发给用户、不写入任何文件 | 实机运行中；token 不入库；需要停止时终止 `pnpm start` 与 `pnpm mcp:sim` 两个后台任务即可 |
+
+---
+
+## 五、收口清扫结果（2026-12-30）
+
+- **本轮已提交**：`564498a feat(connector,sim-mcp): land OAuth 2.1 mock suite, enterprise IdP readiness and B2-2 red-team`（72 files，工作树干净，未 `git push`）。
+- **收口时活跃 backlog 清点**：活跃 issue `1` 张（[连接器 Layer B（Phase B2）](../../issues/2026-12-21-connector-layer-b-live-wiring.md)，状态 `等人拍板`）；活跃 bug `0` 张；活跃 research 题 `1` 个（本目录）。
+- **可归档判断**：
+  - 无已落地/已修但遗留的 issue 或 bug 卡可归档（B2-0、MVP+ 等已归档）。
+  - 本 research 题的唯一活跃消费者仍是 Phase B2 卡（其验收标准依赖真实企业 OAuth 账号、真实只读 MCP 端点、远端 LLM 与用户显式授权，**尚未满足**），按 `_backlog/methods/backlog-sweep.md` 不能整目录归档，也不能把 `调研中` 强行改为 `已定性`。
+  - 故本轮**未移动任何卡/题**；只同步活跃卡、research 题名页、索引与 `triggers.md` 的现状，并将本地已完成的证据指向本检查点与架构 Note。
+- **恢复正常触发口**：[triggers.md](../../triggers.md) 中「连接器 Phase B2」一行已改为“本地准备均完成，仅余真实试点/远端 LLM/schedule 授权门等待拍板”。
+- **如用户要彻底收口**：需明确拍板是否将 Phase B2 卡按 `叫停` 归档（表示 V0.1 暂不做真实企业试点）；拍板后 `git mv` 该卡与整目录 research 到 `_archived`、更新双索引并补 `归档：2026-12-30`，再跑 `pnpm backlog:verify`。

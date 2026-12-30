@@ -16,7 +16,7 @@ opened: 2026-12-21
   - V6.1→V10「管家设置」（[V6.1 配置中心](../_archived/settled_issues/2026-12-21-v6-1-fullwidth-workspace-config-hub.md) + [V10 导航与输入 Note](../../notes/implemented/architecture/2026-12-29-v10-navigation-and-composer-ux.md)）：整合为独立壳全幅 3 Tab 主面板 `deals-config-hub`（资料来源与清单 / 生意规矩 / 高级接入）。
   - Phase B1.5（[Phase B1.5](../_archived/settled_issues/2026-12-21-connector-layer-b-phase-b1-5-e2e-wiring.md)）：`deals-config-hub` 接入真实 DSH RPC、`缓存/L0/`+`缓存/L1/` 读路径与 `/deals-butler/evidence` `provenanceHeader`（≤ 32 KiB 截断）。
   - 连接器 MVP+（[2026-12-30 MVP+ 落地卡](../_archived/settled_issues/2026-12-30-connector-mvp-plus-sim-mcp-and-hybrid-ledger.md)）：内置模拟企业 MCP（`pnpm mcp:sim`，双异构 `cn-erp` + 2 页分页 `en-saas`、6 写陷阱、6 对抗模式）、Host 托管同步与 `.history/` 单事务撤销、9 出口混合/纯云端（0 CSV）统一账本、`deals-tools` 四层活体防线、V10 真连接向导（清零 `yonyou_fin`）与零作弊真浏览器探针 `pnpm probe:connector`。
-- **本卡保留未开工（Phase B2-1 真实账号试点 / B2-2 preset 与远端 schedule 授权门）：**（零外部账号底座 **B2-0** 已落地归档，见 [2026-12-30-connector-b2-0-oauth-unified-mock-suite.md](../_archived/settled_issues/2026-12-30-connector-b2-0-oauth-unified-mock-suite.md) · [B2-0 架构 Note](../../notes/implemented/architecture/2026-12-30-connector-b2-0-oauth-unified-mock-suite.md)；**2026-12-30 正在补齐的企业 IdP 异构仿真、无 DCR 预注册 `clientId`、回调复制、B2-2 本地防注入红队与 7 路 E2E 检查点**见 [2026-12-30-enterprise-idp-readiness-and-ax-cutover.md](../research/connector-data-intake-and-hybrid-ledger/2026-12-30-enterprise-idp-readiness-and-ax-cutover.md)）
+- **本卡保留未开工（Phase B2-1 真实账号试点 / B2-2 preset 与远端 schedule 授权门）：**（零外部账号底座 **B2-0** 已落地归档，见 [2026-12-30-connector-b2-0-oauth-unified-mock-suite.md](../_archived/settled_issues/2026-12-30-connector-b2-0-oauth-unified-mock-suite.md) · [B2-0 架构 Note](../../notes/implemented/architecture/2026-12-30-connector-b2-0-oauth-unified-mock-suite.md)；**企业 IdP 异构仿真、无 DCR 预注册 `clientId`、回调复制、B2-2 本地防注入红队与 7 路 E2E 已于 2026-12-30 完成（commit `564498a`）**，见 [2026-12-30-enterprise-idp-readiness-and-ax-cutover.md](../research/connector-data-intake-and-hybrid-ledger/2026-12-30-enterprise-idp-readiness-and-ax-cutover.md) 与 [企业 IdP 就绪与 B2-2 本地红队 Note](../../notes/implemented/architecture/2026-12-30-connector-enterprise-idp-readiness-and-redteam.md)）
   1. **Tier 1 首家真实试点：** 腾讯文档 Hosted MCP OAuth 真实登录 + 1 个真实企业只读 CRM/财务 MCP 端到端只读采证；
   2. **Tier 2 扩展取舍：** 飞书 / 企微 / 钉钉 / 腾讯会议的受控只读 MCP 包装（绝不开裸 `bash`），或明确 V0.1 暂不做 Tier 2；
   3. **隔离版 AI 代配顾问真接远端 LLM：** 真实模型多轮配置对话、提案确认与一键撤销验证（需授权新增/修改隔离 preset）；
@@ -26,7 +26,7 @@ opened: 2026-12-21
 - 首家真实租户试点选定的外部账号/只读 MCP 端点清单何时就绪（仅 Tier 1，还是包含 Tier 2 受控只读包装）？
 - 启动时是否授权修改 `presets/deals.patch.yml`（及是否允许新增物理隔离的「AI 配置助手」preset）与指定目标 profile？
 
-**下一步：** 挂起等待外部环境与凭据就绪（已登记至 [triggers.md](../triggers.md)）。未经用户明确授权，不改 `presets/deals.patch.yml`、不写任何已有/共享 DSH profile 或凭据、不创建真实远端 `schedule`。
+**下一步：** 本地可做的准备均已交付（企业 IdP 异构就绪、无 DCR 向导、B2-2 本地红队与 7 路 E2E）；本卡挂起等待外部环境与凭据就绪（已登记至 [triggers.md](../triggers.md)）。未经用户明确授权，不改 `presets/deals.patch.yml`、不写任何已有/共享 DSH profile 或凭据、不创建真实远端 `schedule`。
 
 ## 已知与未决
 
@@ -56,7 +56,7 @@ opened: 2026-12-21
 | 状态 | 待核：真实 OAuth 授权、过期重连、断网回退缓存与撤销恢复状态须与真实远端返回一致 |
 | 边界 | 待核：真实企业大表、外币/单位错配、超大附件与长文本均受既有 `<= 32 KiB`、`l1Caps` 与安全整数边界约束 |
 | 多出口 | 待核：真实远端拉取后首页简报、配置中心、证据抽屉与会话工具账本卡共享同一连接态与 `ledgerSignature` |
-| 信任边界 | 本地红队部分已实证（`tests/tools/connector-remote-schedule-anti-injection.tooling.test.ts` + 36/36 `test:teeth`：`mcp:<server>` 0 字节剥离、`<untrusted_remote_data>` 隔离包裹、图片屏蔽、32 KiB 截断、子代理禁 `schedule_create`/`schedule_edit`、`AI_CONFIG_CONCIERGE_ALLOWLIST` 默认拒绝）；真实远端 LLM 驱动 AI 代配与无人值守 `schedule` 签收仍待 B2-2 授权 |
+| 信任边界 | 本地红队部分已实证（`tests/tools/connector-remote-schedule-anti-injection.tooling.test.ts` + 38/38 `test:teeth`：`mcp:<server>` 0 字节剥离、`<untrusted_remote_data>` 隔离包裹、图片屏蔽、32 KiB 截断、子代理禁 `schedule_create`/`schedule_edit`、`AI_CONFIG_CONCIERGE_ALLOWLIST` 默认拒绝）；真实远端 LLM 驱动 AI 代配与无人值守 `schedule` 签收仍待 B2-2 授权 |
 | 漂移 | 待核：远端 MCP 工具定义变更（Rug-Pull）触发 `toolCatalogHash` 暂停；远端金额/阶段差异并列展示不覆写 |
 
 ## 验收标准
@@ -69,7 +69,7 @@ opened: 2026-12-21
 
 ## 落地记录
 
-（等待外部环境、账号与用户授权就绪，尚未开工；触发条件见 [triggers.md](../triggers.md)。）
+（本卡验收范围的 Phase B2 真实试点等待外部环境、账号与用户授权就绪，尚未开工；零外部账号的本地准备与 B2-2 本地红队已落地，见 [企业 IdP 就绪与 B2-2 本地红队 Note](../../notes/implemented/architecture/2026-12-30-connector-enterprise-idp-readiness-and-redteam.md)；触发条件见 [triggers.md](../triggers.md)。）
 
 ## 反例走查
 

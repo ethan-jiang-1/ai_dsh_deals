@@ -228,7 +228,7 @@ pnpm verify                  # 布局、bundle/preset、skills、链接、Notes�
 pnpm check                   # typecheck + test + verify + gate-negative + test:teeth
 pnpm check:full              # typecheck + build + test:nobuild + verify + gate-negative + test:teeth + 9 项 runtime 探针 + build:dist + dist-smoke（CI 同口径）
 pnpm mcp:sim                 # 启动标准 MCP 2025-03-26 模拟企业服务（手工演练见 docs/operations/MCP-SIMULATOR-PLAYBOOK.md）
-pnpm probe:connector         # 零作弊真浏览器连接器 E2E（Hybrid cn-erp + Pure-Cloud en-saas 2 页分页）
+pnpm probe:connector         # 零作弊真浏览器连接器 E2E（7 路：Hybrid / Pure-Cloud / OAuth / CLI / Coexistence / Enterprise OIDC / OAuth Fault）
 pnpm probe:page              # 隔离 harness + headless Chrome 页面渲染与交互探针
 pnpm probe:page --url '<URL>' # 对已启动的实际 URL 验证首屏（日志脱敏）
 pnpm probe:harness           # 临时 DSH_HOME 安装/挂载/preset/skill 发现探针
