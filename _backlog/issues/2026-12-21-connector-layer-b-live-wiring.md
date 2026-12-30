@@ -26,7 +26,7 @@ opened: 2026-12-21
 - 首家真实租户试点选定的外部账号/只读 MCP 端点清单何时就绪（仅 Tier 1，还是包含 Tier 2 受控只读包装）？
 - 启动时是否授权修改 `presets/deals.patch.yml`（及是否允许新增物理隔离的「AI 配置助手」preset）与指定目标 profile？
 
-**下一步：** 本地可做的准备均已交付（企业 IdP 异构就绪、无 DCR 向导、B2-2 本地红队与 7 路 E2E）；本卡挂起等待外部环境与凭据就绪（已登记至 [triggers.md](../triggers.md)）。未经用户明确授权，不改 `presets/deals.patch.yml`、不写任何已有/共享 DSH profile 或凭据、不创建真实远端 `schedule`。
+**下一步：** 本地可做的准备均已交付（企业 IdP 异构就绪、无 DCR 向导、B2-2 本地红队与 7 路 E2E）；本卡挂起等待外部环境与凭据就绪（已登记至 [triggers.md](../triggers.md)）；2026-12-30 用户确认保持本卡活跃等待真实试点、不按叫停归档。未经用户明确授权，不改 `presets/deals.patch.yml`、不写任何已有/共享 DSH profile 或凭据、不创建真实远端 `schedule`。
 
 ## 已知与未决
 
