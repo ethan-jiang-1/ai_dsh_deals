@@ -4,6 +4,7 @@
 
 | 名头 | 材料 | 历史消费者 | 产出的卡 | 归档 |
 |---|---|---|---|---|
+| [连接器接入与混合账本：告别本地搬运 Demo、对齐 WorkBuddy/豆包工作心智与 DSH 原生安全架构](connector-data-intake-and-hybrid-ledger/README.md) | 5 份材料 + V4 离线原型与截图 | Issue 01 / Issue 02 Layer A / Phase B1 / Phase B1.5 / MVP+ / B2-0 / 企业 IdP 异构就绪与 B2-2 本地红队（均已归档）；后续真实试点见活跃 Phase B2 卡 | [企业 IdP 异构就绪、B2-2 本地红队与 7 路 E2E](../settled_issues/2026-12-30-connector-enterprise-idp-readiness-and-b2-2-local-redteam.md) · [B2-0](../settled_issues/2026-12-30-connector-b2-0-oauth-unified-mock-suite.md) · [MVP+](../settled_issues/2026-12-30-connector-mvp-plus-sim-mcp-and-hybrid-ledger.md) | 2026-12-30 |
 | [原始需求与阶段一：对得上吗、先做什么](requirements-v01-review/README.md) | 3 份材料 | [阶段一计划](../settled_issues/2026-12-17-00-v01-stage-one-plan.md) | [阶段一计划](../settled_issues/2026-12-17-00-v01-stage-one-plan.md)、[01 第一版 UX 实现](../settled_issues/2026-12-17-01-first-version-ux.md)、[08 引擎/证据加固](../settled_issues/2026-12-17-08-engine-evidence-hardening.md) | 2026-12-18 |
 | [第一轮 UX/UI 设计与迭代：老板先看哪三眼](ux-ui-v1-prototype/README.md) | 3 份材料、原型与截图 | [01 第一版 UX 实现](../settled_issues/2026-12-17-01-first-version-ux.md) | [01 第一版 UX 实现](../settled_issues/2026-12-17-01-first-version-ux.md) | 2026-12-18 |
 | [批次 Retro：24 个 bug 为什么在全绿门禁下一起漏过](bug-batch-retro/README.md) | 1 份材料 | [Feature 防逃逸](../settled_issues/2026-12-19-feature-escape-prevention.md) | [Feature 防逃逸](../settled_issues/2026-12-19-feature-escape-prevention.md) | 2026-12-19 |

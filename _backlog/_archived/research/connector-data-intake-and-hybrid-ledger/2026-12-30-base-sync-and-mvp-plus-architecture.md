@@ -5,7 +5,7 @@ intent: 将 2026-12-21 连接器与混合账本研究同步至 2026-12-30 V10 Ba
 
 # 2026-12-30 Base 同步与红蓝对抗定稿：从「半接入 Demo」迈向「模拟企业 MCP 实证的 MVP+ 混合账本」
 
-> **历史蓝图存档（2026-12-30 MVP+ 落地前编写）**：本文档记录了 **MVP+ 落地前（Base `e6b0e7e`）** 的架构推演与红蓝对抗。**Wave 1–5 已在 `2568bd5` 全量落地**，对应执行卡 [连接器 MVP+：内置模拟企业 MCP 实证、真混合账本闭环与 V10 接入落地](../../_archived/settled_issues/2026-12-30-connector-mvp-plus-sim-mcp-and-hybrid-ledger.md) 已 **`已结` 归档**（持久决定见 [连接器 MVP+ 架构 Note](../../../notes/implemented/architecture/2026-12-30-connector-mvp-plus-sim-mcp-hybrid-ledger.md)）。
+> **历史蓝图存档（2026-12-30 MVP+ 落地前编写）**：本文档记录了 **MVP+ 落地前（Base `e6b0e7e`）** 的架构推演与红蓝对抗。**Wave 1–5 已在 `2568bd5` 全量落地**，对应执行卡 [连接器 MVP+：内置模拟企业 MCP 实证、真混合账本闭环与 V10 接入落地](../../../_archived/settled_issues/2026-12-30-connector-mvp-plus-sim-mcp-and-hybrid-ledger.md) 已 **`已结` 归档**（持久决定见 [连接器 MVP+ 架构 Note](../../../../notes/implemented/architecture/2026-12-30-connector-mvp-plus-sim-mcp-hybrid-ledger.md)）。
 > **Post-MVP+ 现行续研正本**：统一只读连接器平面、双轨 Mock Connector（Loopback OAuth 2.1 + CLI 只读桥）与 Phase B2 准入请直接阅读 **[2026-12-30-phase-b2-mock-connector-and-oauth-architecture.md](2026-12-30-phase-b2-mock-connector-and-oauth-architecture.md)**。
 
 > **Post-MVP+ 落地校准（2026-12-30）**
@@ -21,9 +21,9 @@ intent: 将 2026-12-21 连接器与混合账本研究同步至 2026-12-30 V10 Ba
 
 | 维度 | 2026-12-21 旧研究假设 | 2026-12-30 现行 Base 事实（实码核验） | 同步结论 |
 |---|---|---|---|
-| **主首页与导航** | 「本周三问」首页 + 左下 `sidebar.footer.action` 信任护照 + 原生 `settings.section` | **V8.2/V10** 首页为 **`眼前生意`（`dealBoard`）**；左栏正下方常驻 **`管家设置`**（`sidebar.panellist`, `order: 10`，告警型 trailing 状态点），直开全幅 3 Tab `deals-config-hub`（`资料来源与清单 \| 生意规矩 \| 高级接入`）；左下 `deals-ledger-dock` 已退役，`settings.section` 仅在 `shared` 挂载（见 [V10 Note](../../../notes/implemented/architecture/2026-12-29-v10-navigation-and-composer-ux.md)） | **严禁回退 V4/V9 入口**；所有连接器 UI 纯增量长在 V10 的 `眼前生意`、`管家设置` 3 Tab 与原生 `+` 菜单上 |
+| **主首页与导航** | 「本周三问」首页 + 左下 `sidebar.footer.action` 信任护照 + 原生 `settings.section` | **V8.2/V10** 首页为 **`眼前生意`（`dealBoard`）**；左栏正下方常驻 **`管家设置`**（`sidebar.panellist`, `order: 10`，告警型 trailing 状态点），直开全幅 3 Tab `deals-config-hub`（`资料来源与清单 \| 生意规矩 \| 高级接入`）；左下 `deals-ledger-dock` 已退役，`settings.section` 仅在 `shared` 挂载（见 [V10 Note](../../../../notes/implemented/architecture/2026-12-29-v10-navigation-and-composer-ux.md)） | **严禁回退 V4/V9 入口**；所有连接器 UI 纯增量长在 V10 的 `眼前生意`、`管家设置` 3 Tab 与原生 `+` 菜单上 |
 | **输入框 `+` 菜单** | 自建 `conversation.input.left` 快捷菜单 + 静态 `🔒 只读保护` | **V10** 已禁用 `ui-permission`、移除死胶囊与自建菜单，全面改用 DSH 原生 `ctx.commandUi.register`（`deals-weekly` / `deals-sandbox` / `deals-anchor` / 条件可见 `deals-sources`）+ 方案 A `DealsComposerDock` 排除条 | 直接在 `deals-sources` + `DealsComposerDock` 背后焊实真正的会话级守卫，不改 V10 外观 |
-| **老板后台持久化范式** | [Phase B1.5 Note](../../../notes/implemented/architecture/2026-12-21-connector-phase-b1-5-e2e-wiring.md) 曾以「无写路由」为由拒绝 Host 写配置/缓存 | **V7.2（2026-12-24）** 确立了 **owner-only 同源防 CSRF Host POST 范式**（`POST /deals-butler/archetype-override` & `/reset`：`owner` + `x-deals-butler-intent` + `sec-fetch-site` + `origin === host` + `application/json` + `<= 64 KiB` + 逐级 `lstat` 禁软链 + 原子临时文件替换 + `.history/` 一键撤销，见 [后台持久化 Note](../../../notes/implemented/architecture/2026-12-24-owner-charter-override-persistence.md)） | 业务原表、外部系统与 AI 工具继续 100% 只读；后台显式点击的配置/同步持久化可复用同等级防线（须用户明确授权扩展写入面） |
+| **老板后台持久化范式** | [Phase B1.5 Note](../../../../notes/implemented/architecture/2026-12-21-connector-phase-b1-5-e2e-wiring.md) 曾以「无写路由」为由拒绝 Host 写配置/缓存 | **V7.2（2026-12-24）** 确立了 **owner-only 同源防 CSRF Host POST 范式**（`POST /deals-butler/archetype-override` & `/reset`：`owner` + `x-deals-butler-intent` + `sec-fetch-site` + `origin === host` + `application/json` + `<= 64 KiB` + 逐级 `lstat` 禁软链 + 原子临时文件替换 + `.history/` 一键撤销，见 [后台持久化 Note](../../../../notes/implemented/architecture/2026-12-24-owner-charter-override-persistence.md)） | 业务原表、外部系统与 AI 工具继续 100% 只读；后台显式点击的配置/同步持久化可复用同等级防线（须用户明确授权扩展写入面） |
 | **引擎深模块与门禁** | 扁平引擎文件，无域级导出棘轮与 `test:teeth` | `ledger/`（`maxUnique: 69, maxDupExtra: 0`）、`policy/`、`workflow/` 深模块成型，14 条零容忍 AST 门（`code-invariants.ts`）、11 条客户端契约门（`client-contracts.ts`）、25 处变异牙齿（`test:teeth`）与 `i18n-codes.ts` 结构化双语 | 连接器/混合账本新代码独立成域，避免撞环 `ledger/ <-> remote-cache.ts` 或撑破 `ledger` 导出棘轮 |
 | **隔离 Harness 模型继承** | 默认无模型凭据，需手配 | 默认 `runtime/harness-home/` 只读继承 `~/.dsh` 内置 DeepSeek（`42e2391`）；`pnpm start` 可直跑真实 `deals` 对话 | 连接模拟 MCP 后，不仅能做确定性 E2E，还能在真实 `deals` 会话里实测模型调用与防注入 |
 
@@ -133,7 +133,7 @@ flowchart TB
 > **状态**：以下 3 项已于 2026-12-30 全部按推荐 **A**（授权 1 = A、决策 2 = `prefer-newer-verified`、决策 3 = 方案 A 零改 `presets/deals.patch.yml`）拍板并在 `2568bd5` 落地归档；后续 Phase B2 的 4 项新待决事项见 [2026-12-30-phase-b2-mock-connector-and-oauth-architecture.md](2026-12-30-phase-b2-mock-connector-and-oauth-architecture.md#七待用户拍板的-4-项关键决策开工前确认当前未动代码)。
 
 1. **授权 1（核心 · 扩展 owner-only 同源 Host POST 写入面）**：
-   - **现状**：`AGENTS.md` 硬约束 2 仅授权 owner-only Host POST 写 `定制叠加/`，[Phase B1.5 Note](../../../notes/implemented/architecture/2026-12-21-connector-phase-b1-5-e2e-wiring.md) 曾否决 Host 写缓存/连接配置。
+   - **现状**：`AGENTS.md` 硬约束 2 仅授权 owner-only Host POST 写 `定制叠加/`，[Phase B1.5 Note](../../../../notes/implemented/architecture/2026-12-21-connector-phase-b1-5-e2e-wiring.md) 曾否决 Host 写缓存/连接配置。
    - **提议（推荐 A）**：沿用 V7.2 `POST /deals-butler/archetype-override` 同等级防线（owner 鉴权 + 同源 + `x-deals-butler-intent` + `<= 64 KiB` + 禁软链 + 原子写 + `.history/` 一键撤销），新增受控 Host 路由，仅允许老板在后台显式点击时写 `<dataDir>/定制叠加/connectors/{servers,session-scopes}.json`、`<dataDir>/readonly-guard-policy.json`、`<dataDir>/数据源映射.json` 及只读镜像缓存 `<dataDir>/缓存/{L0,L1}/`；**外部业务系统、本地业务原表（`销售/`、`报价/`、`原始资料/`、`规则.json`）及所有 AI/LLM 工具继续保持 100% 不可动摇的只读红线**（落地时同步写新 Agent Note 与更新 `AGENTS.md`/`ARCHITECTURE.md`/`DATA-CONTRACT.md`）。
 2. **决策 2（混合账本冲突默认主口径）**：
    - **选项 A（推荐，对齐 2026-12-21 §8.5）**：混合态默认 `prefer-newer-verified`（已核验且时间戳更新的云端只读源进入主算账，**同时在首页卡与抽屉并列披露本机值与差额，绝不静默覆盖**），支持一键切 `prefer-local` 并持久生效；纯云端（0 本地 CSV）与云端新增单据均自动纳入算账。

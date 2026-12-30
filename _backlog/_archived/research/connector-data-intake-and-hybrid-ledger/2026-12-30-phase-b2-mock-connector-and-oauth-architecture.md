@@ -5,8 +5,8 @@ intent: 基于 Post-MVP+ Base（2568bd5 + e455072 门禁加固）与 @deepseek-a
 
 # Post-MVP+ 深度架构：统一只读连接器平面、模块化 `tools/mock-mcp/` 与 Phase B2 准入蓝图
 
-> **定位**：本文档建立在 **2026-12-30 Post-MVP+ Base（`2568bd5` + `e455072` 29 变异牙与 14 条零容忍 AST 门禁加固）** 与本机安装版 `@deepseek-ai/dsh@0.3.0-rc.4` 一手源码及独立红蓝审计之上，承接 [MVP+ 架构 Note](../../../notes/implemented/architecture/2026-12-30-connector-mvp-plus-sim-mcp-hybrid-ledger.md) 与 [2026-12-30 Base 同步文档](2026-12-30-base-sync-and-mvp-plus-architecture.md)。
-> **状态更新（2026-12-30）**：§七 四项决策已获用户拍板，修订后 **B2-0** 已落地归档（详见 [B2-0 归档卡](../../_archived/settled_issues/2026-12-30-connector-b2-0-oauth-unified-mock-suite.md) · [B2-0 架构 Note](../../../notes/implemented/architecture/2026-12-30-connector-b2-0-oauth-unified-mock-suite.md)）；其余真实企业试点与高危 preset/schedule 仍留在 [连接器 Layer B（Phase B2）](../../issues/2026-12-21-connector-layer-b-live-wiring.md)（`等人拍板`）。
+> **定位**：本文档建立在 **2026-12-30 Post-MVP+ Base（`2568bd5` + `e455072` 29 变异牙与 14 条零容忍 AST 门禁加固）** 与本机安装版 `@deepseek-ai/dsh@0.3.0-rc.4` 一手源码及独立红蓝审计之上，承接 [MVP+ 架构 Note](../../../../notes/implemented/architecture/2026-12-30-connector-mvp-plus-sim-mcp-hybrid-ledger.md) 与 [2026-12-30 Base 同步文档](2026-12-30-base-sync-and-mvp-plus-architecture.md)。
+> **状态更新（2026-12-30）**：§七 四项决策已获用户拍板，修订后 **B2-0** 已落地归档（详见 [B2-0 归档卡](../../../_archived/settled_issues/2026-12-30-connector-b2-0-oauth-unified-mock-suite.md) · [B2-0 架构 Note](../../../../notes/implemented/architecture/2026-12-30-connector-b2-0-oauth-unified-mock-suite.md)）；其余真实企业试点与高危 preset/schedule 仍留在 [连接器 Layer B（Phase B2）](../../../issues/2026-12-21-connector-layer-b-live-wiring.md)（`等人拍板`）。
 
 ---
 
@@ -125,7 +125,7 @@ probes/bundles/connector-coexistence-probe/
 
 | 子段 | 范围与授权状态 | 核心交付物与门禁 |
 |---|---|---|
-| **B2-0 · OAuth 契约、`*:cli` 遮蔽、原生账号槽与统一 `tools/mock-mcp/`**（**已落地归档，零改 `presets/deals.patch.yml`、零碰 `~/.dsh`**） | [2026-12-30-connector-b2-0-oauth-unified-mock-suite.md](../../_archived/settled_issues/2026-12-30-connector-b2-0-oauth-unified-mock-suite.md) | Engine `authMode` + 单射 `credentialKey` + `store.ts` 拆叶；Host OAuth/`mcpAccounts`/`adopt-readonly`/只读采样器/单快照撤销；`*:cli` 作用域遮蔽；Client 透传 `renderFactorySlot` + Tab 1 `'status'` / Tab 3 `'section'` + Option A 4 触点 UI/UX + OAuth 逻辑拆出 `connector-model.ts`；`tools/mock-mcp/` 4 场景 + `probes/bundles/connector-coexistence-probe/`；零作弊 E2E + `pnpm check:full` + 双轴复审 |
+| **B2-0 · OAuth 契约、`*:cli` 遮蔽、原生账号槽与统一 `tools/mock-mcp/`**（**已落地归档，零改 `presets/deals.patch.yml`、零碰 `~/.dsh`**） | [2026-12-30-connector-b2-0-oauth-unified-mock-suite.md](../../../_archived/settled_issues/2026-12-30-connector-b2-0-oauth-unified-mock-suite.md) | Engine `authMode` + 单射 `credentialKey` + `store.ts` 拆叶；Host OAuth/`mcpAccounts`/`adopt-readonly`/只读采样器/单快照撤销；`*:cli` 作用域遮蔽；Client 透传 `renderFactorySlot` + Tab 1 `'status'` / Tab 3 `'section'` + Option A 4 触点 UI/UX + OAuth 逻辑拆出 `connector-model.ts`；`tools/mock-mcp/` 4 场景 + `probes/bundles/connector-coexistence-probe/`；零作弊 E2E + `pnpm check:full` + 双轴复审 |
 | **B2-1 · 首家真实企业试点** | 外部账号就绪后按户授权 | 腾讯文档 Hosted MCP OAuth + 1 家真实企业 CRM/财务 MCP + 按需真实 CLI 桥 |
 | **B2-2 · 隔离 AI 代配 Preset 与远端 `schedule` 签收** | 独立高危授权门 | 物理隔离 `preset-deals-concierge` + 远端 LLM 多轮代配 + `schedule` 防注入评审 |
 

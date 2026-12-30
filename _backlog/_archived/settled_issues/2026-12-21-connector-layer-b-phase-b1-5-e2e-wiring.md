@@ -27,7 +27,7 @@ opened: 2026-12-21
   - [Phase B1 架构 Note](../../../notes/implemented/architecture/2026-12-21-connector-phase-b1-live-wiring.md)：严格经 Cordis `ctx.inject(['remote.*'])` 注入，不静默写盘，不修改 `presets/deals.patch.yml`。
   - [V6.1 全幅配置中心 Note](../../../notes/implemented/architecture/2026-12-21-v6-1-fullwidth-workspace-config-hub.md)：所有连接器 UI 位于 `deals-config-hub`（Tab 1 与 Tab 4），Tab 1 严守 21 项老板层零黑话与 EN 零中文。
   - [V0.1 只读边界 Note](../../../notes/implemented/architecture/2026-12-17-read-only-until-v1.md)：Host 仅提供 owner-only 只读 GET/HEAD 路由；自定义 MCP 变更仅经 DSH 官方 `remote.connectors` RPC，绝不自建写盘路由，绝不保存明文密钥。
-- **研究依据：** [connector-data-intake-and-hybrid-ledger 题名页](../../research/connector-data-intake-and-hybrid-ledger/README.md)。
+- **研究依据：** [connector-data-intake-and-hybrid-ledger 题名页](../research/connector-data-intake-and-hybrid-ledger/README.md)。
 
 ## 方案与取舍
 

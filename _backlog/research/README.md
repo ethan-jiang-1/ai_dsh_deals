@@ -41,9 +41,8 @@ opened: YYYY-MM-DD
 
 | 研究题 | 一句话 |
 |---|---|
-| [connector-data-intake-and-hybrid-ledger](connector-data-intake-and-hybrid-ledger/README.md) | 连接器与混合账本：Post-MVP+（`2568bd5`）、B2-0 与企业 IdP 异构就绪/B2-2 本地红队（`564498a`）已落地；仅剩 Phase B2 真实企业试点等待外部账号与用户授权（唯一活跃消费者 `等人拍板`） |
 
-当前有 1 项活跃研究题；归档题名见 [_archived/research/README.md](../_archived/research/README.md)。
+当前有 0 项活跃研究题；归档题名见 [_archived/research/README.md](../_archived/research/README.md)。
 
 ## 收什么 / 不收什么
 

@@ -5,7 +5,7 @@ intent: 针对用户截图指出的红框（右侧栏新建终端）与两处绿
 
 # 专属外壳去噪与四区协同老板指挥舱：红框除终端、两处绿框激活与极致 UI/UX 研究
 
-> **2026-12-21 合流定稿**：本研究已与 [连接器接入与混合账本研究](../../../research/connector-data-intake-and-hybrid-ledger/README.md) 完成统一裁决，全部 8 处差异与 5 条预留接缝规格见 [统一界面演进与 5 条预留接缝契约](../../../research/connector-data-intake-and-hybrid-ledger/2026-12-21-unified-ui-evolution-and-seams.md)，正式拆为顺序执行的 [Issue 01](../../settled_issues/2026-12-21-01-executive-shell-cockpit-and-connector-seams.md) → [Issue 02](../../settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md)。
+> **2026-12-21 合流定稿**：本研究已与 [连接器接入与混合账本研究](../connector-data-intake-and-hybrid-ledger/README.md) 完成统一裁决，全部 8 处差异与 5 条预留接缝规格见 [统一界面演进与 5 条预留接缝契约](../connector-data-intake-and-hybrid-ledger/2026-12-21-unified-ui-evolution-and-seams.md)，正式拆为顺序执行的 [Issue 01](../../settled_issues/2026-12-21-01-executive-shell-cockpit-and-connector-seams.md) → [Issue 02](../../settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md)。
 > 发起背景：2026-12-20 用户在隔离 harness 实机暗色截图（`2593×1616`，空白 `deals` 会话 + 右侧栏展开）上圈出 **1 个红框** 与 **2 个绿框**，指出红框对生意管家完全没有意义，要求深度思考两处绿框的高价值利用方式并打造极致 UI/UX，沉淀到 `research/`。
 > 承接基线：已归档的 [会话融合研究](../session-management-fusion/README.md) 与 [会话融合架构 Note](../../../../notes/implemented/architecture/2026-12-20-session-fusion-and-matter-projection.md)。
 > 本轮版本锚点：运行版 `@deepseek-ai/dsh@0.3.0-rc.4`（安装路径 `/Users/bowhead/.nvm/versions/node/v24.23.0/lib/node_modules/@deepseek-ai/dsh`）。
@@ -246,7 +246,7 @@ intent: 针对用户截图指出的红框（右侧栏新建终端）与两处绿
 
 ### 6.1 统一交付序列映射（已合并为顺序 Issue 01 → Issue 02）
 
-原 `Wave 1–3` 全部范围已收拢进 [Issue 01](../../settled_issues/2026-12-21-01-executive-shell-cockpit-and-connector-seams.md)（同时预留 Seam #1–#5 接缝），随后由 [Issue 02](../../settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md) 纯增量接上连接器、混合账本与双视角配置舱（完整契约见 [统一界面演进与 5 条预留接缝契约](../../../research/connector-data-intake-and-hybrid-ledger/2026-12-21-unified-ui-evolution-and-seams.md)）：
+原 `Wave 1–3` 全部范围已收拢进 [Issue 01](../../settled_issues/2026-12-21-01-executive-shell-cockpit-and-connector-seams.md)（同时预留 Seam #1–#5 接缝），随后由 [Issue 02](../../settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md) 纯增量接上连接器、混合账本与双视角配置舱（完整契约见 [统一界面演进与 5 条预留接缝契约](../connector-data-intake-and-hybrid-ledger/2026-12-21-unified-ui-evolution-and-seams.md)）：
 
 | 归属 Issue | 涵盖原阶段 | 改动面与目标 | 关键验证面 |
 |---|---|---|---|
@@ -264,7 +264,7 @@ intent: 针对用户截图指出的红框（右侧栏新建终端）与两处绿
 
 ## 七、5 个关键品味与取舍点（2026-12-21 已全部拍板）
 
-以下 5 项设计选择已于 2026-12-21 确认定稿并固化进 [Issue 01](../../settled_issues/2026-12-21-01-executive-shell-cockpit-and-connector-seams.md) 与 [统一界面演进与 5 条预留接缝契约](../../../research/connector-data-intake-and-hybrid-ledger/2026-12-21-unified-ui-evolution-and-seams.md)：
+以下 5 项设计选择已于 2026-12-21 确认定稿并固化进 [Issue 01](../../settled_issues/2026-12-21-01-executive-shell-cockpit-and-connector-seams.md) 与 [统一界面演进与 5 条预留接缝契约](../connector-data-intake-and-hybrid-ledger/2026-12-21-unified-ui-evolution-and-seams.md)：
 
 | # | 决策点 | 选项 A | 选项 B | 2026-12-21 已拍板结果 |
 |---|---|---|---|---|

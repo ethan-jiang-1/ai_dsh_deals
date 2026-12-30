@@ -5,7 +5,7 @@ intent: 统一 V4 外壳指挥舱与连接器混合账本两份研究的 8 处�
 
 # 统一界面演进与 5 条预留接缝契约（Issue 01 → Issue 02）
 
-> 本文档是 [V4 外壳与工作台研究](../../_archived/research/executive-shell-and-workbench-ux/README.md) 与 [连接器接入与混合账本研究](README.md) 之间的**唯一跨研究裁决正本**。
+> 本文档是 [V4 外壳与工作台研究](../../../_archived/research/executive-shell-and-workbench-ux/README.md) 与 [连接器接入与混合账本研究](README.md) 之间的**唯一跨研究裁决正本**。
 > 2026-12-21 用户已按推荐 **A** 确认三项收口决策：① 左下保留 `... 更多`（保住 DeepSeek OAuth 云登录），在其正上方官方 `sidebar.footer.action` 放置可扩展「信任与数据源护照」；② Issue 02 首家真实试点优先打通 **Tier 1：腾讯文档（Hosted MCP OAuth）+ 1 个只读 CRM/财务 MCP**；③ 阶段 0 只统一两份研究并立出 2 张有序 `待落地` Issue 卡，保留现有两份离线 HTML 原型，不另合总原型。
 
 ---
@@ -23,7 +23,7 @@ intent: 统一 V4 外壳指挥舱与连接器混合账本两份研究的 8 处�
 | **5** | 输入框底部 `+` 菜单与权限标 | 原生 `ui-input-trigger` + `ui-commands`（`/` 命令、`@` 对象）+ `🔒 只读保护` + `伴读台` | 只放 WorkBuddy 式「这次查哪些资料」开关，丢掉 `/`、`@` 与 `伴读台` | **同一个 `+` 菜单分段生长**：`[dataSourcesSection?, commandsSection, anchorsSection]`。Issue 01 落命令/对象/只读锁/伴读台；Issue 02 在同一菜单顶部插入「本次查哪些资料」会话级开关与 `接入更多资料来源 →`（离线态保留并灰化云端源），不动其余控件（Seam #2） |
 | **6** | 右栏伴读工作台 vs「看原文」抽屉 | 三门伴读工作台：`deals-dossier` / `deals-sandbox` / `files` + `deals-evidence` | 轻量「看原文」抽屉（含 `会议原文 ｜ 口径对比` 双页签），缺试算台与台账 | **纯增量挂载**：Issue 01 交付三门工作台与 `deals-evidence`；Issue 02 给 `deals-evidence` 点亮远端来源头、外部非信任提醒与 `口径对比` 第二页签，给 `deals-dossier` 点亮待核实重授权入口（Seam #4） |
 | **7** | Settings 页 vs 第 2 层「常用接入」vs 第 3 层「双视角配置舱」 | 在原生 Settings 弹窗注册 `settings.section`「生意管家」（规则预览/导出、目录核对、只读守卫） | 新增第 2 层「常用资料接入」与第 3 层「双视角配置舱（AI 代配顾问 × 高级控制台）」，未对齐 Settings | **职责唯一，绝不双头并立**：原生 `settings.section`「生意管家」主责经营规则/底线、本地目录与常规偏好，内嵌 `dataSourcesEntrySlot` 入口卡；Issue 02 注册独立轻视图承接第 2 层「常用资料接入」与第 3 层「双视角配置舱」，所有数据来源入口统一指向该视图（Seam #5） |
-| **8** | 阶段路线与待拍板清单 | §6.1 `Wave 1–3` + §七 5 项待拍板 | §七.1 `Phase A–C` + §七.2 5 项待拍板（部分与 §九–§十一 冲突） | **合并为唯一 2-Issue 顺序交付序列**：[Issue 01](../../_archived/settled_issues/2026-12-21-01-executive-shell-cockpit-and-connector-seams.md)（已结）→ [Issue 02](../../_archived/settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md)；全部已确认决策固化进本契约 |
+| **8** | 阶段路线与待拍板清单 | §6.1 `Wave 1–3` + §七 5 项待拍板 | §七.1 `Phase A–C` + §七.2 5 项待拍板（部分与 §九–§十一 冲突） | **合并为唯一 2-Issue 顺序交付序列**：[Issue 01](../../../_archived/settled_issues/2026-12-21-01-executive-shell-cockpit-and-connector-seams.md)（已结）→ [Issue 02](../../../_archived/settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md)；全部已确认决策固化进本契约 |
 
 ---
 
@@ -58,5 +58,5 @@ intent: 统一 V4 外壳指挥舱与连接器混合账本两份研究的 8 处�
 
 | 顺序 | Issue 卡 | 定位 | 独立授权门 / 不越界红线 |
 |---|---|---|---|
-| **01** | [01：专属外壳去噪、四区协同老板指挥舱与连接器预留接缝](../../_archived/settled_issues/2026-12-21-01-executive-shell-cockpit-and-connector-seams.md)（已结） | 零上游阻塞；先把外壳去噪、双绿框、Hero 瘦身、三门伴读台、原生 Settings 与 5 条接缝一次性落地 | 仅改独立壳 `tools/harness.patch.yml`（不改 bundle `cordis.patch.yml` 与 `presets/deals.patch.yml`）；不写全局 `~/.dsh`；不做 `EmptyHero` DOM hack |
-| **02** | [02：连接器只读接入、混合账本引擎与双视角配置舱（含 AI 代配顾问）](../../_archived/settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md) | 严格排在 `01` 后；100% 挂在 Seam #1–#5 上生长，交付安全引擎、混合账本、Layer 1 零黑话增量、Layer 2 常用接入、Layer 3 AI 代配顾问 × 高级控制台 | **Layer B 仍须用户单独授权**：改动 `presets/deals.patch.yml`、写入真实企业 OAuth 凭据或已有/共享 profile、把 `schedule` 叠加到非信任远端源之上（须先过 Prompt Injection 评审） |
+| **01** | [01：专属外壳去噪、四区协同老板指挥舱与连接器预留接缝](../../../_archived/settled_issues/2026-12-21-01-executive-shell-cockpit-and-connector-seams.md)（已结） | 零上游阻塞；先把外壳去噪、双绿框、Hero 瘦身、三门伴读台、原生 Settings 与 5 条接缝一次性落地 | 仅改独立壳 `tools/harness.patch.yml`（不改 bundle `cordis.patch.yml` 与 `presets/deals.patch.yml`）；不写全局 `~/.dsh`；不做 `EmptyHero` DOM hack |
+| **02** | [02：连接器只读接入、混合账本引擎与双视角配置舱（含 AI 代配顾问）](../../../_archived/settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md) | 严格排在 `01` 后；100% 挂在 Seam #1–#5 上生长，交付安全引擎、混合账本、Layer 1 零黑话增量、Layer 2 常用接入、Layer 3 AI 代配顾问 × 高级控制台 | **Layer B 仍须用户单独授权**：改动 `presets/deals.patch.yml`、写入真实企业 OAuth 凭据或已有/共享 profile、把 `schedule` 叠加到非信任远端源之上（须先过 Prompt Injection 评审） |

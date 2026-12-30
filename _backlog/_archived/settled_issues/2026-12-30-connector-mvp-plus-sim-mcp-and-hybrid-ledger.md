@@ -22,7 +22,7 @@ opened: 2026-12-30
 
 ## 已知与未决
 
-- **研究支撑：** [2026-12-30 Base 同步与 MVP+ 架构](../../research/connector-data-intake-and-hybrid-ledger/2026-12-30-base-sync-and-mvp-plus-architecture.md) · [研究题名页](../../research/connector-data-intake-and-hybrid-ledger/README.md)（共享研究，仍由 Phase B2 消费故保留活跃）。
+- **研究支撑：** [2026-12-30 Base 同步与 MVP+ 架构](../research/connector-data-intake-and-hybrid-ledger/2026-12-30-base-sync-and-mvp-plus-architecture.md) · [研究题名页](../research/connector-data-intake-and-hybrid-ledger/README.md)（共享研究，已随本地工程收尾归档）。
 - **关联现有卡：** [连接器 Layer B（Phase B2）](../../issues/2026-12-21-connector-layer-b-live-wiring.md) 专注真实外部企业 OAuth 试点；本卡已用自建标准协议模拟企业 MCP 实证全链路达到 MVP+，换接真实 MCP 零架构改动。
 - **既有 Note 与边界核对：**
   - [V10 导航归位与输入框去噪 Note](../../../notes/implemented/architecture/2026-12-29-v10-navigation-and-composer-ux.md)；
@@ -31,7 +31,7 @@ opened: 2026-12-30
 
 ## 方案与取舍
 
-完整红蓝对抗与架构图见 [2026-12-30 Base 同步与 MVP+ 架构](../../research/connector-data-intake-and-hybrid-ledger/2026-12-30-base-sync-and-mvp-plus-architecture.md)。5 波落地：
+完整红蓝对抗与架构图见 [2026-12-30 Base 同步与 MVP+ 架构](../research/connector-data-intake-and-hybrid-ledger/2026-12-30-base-sync-and-mvp-plus-architecture.md)。5 波落地：
 
 1. **Wave 1 · 模拟企业 MCP（`tools/mock-mcp/server.ts` / `pnpm mcp:sim`）与安全/破环基座**：标准 MCP `2025-03-26` Streamable-HTTP（`cn-erp` + 2 页分页 `en-saas`、6 写陷阱计数 `writeAttemptCount`、6 对抗模式 + SSE `notifications/tools/list_changed`）；抽出零依赖叶模块 `src/engine/remote-cache-core.ts`；加固 `guard-policy.ts`。
 2. **Wave 2 · Hybrid Ledger 统一合并层（`src/engine/connectors/`）**：独立深模块保持 `ledger/` 既有导出宽度，支持纯本地 / 纯云端（0 本地 CSV）/ 混合共存与 9 出口零脑裂；单源复用 `connector-mapping.ts`（`classifyAmountHeader`/`classifyRawAmountConflict`/`parseDecimalToScaledBigInt`）实施全行/全表 10,000× 与外币阻断、`quotes.dayRate` 锁元、零静默丢行、SWR 分域保留与 `.history/` 单事务回滚。

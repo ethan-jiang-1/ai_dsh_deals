@@ -1,6 +1,6 @@
 # 两类界面 · 三层导流与双视角配置舱 · 单文件离线可交互 UI/UX 研究原型（四轮精雕版）
 
-> **冻结说明（2026-12-30）**：本目录为 **2026-12-21 V4 历史设计原型**，已被现行 V10 界面（`眼前生意` + `管家设置` 3 Tab + 原生 `+` 菜单）与 **MVP+（`2568bd5`）** 正式取代。因 `guard-policy.ts`（已导入 `./remote-cache-core.ts`）与 `quote-core.ts`（已拆分导入 `./i18n-codes.ts`、`./money.ts`、`./rules-core.ts`、`./schema-boundary.ts`）已模块化，历史 `build.ts` 不再随新 Base 重建。实时交互体验请改用 **`pnpm mcp:sim` + `pnpm start`**（见 [MCP-SIMULATOR-PLAYBOOK.md](../../../../docs/operations/MCP-SIMULATOR-PLAYBOOK.md)），现行真浏览器探针为 `pnpm probe:connector`。
+> **冻结说明（2026-12-30）**：本目录为 **2026-12-21 V4 历史设计原型**，已被现行 V10 界面（`眼前生意` + `管家设置` 3 Tab + 原生 `+` 菜单）与 **MVP+（`2568bd5`）** 正式取代。因 `guard-policy.ts`（已导入 `./remote-cache-core.ts`）与 `quote-core.ts`（已拆分导入 `./i18n-codes.ts`、`./money.ts`、`./rules-core.ts`、`./schema-boundary.ts`）已模块化，历史 `build.ts` 不再随新 Base 重建。实时交互体验请改用 **`pnpm mcp:sim` + `pnpm start`**（见 [MCP-SIMULATOR-PLAYBOOK.md](../../../../../docs/operations/MCP-SIMULATOR-PLAYBOOK.md)），现行真浏览器探针为 `pnpm probe:connector`。
 
 > 从 [研究题名页](../README.md) 或 [历史主研究文档](../2026-12-21-connector-data-intake-and-hybrid-ledger.md) 进入。本原型为**单文件离线研究原型**（零外部请求、严格 CSP），保留 `hybrid-connectors-prototype.html` 仅供历史参考。
 

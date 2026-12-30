@@ -16,7 +16,7 @@ opened: 2026-12-21
 | V1 | [ux-ui-v1-prototype](../ux-ui-v1-prototype/README.md) | `round-one.html` | 第一版三问简报与证据抽屉 |
 | V2 | [boss-first-minute](../boss-first-minute/README.md) | `prototype-v2/` | 老板第一分钟与右栏试算 |
 | V3 | [session-management-fusion](../session-management-fusion/README.md) | `prototype/` | 新会话融合与投影胶囊 |
-| V4 | [executive-shell-and-workbench-ux](../executive-shell-and-workbench-ux/README.md) · [connector-data-intake-and-hybrid-ledger](../../../research/connector-data-intake-and-hybrid-ledger/README.md) | `executive-cockpit-v4.html`、`hybrid-connectors-prototype.html` | 专属外壳去噪、四区协同与连接器分层 |
+| V4 | [executive-shell-and-workbench-ux](../executive-shell-and-workbench-ux/README.md) · [connector-data-intake-and-hybrid-ledger](../connector-data-intake-and-hybrid-ledger/README.md) | `executive-cockpit-v4.html`、`hybrid-connectors-prototype.html` | 专属外壳去噪、四区协同与连接器分层 |
 | V5 | [v5-decision-desk-and-workbench-elevation](../v5-decision-desk-and-workbench-elevation/README.md) | `decision-desk-v5.html` | 决策研判取代轨迹、非首页工作台精修与默认模型继承 |
 | **V6** | **本目录** | [prototype/presentation-engine-v6.html](prototype/presentation-engine-v6.html) | **6 类封闭正交商业基底 + 100% Guaranteed Match 路由器 + BigInt 经济算子 + 8 积木声明式动态呈现引擎** |
 
