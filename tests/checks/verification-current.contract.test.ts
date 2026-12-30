@@ -65,6 +65,9 @@ test('current verification digest covers code, config and contract docs but igno
     // Archived card total counts are decoupled so adding/archiving prose cards does not fail verify.
     writeRecord({ bugs: 999, notes: 999, issues: 999, methods: 999 })
     assert.deepEqual(verifyCurrentVerification(root, actualCounts).problems, [])
+    writeRecord({ gateNegative: 0 })
+    const zeroNeg = verifyCurrentVerification(root, actualCounts)
+    assert.ok(zeroNeg.problems.some((problem) => problem.includes('counts.gateNegative')), JSON.stringify(zeroNeg.problems))
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

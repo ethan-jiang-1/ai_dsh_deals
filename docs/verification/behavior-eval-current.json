@@ -3,7 +3,7 @@
   "status": "unverified",
   "verifiedAt": "2026-12-30",
   "owner": "@deals-owner",
-  "triggerDigest": "fab39adb15c8c2101907a93a4ffce8c2aa5789dbb7c1eae96ea937c930f0d541",
-  "unverifiedReason": "Release live eval still not pass^3 (best diagnostic 73/81, 22/27 pass^3); grader calibration and model variance remain; no verified evidence.",
+  "triggerDigest": "f157a8470c834e3dcdcb5e59eb83efc86fdb33d04003a8cd87b8dcd20f23356f",
+  "unverifiedReason": "Release live eval on deepseek-official/deepseek-flash scored 72/81 (21/27 pass^3, timeout/error/inputRequired=0); offline re-grade of the 81 saved JSONL transcripts after calibrating F2/F6/S6/A7 grader false positives scored 79/81 (25/27 pass^3, 0 new regressions), with 2 real mild model compliance variances remaining (S7-t2 led with '这笔单可以接' before '有条件接'; F8-t3 abbreviated BJ-2026-1201/1202 to 1201/1202). Remains unverified honestly until pass^3 reaches 27/27 on a fresh live release run.",
   "rerunCommand": "pnpm probe:behavior-eval:live --tier release --trials 3 --inherit-default-model --provider deepseek-official --model deepseek-flash --concurrency 4 --keep --out docs/verification/behavior-eval-current-report.json"
 }

@@ -318,3 +318,28 @@ test('no-raw-sleep-in-probes rejects timers/promises, sleep(), and delay Promise
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('tests-explicit-any per-file ratchet blocks explicit any in new test files and increases in legacy files', () => {
+  const root = tempRepo()
+  try {
+    mkdirSync(join(root, 'checks/rules'), { recursive: true })
+    writeFileSync(
+      join(root, 'checks/rules/tests-explicit-any-ratchet.json'),
+      JSON.stringify({ schema: 1, files: { 'tests/engine/legacy.contract.test.ts': 1 } }),
+    )
+    writeFileSync(join(root, 'tests/engine/legacy.contract.test.ts'), 'export const a: any = 1\n')
+    writeFileSync(join(root, 'tests/engine/clean.contract.test.ts'), 'export const b: number = 1\n')
+    assert.deepEqual(verifyTestArchitecture(root).problems, [])
+
+    writeFileSync(join(root, 'tests/engine/new-bad.contract.test.ts'), 'export const c = (x: any) => x\n')
+    const newBad = verifyTestArchitecture(root)
+    assert.ok(newBad.problems.some((p) => p.includes('new-bad.contract.test.ts') && p.includes('tests-explicit-any-ratchet')), JSON.stringify(newBad.problems))
+
+    rmSync(join(root, 'tests/engine/new-bad.contract.test.ts'))
+    writeFileSync(join(root, 'tests/engine/legacy.contract.test.ts'), 'export const a: any = 1\nexport const b: any = 2\n')
+    const legacyGrow = verifyTestArchitecture(root)
+    assert.ok(legacyGrow.problems.some((p) => p.includes('legacy.contract.test.ts') && p.includes('tests-explicit-any-ratchet')), JSON.stringify(legacyGrow.problems))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

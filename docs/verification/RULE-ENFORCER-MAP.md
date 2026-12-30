@@ -46,6 +46,10 @@
 - **真实页面**：`probes/browser/interaction-invariants.ts` 的 7 条物理不变量（滚动/视口裁切/亮暗对比/空 SVG/横向溢出/零异常/reload 隔离），进 `pnpm check:runtime`；`pnpm probe:dist` 覆盖 staged TGZ。
 - **运行态授权**：`tools/pre-execute`（prepend）对 `schedule_create`/`schedule_edit` 每次返回 `ask`，未获用户确认不执行；`tests/tools/schedule-authorization.tooling.test.ts` 证明无确认不落到 next，规则表与 `OP-03` 合同行同步。
 
-## 三锁豁免纪律
+## 零容忍与豁免纪律
 
-允许用带到期日的 `// allow-<rule-id>: <原因> | expires: YYYY-MM-DD | owner: <审批人>`（仅 code-invariants 明列的棘轮/豁免通道），禁止新增显式 any 的非空棘轮。缺任意一锁或 `expires < 今日`，`pnpm verify` 直接失败。`no-discarded-wait-for-selector` 等零容忍规则无豁免。
+`checks/rules/code-invariants.ts` 的全部 14 条规则均为**零容忍**：禁止非空 `code-invariants-ratchet.json` 条目，也禁止任何内联 `// allow-<rule-id>: ...` 注释豁免（即使附带未来到期日与审批人也会被 `pnpm verify` 硬拒）。若未来新增明列为可豁免的非零容忍规则，才启用三锁格式（`原因 | expires: YYYY-MM-DD | owner: <审批人>`，有效期 ≤ 180 天）。
+
+## 连接器安全与事务变异牙
+
+`checks/test-teeth.ts` 在既有 6 大核心模块 25 条变异外新增 4 条连接器/守卫变异（共 29 条）：`guard-policy-session-fail-closed`、`guard-policy-write-verb-deny`、`connector-hooks-corrupt-fail-closed`、`connector-routes-commit-throw-rollback`。

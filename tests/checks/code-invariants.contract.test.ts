@@ -165,17 +165,36 @@ test('no-raw-arg-in-error flags raw parameter interpolation in guard-policy and 
   )
 })
 
-test('three-lock exemptions accept valid future exemptions and reject malformed or expired exemptions', () => {
+test('zero-tolerance rules reject inline allow exemptions even with valid future date and owner', () => {
   withTempRepo(
     {
       'checks/rules/code-invariants-ratchet.json': JSON.stringify({ schema: 2, rules: {} }),
-      'packages/dsh-deals-butler/src/tools/exempt-valid.ts': [
-        '// allow-no-json-stringify-equality: legacy canonical compare | expires: 2099-01-01 | owner: @deals',
+      'packages/dsh-deals-butler/src/tools/exempt-zt-json.ts': [
+        '// allow-no-json-stringify-equality: legacy canonical compare | expires: 2027-01-31 | owner: @deals',
         'export const eq = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)',
       ].join('\n'),
-      'packages/dsh-deals-butler/src/tools/exempt-expired.ts': [
-        '// allow-no-json-stringify-equality: temp | expires: 2020-01-01 | owner: @deals',
-        'export const eq = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)',
+      'packages/dsh-deals-butler/src/engine/exempt-zt-fs.ts': [
+        "import { readFileSync } from 'node:fs'",
+        '// allow-no-raw-fs-without-containment: temp bypass | expires: 2027-01-31 | owner: @deals',
+        "export const r = (p: string) => readFileSync(p, 'utf8')",
+      ].join('\n'),
+      'probes/browser/exempt-zt-wait.ts': [
+        'const waitForEl = async () => true',
+        '// allow-no-discarded-wait-for-selector: temp | expires: 2027-01-31 | owner: @deals',
+        'export async function run() { await waitForEl().catch(() => false) }',
+      ].join('\n'),
+      'packages/dsh-deals-butler/src/engine/alias-fs.ts': [
+        "import * as fs from 'node:fs'",
+        "import { readFileSync } from 'node:fs'",
+        "import { confineToDirectorySync } from './safe-path.ts'",
+        'export const safeCheck = (d: string, r: string) => confineToDirectorySync(d, r)',
+        'export function viaAlias(p: string) { const r = readFileSync; return r(p, "utf8") }',
+        'export function viaDestruct(p: string) { const { readFileSync: rf } = fs; return rf(p, "utf8") }',
+        'export function viaMemberAlias(p: string) { const rf = fs.promises.readFile; return rf(p, "utf8") }',
+      ].join('\n'),
+      'packages/dsh-deals-butler/src/engine/prop-div.ts': [
+        'export const badDiv = (row: { amountCents: number; totalDays: number }) => row.amountCents / row.totalDays',
+        'export const okBigDiv = (row: { amountCents: bigint; totalDays: bigint }) => row.amountCents / row.totalDays',
       ].join('\n'),
       'packages/dsh-deals-butler/src/tools/exempt-malformed.ts': [
         '// allow-no-json-stringify-equality: missing owner and date',
@@ -184,9 +203,13 @@ test('three-lock exemptions accept valid future exemptions and reject malformed 
     },
     (root) => {
       const report = verifyCodeInvariants(root, { today: '2026-12-23' })
-      assert.equal(report.problems.some((p) => p.includes('exempt-valid.ts')), false, JSON.stringify(report.problems))
-      assert.ok(report.problems.some((p) => p.includes('exempt-expired.ts') && p.includes('过期')))
-      assert.ok(report.problems.some((p) => p.includes('exempt-malformed.ts') && p.includes('三锁豁免')))
+      assert.ok(report.problems.some((p) => p.includes('exempt-zt-json.ts') && p.includes('零容忍规则禁止使用内联 allow 豁免')))
+      assert.ok(report.problems.some((p) => p.includes('exempt-zt-json.ts') && p.includes('no-json-stringify-equality') && !p.includes('豁免')))
+      assert.ok(report.problems.some((p) => p.includes('exempt-zt-fs.ts') && p.includes('零容忍规则禁止使用内联 allow 豁免')))
+      assert.ok(report.problems.some((p) => p.includes('exempt-zt-wait.ts') && p.includes('零容忍规则禁止使用内联 allow 豁免')))
+      assert.ok(report.problems.some((p) => p.includes('exempt-malformed.ts') && p.includes('no-json-stringify-equality')))
+      assert.equal(report.byFile['no-raw-fs-without-containment']['packages/dsh-deals-butler/src/engine/alias-fs.ts'], 3, JSON.stringify(report.problems))
+      assert.equal(report.byFile['no-float-money-math']['packages/dsh-deals-butler/src/engine/prop-div.ts'], 1, JSON.stringify(report.problems))
     },
   )
 })
@@ -225,9 +248,9 @@ test('interrogate regression: rejects missing-reason/fake-owner/regex-desync exe
     },
     (root) => {
       const report = verifyCodeInvariants(root, { today: '2026-12-23' })
-      assert.ok(report.problems.some((p) => p.includes('ex-bad.ts:1') && p.includes('三锁豁免')))
-      assert.ok(report.problems.some((p) => p.includes('ex-bad.ts:2') && p.includes('三锁豁免')))
-      assert.ok(report.problems.some((p) => p.includes('ex-bad.ts:4') && p.includes('过期')))
+      assert.ok(report.problems.some((p) => p.includes('ex-bad.ts:1') && p.includes('零容忍规则禁止使用内联 allow 豁免')))
+      assert.ok(report.problems.some((p) => p.includes('ex-bad.ts:2') && p.includes('零容忍规则禁止使用内联 allow 豁免')))
+      assert.ok(report.problems.some((p) => p.includes('ex-bad.ts:4') && p.includes('零容忍规则禁止使用内联 allow 豁免')))
       assert.ok(report.problems.some((p) => p.includes('ex-bad.ts:5') && p.includes('no-json-stringify-equality')))
       assert.ok(report.problems.some((p) => p.includes('bare-fs.ts') && p.includes('no-raw-fs-without-containment')))
       assert.ok(report.problems.some((p) => p.includes('guard-policy.ts') && p.includes('no-plain-object-untrusted-dict')))

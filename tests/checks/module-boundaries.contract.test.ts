@@ -216,3 +216,16 @@ test('tests-folder-is-private rejects non-test imports into tests/ from probes/ 
     )
   })
 })
+
+test('export-width-ratchet-unregistered rejects any new deep module containing lib/ not listed in DOMAIN_EXPORT_BASELINES', () => {
+  withFixture({
+    'packages/dsh-deals-butler/src/engine/unreg-mod/lib/impl.ts': 'export const X = 1\n',
+    'packages/dsh-deals-butler/src/engine/unreg-mod/index.ts': "export { X } from './lib/impl.ts'\n",
+  }, (root) => {
+    const report = verifyModuleBoundaries(root)
+    assert.ok(
+      report.problems.some((p) => p.includes('export-width-ratchet-unregistered') && p.includes('src/engine/unreg-mod')),
+      `expected export-width-ratchet-unregistered, got: ${JSON.stringify(report.problems)}`,
+    )
+  })
+})

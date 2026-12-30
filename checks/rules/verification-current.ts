@@ -169,7 +169,7 @@ export function verifyCurrentVerification(root: string = REPO_ROOT, counts?: Ver
   if (asNumber('activeBugs') !== activeBugs) {
     problems.push(`current-verification.json 的 counts.activeBugs=${asNumber('activeBugs')} 与当前活跃 bug 卡 ${activeBugs} 不一致`)
   }
-  if (asNumber('gateNegative') < 0) problems.push('current-verification.json 缺少有效的 counts.gateNegative')
+  if (asNumber('gateNegative') < 1) problems.push('current-verification.json 缺少有效的 counts.gateNegative（至少为 1）')
 
   const actualCounts = counts ?? collectVerificationCounts(root)
   for (const field of ['contractRows', 'xfail'] as const) {

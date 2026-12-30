@@ -5,10 +5,10 @@
   "exit": 0,
   "dsh": "0.3.0-rc.4",
   "node": "24.23.0",
-  "sourceDigest": "a17851cbfa03a9943b8eb41d92074b23d2b46da604735bea728567a02fe0cd3b",
+  "sourceDigest": "3329755603459bbcadd344da11ccc8fe7f3098402fabc1fe3c4c94cbfc434c61",
   "counts": {
-    "tests": 1429,
-    "pass": 1429,
+    "tests": 1430,
+    "pass": 1430,
     "fail": 0,
     "xfail": 0,
     "bugs": 542,

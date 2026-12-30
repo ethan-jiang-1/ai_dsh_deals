@@ -3,7 +3,7 @@
  * Never writes, creates directories, touches `~/.dsh`, or modifies any profile.
  */
 import { spawnSync } from 'node:child_process'
-import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { findChromePath } from './chrome.ts'
 
@@ -208,6 +208,54 @@ export function runHarnessDoctor(options: HarnessDoctorOptions = {}): HarnessDoc
       const syntax = spawnSync(process.execPath, ['--check', abs], { encoding: 'utf8' })
       if (syntax.status !== 0) {
         bundleIssues.push(`${rel} failed syntax check`)
+      }
+    }
+    // Check src/ <-> lib/ freshness when src/ exists (prevents silent stale-build doctor passes).
+    const srcDir = join(repoRoot, 'packages', 'dsh-deals-butler', 'src')
+    const srcStat = lstatOrNull(srcDir)
+    if (bundleIssues.length === 0 && srcStat !== null && !srcStat.isSymbolicLink() && srcStat.isDirectory()) {
+      const MTIME_TOLERANCE_MS = 50
+      const collectTsFiles = (dir: string, out: string[]): void => {
+        for (const entry of readdirSync(dir, { withFileTypes: true })) {
+          const full = join(dir, entry.name)
+          if (entry.isDirectory()) collectTsFiles(full, out)
+          else if (entry.isFile() && entry.name.endsWith('.ts') && !entry.name.endsWith('.d.ts')) out.push(full)
+        }
+      }
+      for (const sub of ['host', 'tools', 'engine']) {
+        const subSrc = join(srcDir, sub)
+        if (!existsSync(subSrc)) continue
+        const tsFiles: string[] = []
+        collectTsFiles(subSrc, tsFiles)
+        tsFiles.sort()
+        for (const tsFile of tsFiles) {
+          const relFromSrc = relative(srcDir, tsFile).replaceAll('\\', '/')
+          const jsFile = join(libDir, relFromSrc.replace(/\.ts$/, '.js'))
+          const jsStat = lstatOrNull(jsFile)
+          if (jsStat === null || !jsStat.isFile()) {
+            bundleIssues.push(`packages/dsh-deals-butler/lib/${relFromSrc.replace(/\.ts$/, '.js')} missing for src/${relFromSrc}`)
+            break
+          }
+          if (jsStat.mtimeMs + MTIME_TOLERANCE_MS < statSync(tsFile).mtimeMs) {
+            bundleIssues.push(`stale lib/ artifact: src/${relFromSrc} is newer than lib/${relFromSrc.replace(/\.ts$/, '.js')}`)
+            break
+          }
+        }
+      }
+      const clientSrc = join(srcDir, 'client')
+      const clientBundle = join(libDir, 'client', 'index.js')
+      if (existsSync(clientSrc) && existsSync(clientBundle)) {
+        const clientTsFiles: string[] = []
+        collectTsFiles(clientSrc, clientTsFiles)
+        clientTsFiles.sort()
+        const bundleMtime = statSync(clientBundle).mtimeMs
+        for (const tsFile of clientTsFiles) {
+          if (bundleMtime + MTIME_TOLERANCE_MS < statSync(tsFile).mtimeMs) {
+            const relFromSrc = relative(srcDir, tsFile).replaceAll('\\', '/')
+            bundleIssues.push(`stale lib/ artifact: src/${relFromSrc} is newer than lib/client/index.js`)
+            break
+          }
+        }
       }
     }
   }

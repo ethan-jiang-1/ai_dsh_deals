@@ -70,6 +70,13 @@ const LEDGER_TEST = 'tests/engine/ledger-evidence-invariants.contract.test.ts'
 const SAFE_PATH = 'packages/dsh-deals-butler/src/engine/safe-path.ts'
 const TOOLS_TOOLING = 'packages/dsh-deals-butler/src/tools/tooling.ts'
 const TOOLS_TEST = 'tests/tools/read-boundary.tooling.test.ts'
+const GUARD_POLICY = 'packages/dsh-deals-butler/src/engine/guard-policy.ts'
+const GUARD_POLICY_TEST = 'tests/engine/guard-policy-mvp-plus.contract.test.ts'
+const MCP_GUARD_TEST = 'tests/tools/mcp-readonly-guard.tooling.test.ts'
+const CONN_HOOKS = 'packages/dsh-deals-butler/src/tools/connector-guard-hooks.ts'
+const CONN_HOOKS_TEST = 'tests/tools/connector-live-guards.tooling.test.ts'
+const CONN_ROUTES = 'packages/dsh-deals-butler/src/host/connector-routes.ts'
+const CONN_ROUTES_TEST = 'tests/host/connector-runtime-and-routes.host.test.ts'
 
 export const TEST_TEETH_MUTATIONS: readonly TestTeethMutation[] = [
   // Module 1: quote-core.ts (10 Round-3 boundary teeth)
@@ -252,6 +259,35 @@ export const TEST_TEETH_MUTATIONS: readonly TestTeethMutation[] = [
     find: "if (typeof rec?.pattern === 'string' && (rec.pattern.includes('/') || rec.pattern.includes('\\\\')))",
     replace: "if (false && typeof rec?.pattern === 'string' && (rec.pattern.includes('/') || rec.pattern.includes('\\\\')))",
     testFile: TOOLS_TEST,
+  },
+  // Modules 7-9: connector security & rollback invariants (4 teeth)
+  {
+    id: 'guard-policy-session-fail-closed',
+    file: GUARD_POLICY,
+    find: "  // Direct MCP tool call: monotonic write-verb deny + anti-rug-pull hash + quarantine + session scope.\n  if (name.startsWith('mcp__')) {\n    if (runtimeCtx?.sessionScopeFailClosed === true) {",
+    replace: "  // Direct MCP tool call: monotonic write-verb deny + anti-rug-pull hash + quarantine + session scope.\n  if (name.startsWith('mcp__')) {\n    if (false && runtimeCtx?.sessionScopeFailClosed === true) {",
+    testFile: GUARD_POLICY_TEST,
+  },
+  {
+    id: 'guard-policy-write-verb-deny',
+    file: GUARD_POLICY,
+    find: '    if (!parsedMcp || isWriteVerbToolName(parsedMcp[2])) {',
+    replace: '    if (!parsedMcp) {',
+    testFile: MCP_GUARD_TEST,
+  },
+  {
+    id: 'connector-hooks-corrupt-fail-closed',
+    file: CONN_HOOKS,
+    find: "    if (code === 'ENOENT') return { kind: 'ok', excluded: [] }",
+    replace: "    if (true || code === 'ENOENT') return { kind: 'ok', excluded: [] }",
+    testFile: CONN_HOOKS_TEST,
+  },
+  {
+    id: 'connector-routes-commit-throw-rollback',
+    file: CONN_ROUTES,
+    find: '    } catch (error) {\n      await rollbackCommittedBundle(dataDir)\n      throw error\n    }',
+    replace: '    } catch (error) {\n      throw error\n    }',
+    testFile: CONN_ROUTES_TEST,
   },
 ]
 

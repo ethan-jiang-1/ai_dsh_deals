@@ -518,6 +518,10 @@ function checkPhase2NativeAndCompanion(
     }
     if (!Array.isArray(compManifest.files) || compManifest.files.length === 0) {
       fail('伴生模板 package.json 必须声明 files 数组')
+    } else {
+      const compFiles = new Set(compManifest.files.map((item) => String(item)))
+      if (!compFiles.has('lib')) fail('伴生模板 package.json files 必须包含 "lib"')
+      if (!compFiles.has('cordis.patch.yml')) fail('伴生模板 package.json files 必须包含 "cordis.patch.yml"')
     }
     if (!isRecord(compManifest.exports) || !Object.hasOwn(compManifest.exports, '.')) {
       fail('伴生模板 package.json 必须声明 exports["."]')

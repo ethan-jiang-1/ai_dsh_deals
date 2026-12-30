@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -142,6 +142,46 @@ test('harness doctor fails loud on partial profile, symlinked home/profiles, and
     const symRepoLink = join(scratch, 'bad-bundle-repo-sym')
     symlinkSync(badBundleRepo, symRepoLink)
     assert.notEqual(runHarnessDoctor({ repoRoot: symRepoLink, home: join(symRepoLink, 'runtime', 'clean-home') }).checks.find((c) => c.name === 'harnessHome')?.status, 'fail', 'symlinked repoRoot itself must not false-fail')
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
+})
+
+test('harness doctor detects stale lib/ output older than src/ TypeScript files', () => {
+  const scratch = mkdtempSync(join(tmpdir(), 'deals-doctor-stale-'))
+  try {
+    for (const sub of ['host', 'client', 'tools']) {
+      mkdirSync(join(scratch, 'packages', 'dsh-deals-butler', 'src', sub), { recursive: true })
+      mkdirSync(join(scratch, 'packages', 'dsh-deals-butler', 'lib', sub), { recursive: true })
+      writeFileSync(join(scratch, 'packages', 'dsh-deals-butler', 'src', sub, 'index.ts'), 'export const ok = 1\n')
+      writeFileSync(join(scratch, 'packages', 'dsh-deals-butler', 'lib', sub, 'index.js'), 'export const ok = 1;\n')
+    }
+    mkdirSync(join(scratch, 'docs', 'verification'), { recursive: true })
+    writeFileSync(join(scratch, 'docs', 'verification', 'current-dsh.json'), JSON.stringify({ verified: '0.3.0-rc.4', node: '>=24.22.3' }))
+
+    const oldTime = new Date(Date.now() - 60_000)
+    const newTime = new Date(Date.now())
+    // Make lib/host/index.js older than src/host/index.ts
+    utimesSync(join(scratch, 'packages', 'dsh-deals-butler', 'lib', 'host', 'index.js'), oldTime, oldTime)
+    utimesSync(join(scratch, 'packages', 'dsh-deals-butler', 'src', 'host', 'index.ts'), newTime, newTime)
+    const staleHost = runHarnessDoctor({ repoRoot: scratch, home: join(scratch, 'h') })
+    const hostCheck = staleHost.checks.find((c) => c.name === 'bundle')
+    assert.equal(hostCheck?.status, 'fail', `expected stale host lib to fail, got ${JSON.stringify(hostCheck)}`)
+    assert.match(hostCheck?.detail ?? '', /host\/index\.ts/)
+
+    // Refresh host, then make client src newer than lib/client/index.js
+    utimesSync(join(scratch, 'packages', 'dsh-deals-butler', 'lib', 'host', 'index.js'), newTime, newTime)
+    utimesSync(join(scratch, 'packages', 'dsh-deals-butler', 'lib', 'client', 'index.js'), oldTime, oldTime)
+    utimesSync(join(scratch, 'packages', 'dsh-deals-butler', 'src', 'client', 'index.ts'), newTime, newTime)
+    const staleClient = runHarnessDoctor({ repoRoot: scratch, home: join(scratch, 'h') })
+    const clientCheck = staleClient.checks.find((c) => c.name === 'bundle')
+    assert.equal(clientCheck?.status, 'fail', `expected stale client lib to fail, got ${JSON.stringify(clientCheck)}`)
+    assert.match(clientCheck?.detail ?? '', /client\/index\.ts/)
+
+    // Refresh client -> bundle ok
+    utimesSync(join(scratch, 'packages', 'dsh-deals-butler', 'lib', 'client', 'index.js'), newTime, newTime)
+    const fresh = runHarnessDoctor({ repoRoot: scratch, home: join(scratch, 'h') })
+    assert.equal(fresh.checks.find((c) => c.name === 'bundle')?.status, 'ok')
   } finally {
     rmSync(scratch, { recursive: true, force: true })
   }

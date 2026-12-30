@@ -116,6 +116,8 @@ const DOMAIN_EXPORT_BASELINES: Readonly<Record<string, { readonly maxUnique: num
   'packages/dsh-deals-butler/src/engine/workflow': { maxUnique: 70, maxDupExtra: 0 },
   'packages/dsh-deals-butler/src/engine/policy': { maxUnique: 54, maxDupExtra: 0 },
   'packages/dsh-deals-butler/src/engine/ledger': { maxUnique: 69, maxDupExtra: 0 },
+  'packages/dsh-deals-butler/src/engine/connectors': { maxUnique: 57, maxDupExtra: 0 },
+  'packages/dsh-deals-butler/src/client/session-store': { maxUnique: 19, maxDupExtra: 0 },
 }
 
 function collectBindingNames(name: ts.BindingName, out: string[]): void {
@@ -511,6 +513,19 @@ export function verifyModuleBoundaries(root: string = REPO_ROOT): ModuleBoundari
   }
   for (const extraRoot of browserSafeRoots.slice(1)) {
     if (modules.has(extraRoot)) walkClientRuntime(extraRoot, [extraRoot])
+  }
+
+  const discoveredDeepDomains = new Set<string>()
+  for (const mod of modules.values()) {
+    const dom = deepModuleLibDomainOf(mod.rel)
+    if (dom !== null) discoveredDeepDomains.add(dom)
+  }
+  for (const dom of [...discoveredDeepDomains].sort()) {
+    if (!Object.hasOwn(DOMAIN_EXPORT_BASELINES, dom)) {
+      problems.push(
+        `${dom}: [export-width-ratchet-unregistered] 深模块目录含 lib/ 子树但未在 checks/rules/module-boundaries.ts 的 DOMAIN_EXPORT_BASELINES 登记导出基线`,
+      )
+    }
   }
 
   const entryExportWidths: Record<string, number> = {}

@@ -71,7 +71,7 @@ function formatProblemsResult(problems: readonly string[], stdout = ''): { statu
 
 function inferVerifyRules(expected: string): readonly VerifyRuleId[] | undefined {
   if (expected.includes('no-private-host-path')) return ['private-paths']
-  if (expected.includes('棘轮') || expected.includes('零容忍规则禁止保留非空棘轮条目') || expected.includes('no-new-explicit-any') || expected.includes('no-json-stringify-equality') || expected.includes('no-nullable-money-coercion') || expected.includes('no-raw-fs-without-containment') || expected.includes('三锁豁免已过期') || expected.includes('no-plain-object-untrusted-dict') || expected.includes('no-raw-arg-in-error')) return ['code-invariants']
+  if (expected.includes('棘轮') || expected.includes('零容忍规则禁止') || expected.includes('no-new-explicit-any') || expected.includes('no-json-stringify-equality') || expected.includes('no-nullable-money-coercion') || expected.includes('no-raw-fs-without-containment') || expected.includes('no-float-money-math') || expected.includes('三锁豁免已过期') || expected.includes('no-plain-object-untrusted-dict') || expected.includes('no-raw-arg-in-error')) return ['code-invariants']
   if (expected.includes('no-circular-imports') || expected.includes('layer-direction-boundary') || expected.includes('no-star-reexport-barrel') || expected.includes('client-transitive-browser-safety') || expected.includes('tools-no-probe-import') || expected.includes('package-src-containment') || expected.includes('tests-folder-is-private') || expected.includes('deep-module-') || expected.includes('ai-first-file-length-budget') || expected.includes('export-width-ratchet') || expected.includes('duplicate-domain-reexport')) return ['module-boundaries']
   if (expected.includes('对应的缺陷卡不在活跃区') || expected.includes('no-raw-sleep-in-probes') || expected.includes('禁止按历史批次命名') || expected.includes('禁止保留临时复现目录') || expected.includes('tests-explicit-any-ratchet') || expected.includes('client-hooks-ratchet')) return ['test-architecture']
   if (expected.includes('二次熔断') || expected.includes('需要非空的 ##') || expected.includes('mistake-classes.json') || expected.includes('禁止写 `审查：跳过`')) return ['backlog']
@@ -558,11 +558,32 @@ try {
     rmSync(rogueFsFile, { force: true })
   }
   await expectFailure(
-    'code-invariants 拦截过期三锁豁免',
+    'code-invariants 硬拒零容忍规则内联 allow 豁免（含未来到期日）',
     'packages/dsh-deals-butler/src/engine/risks.ts',
-    (text: string) => `${text}\n// allow-no-json-stringify-equality: temp | expires: 2020-01-01 | owner: @test\nexport const oldEq = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)\n`,
+    (text: string) => `${text}\n// allow-no-json-stringify-equality: temp | expires: 2027-01-31 | owner: @test\nexport const oldEq = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)\n`,
     ['checks/verify.ts'],
-    '三锁豁免已过期',
+    '零容忍规则禁止使用内联 allow 豁免',
+  )
+  await expectFailure(
+    'code-invariants 硬拒 no-raw-fs-without-containment 内联 allow 豁免',
+    'packages/dsh-deals-butler/src/engine/risks.ts',
+    (text: string) => `import { readFileSync } from 'node:fs'\n${text}\n// allow-no-raw-fs-without-containment: temp | expires: 2027-01-31 | owner: @test\nexport const _negZtFs = (p: string) => readFileSync(p, 'utf8')\n`,
+    ['checks/verify.ts'],
+    '零容忍规则禁止使用内联 allow 豁免',
+  )
+  await expectFailure(
+    'code-invariants 拦截 fs 别名 const r = readFileSync 绕过 containment',
+    'packages/dsh-deals-butler/src/engine/policy/lib/blueprint-fs.ts',
+    (text: string) => `${text}\nimport { readFileSync as _negFsSrc } from 'node:fs'\nexport function _negAliasBypass(p: string) { const _r = _negFsSrc; return _r(p, 'utf8') }\n`,
+    ['checks/verify.ts'],
+    'no-raw-fs-without-containment',
+  )
+  await expectFailure(
+    'code-invariants 拦截属性金额除法 row.amountCents / row.totalDays',
+    'packages/dsh-deals-butler/src/engine/quote-core.ts',
+    (text: string) => `${text}\nexport const _negPropDiv = (row: { amountCents: number; totalDays: number }) => row.amountCents / row.totalDays\n`,
+    ['checks/verify.ts'],
+    'no-float-money-math',
   )
   await expectFailure(
     'code-invariants 拦截不可信边界文件 l1.ts 使用裸 {} 动态键索引',
@@ -1199,18 +1220,27 @@ try {
     rmSync(rogueRootDir, { recursive: true, force: true })
   }
 
-  // Wave 1 (2026-12-28): Pass -> Fail -> Pass bite proofs for deep-module Rules 8-10.
-  const dmDir = join(copy, 'packages', 'dsh-deals-butler', 'src', 'engine', 'tmp-deep-mod')
-  const dmLibDir = join(dmDir, 'lib')
+  // Wave 1 + Audit hardening: export-width-ratchet-unregistered + Rules 8-10 on registered deep module policy/.
+  const unregDir = join(copy, 'packages', 'dsh-deals-butler', 'src', 'engine', 'tmp-deep-mod')
+  const unregLibDir = join(unregDir, 'lib')
+  const dmInternalPath = join(copy, 'packages', 'dsh-deals-butler', 'src', 'engine', 'policy', 'lib', '_tmp-gate-neg.ts')
   const dmCaller = join(copy, 'packages', 'dsh-deals-butler', 'src', 'engine', 'tmp-deep-caller.ts')
   const dmTest = join(copy, 'tests', 'engine', 'tmp-deep-mod.contract.test.ts')
   const dmInternal800 = `${'export const _v = 1\n'.repeat(799)}export const SECRET_NUM = 42\n`
   try {
-    mkdirSync(dmLibDir, { recursive: true })
-    writeFileSync(join(dmLibDir, 'internal.ts'), dmInternal800)
-    writeFileSync(join(dmDir, 'index.ts'), "export { SECRET_NUM } from './lib/internal.ts'\n")
-    writeFileSync(dmCaller, "import { SECRET_NUM } from './tmp-deep-mod/index.ts'\nexport const _dmOk = SECRET_NUM\n")
-    writeFileSync(dmTest, "import { SECRET_NUM } from '../../packages/dsh-deals-butler/src/engine/tmp-deep-mod/index.ts'\nexport const _dmTestOk = SECRET_NUM\n")
+    mkdirSync(unregLibDir, { recursive: true })
+    writeFileSync(join(unregLibDir, 'internal.ts'), dmInternal800)
+    writeFileSync(join(unregDir, 'index.ts'), "export { SECRET_NUM } from './lib/internal.ts'\n")
+    const rUnreg = await runInProcess(['checks/verify.ts'], 'export-width-ratchet-unregistered')
+    if (rUnreg.status === 0 || !rUnreg.stderr.includes('export-width-ratchet-unregistered')) {
+      throw new Error(`export-width-ratchet-unregistered did not fail as expected:\n${rUnreg.stderr}`)
+    }
+    recordOk('未登记导出宽基线的新深模块会被 module-boundaries 拦截')
+    rmSync(unregDir, { recursive: true, force: true })
+
+    writeFileSync(dmInternalPath, dmInternal800)
+    writeFileSync(dmCaller, "import { loadRules } from './policy/index.ts'\nexport const _dmOk = loadRules\n")
+    writeFileSync(dmTest, "import { loadRules } from '../../packages/dsh-deals-butler/src/engine/policy/index.ts'\nexport const _dmTestOk = loadRules\n")
 
     const cleanRes = await runInProcess(['checks/verify.ts'], 'deep-module-entrypoint-boundary')
     if (cleanRes.status !== 0) {
@@ -1218,37 +1248,38 @@ try {
     }
 
     // Rule 8: external src/ importing private lib/
-    writeFileSync(dmCaller, "import { SECRET_NUM } from './tmp-deep-mod/lib/internal.ts'\nexport const _dmBad = SECRET_NUM\n")
+    writeFileSync(dmCaller, "import { SECRET_NUM } from './policy/lib/_tmp-gate-neg.ts'\nexport const _dmBad = SECRET_NUM\n")
     const r8 = await runInProcess(['checks/verify.ts'], 'deep-module-entrypoint-boundary')
     if (r8.status === 0 || !r8.stderr.includes('deep-module-entrypoint-boundary')) {
       throw new Error(`deep-module-entrypoint-boundary did not fail as expected:\n${r8.stderr}`)
     }
     recordOk('深模块外部绕过公开入口深引 lib/ 会被 module-boundaries 拦截')
-    writeFileSync(dmCaller, "import { SECRET_NUM } from './tmp-deep-mod/index.ts'\nexport const _dmOk = SECRET_NUM\n")
+    writeFileSync(dmCaller, "import { loadRules } from './policy/index.ts'\nexport const _dmOk = loadRules\n")
 
     // Rule 9: tests/ importing private lib/
-    writeFileSync(dmTest, "import { SECRET_NUM } from '../../packages/dsh-deals-butler/src/engine/tmp-deep-mod/lib/internal.ts'\nexport const _dmTestBad = SECRET_NUM\n")
+    writeFileSync(dmTest, "import { SECRET_NUM } from '../../packages/dsh-deals-butler/src/engine/policy/lib/_tmp-gate-neg.ts'\nexport const _dmTestBad = SECRET_NUM\n")
     const r9 = await runInProcess(['checks/verify.ts'], 'deep-module-tests-through-entrypoints')
     if (r9.status === 0 || !r9.stderr.includes('deep-module-tests-through-entrypoints')) {
       throw new Error(`deep-module-tests-through-entrypoints did not fail as expected:\n${r9.stderr}`)
     }
     recordOk('测试文件绕过公开入口深引 lib/ 会被 module-boundaries 拦截')
-    writeFileSync(dmTest, "import { SECRET_NUM } from '../../packages/dsh-deals-butler/src/engine/tmp-deep-mod/index.ts'\nexport const _dmTestOk = SECRET_NUM\n")
+    writeFileSync(dmTest, "import { loadRules } from '../../packages/dsh-deals-butler/src/engine/policy/index.ts'\nexport const _dmTestOk = loadRules\n")
 
     // Rule 10: private lib/ file > 800 lines -> restore to 800 -> Pass
-    writeFileSync(join(dmLibDir, 'internal.ts'), `${'export const _v = 1\n'.repeat(800)}export const SECRET_NUM = 42\n`)
+    writeFileSync(dmInternalPath, `${'export const _v = 1\n'.repeat(800)}export const SECRET_NUM = 42\n`)
     const r10 = await runInProcess(['checks/verify.ts'], 'ai-first-file-length-budget')
     if (r10.status === 0 || !r10.stderr.includes('ai-first-file-length-budget')) {
       throw new Error(`ai-first-file-length-budget did not fail as expected:\n${r10.stderr}`)
     }
-    writeFileSync(join(dmLibDir, 'internal.ts'), dmInternal800)
+    writeFileSync(dmInternalPath, dmInternal800)
     const r10Pass = await runInProcess(['checks/verify.ts'], 'ai-first-file-length-budget')
     if (r10Pass.status !== 0) {
       throw new Error(`deep-module Rule 10 restore did not pass:\n${r10Pass.stderr}`)
     }
     recordOk('深模块 lib/ 文件超过 800 行会被 module-boundaries 拦截并恢复通过')
   } finally {
-    rmSync(dmDir, { recursive: true, force: true })
+    rmSync(unregDir, { recursive: true, force: true })
+    rmSync(dmInternalPath, { force: true })
     rmSync(dmCaller, { force: true })
     rmSync(dmTest, { force: true })
   }

@@ -15,9 +15,9 @@ import {
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url))
 
-test('test-teeth manifest: 25 distinct teeth across 6 critical modules whose source snippet occurs exactly once', () => {
-  assert.equal(TEST_TEETH_MUTATIONS.length, 25)
-  assert.equal(new Set(TEST_TEETH_MUTATIONS.map((mutation) => mutation.id)).size, 25)
+test('test-teeth manifest: 29 distinct teeth across 9 critical modules whose source snippet occurs exactly once', () => {
+  assert.equal(TEST_TEETH_MUTATIONS.length, 29)
+  assert.equal(new Set(TEST_TEETH_MUTATIONS.map((mutation) => mutation.id)).size, 29)
   const files = new Set(TEST_TEETH_MUTATIONS.map((m) => m.file))
   for (const requiredFile of [
     'packages/dsh-deals-butler/src/engine/quote-core.ts',
@@ -29,6 +29,9 @@ test('test-teeth manifest: 25 distinct teeth across 6 critical modules whose sou
     'packages/dsh-deals-butler/src/engine/ledger/lib/tables.ts',
     'packages/dsh-deals-butler/src/engine/safe-path.ts',
     'packages/dsh-deals-butler/src/tools/tooling.ts',
+    'packages/dsh-deals-butler/src/engine/guard-policy.ts',
+    'packages/dsh-deals-butler/src/tools/connector-guard-hooks.ts',
+    'packages/dsh-deals-butler/src/host/connector-routes.ts',
   ]) {
     assert.equal(files.has(requiredFile), true, `manifest must cover ${requiredFile}`)
   }

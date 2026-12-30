@@ -727,6 +727,7 @@ export function verifyTestArchitecture(root: string = REPO_ROOT): TestArchitectu
   }
 
   let testsExplicitAny = 0
+  const anyCountsByFile = new Map<string, number>()
   const clientHooksRel = 'tests/helpers/client-hooks.ts'
   const testImportGraph = new Map<string, readonly string[]>()
   const testRels: string[] = []
@@ -734,13 +735,14 @@ export function verifyTestArchitecture(root: string = REPO_ROOT): TestArchitectu
     const rel = relative(root, file).replaceAll('\\', '/')
     const source = readFileSync(file, 'utf8')
     if (/\bany\b/.test(source)) {
+      let fileAnyCount: number
       const cached = anyCountCache.get(file)
       if (cached && cached.source === source) {
-        testsExplicitAny += cached.count
+        fileAnyCount = cached.count
       } else {
         const scriptKind = /\.(?:tsx|jsx)$/i.test(file) ? ts.ScriptKind.TSX : ts.ScriptKind.TS
         const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, scriptKind)
-        let fileAnyCount = 0
+        fileAnyCount = 0
         const countAny = (node: ts.Node) => {
           if (node.kind === ts.SyntaxKind.AnyKeyword) fileAnyCount += 1
           ts.forEachChild(node, countAny)
@@ -748,8 +750,9 @@ export function verifyTestArchitecture(root: string = REPO_ROOT): TestArchitectu
         countAny(sf)
         if (anyCountCache.size >= ANY_CACHE_MAX) anyCountCache.clear()
         anyCountCache.set(file, { source, count: fileAnyCount })
-        testsExplicitAny += fileAnyCount
       }
+      testsExplicitAny += fileAnyCount
+      if (fileAnyCount > 0) anyCountsByFile.set(rel, fileAnyCount)
     }
     const deps: string[] = []
     if (source.includes('client-hooks') || rel.startsWith('tests/helpers/') || rel.endsWith('.test.ts')) {
@@ -781,6 +784,30 @@ export function verifyTestArchitecture(root: string = REPO_ROOT): TestArchitectu
     }
   }
   const clientHooksTestFiles = testRels.filter((rel) => tainted.has(rel)).length
+  const anyRatchetPath = join(root, 'checks', 'rules', 'tests-explicit-any-ratchet.json')
+  if (existsSync(anyRatchetPath)) {
+    try {
+      const parsed = JSON.parse(readFileSync(anyRatchetPath, 'utf8')) as { schema?: unknown; files?: unknown }
+      if (!parsed || parsed.schema !== 1 || !parsed.files || typeof parsed.files !== 'object' || Array.isArray(parsed.files)) {
+        problems.push('checks/rules/tests-explicit-any-ratchet.json: [tests-explicit-any-ratchet] 基线文件格式非法（需 schema: 1 与 files 对象）')
+      } else {
+        const baselines = parsed.files as Record<string, unknown>
+        for (const [rel, count] of [...anyCountsByFile.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+          const rawMax = Object.hasOwn(baselines, rel) ? baselines[rel] : 0
+          const max = typeof rawMax === 'number' && Number.isInteger(rawMax) && rawMax >= 0 ? rawMax : 0
+          if (count > max) {
+            problems.push(
+              max === 0
+                ? `${rel}: [tests-explicit-any-ratchet] 新测试文件禁止引入显式 any（发现 ${count} 处，请改用精确类型或 unknown 边界）`
+                : `${rel}: [tests-explicit-any-ratchet] 测试文件显式 any 计数 ${count} 超过按文件冻结上限 ${max}（只降不升）`,
+            )
+          }
+        }
+      }
+    } catch (error) {
+      problems.push(`checks/rules/tests-explicit-any-ratchet.json: [tests-explicit-any-ratchet] 解析失败：${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
   if (testsExplicitAny > MAX_TESTS_EXPLICIT_ANY) {
     problems.push(`tests/: [tests-explicit-any-ratchet] tests/ 显式 any 计数 ${testsExplicitAny} 超过冻结基线 ${MAX_TESTS_EXPLICIT_ANY}（只降不升）`)
   }

@@ -158,6 +158,7 @@ const JSDOC_TYPE_TAG_RE = /@(?:param|returns?|type|typedef)\s*\{/
 const BUG_REF_GLOBAL_RE = /\bBUG-\d+\b/g
 const BUG_CARD_ID_RE = /^(BUG-\d+)(?:-[^.]+)?\.md$/
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+const MAX_EXEMPTION_DAYS = 180
 const MEANINGFUL_TOKEN_RE = /[\p{L}\p{N}]{2}/u
 
 interface Finding {
@@ -266,6 +267,10 @@ function parseExemptions(
     if (!match) continue
     const ruleId = match[1]
     if (!RULE_ID_SET.has(ruleId)) continue
+    if (ZERO_TOLERANCE_RULES.has(ruleId as InvariantRuleId)) {
+      problems.push(`${fileRel}:${comment.line}: [${ruleId}] 零容忍规则禁止使用内联 allow 豁免（请直接修复违规）`)
+      continue
+    }
     const body = match[2].replace(/\*\/\s*$/, '').trim()
     const parts = body.split('|').map((part) => part.trim())
     const reason = parts[0] ?? ''
@@ -281,6 +286,12 @@ function parseExemptions(
     }
     if (expires < today) {
       problems.push(`${fileRel}:${comment.line}: [${ruleId}] 三锁豁免已过期（expires: ${expires} < ${today}），请修复或重新审批`)
+      continue
+    }
+    const expiresMs = Date.parse(`${expires}T00:00:00Z`)
+    const todayMs = Date.parse(`${today}T00:00:00Z`)
+    if (expiresMs - todayMs > MAX_EXEMPTION_DAYS * 86_400_000) {
+      problems.push(`${fileRel}:${comment.line}: [${ruleId}] 三锁豁免有效期超过 ${MAX_EXEMPTION_DAYS} 天上限（expires: ${expires}）`)
       continue
     }
     let set = exemptLines.get(ruleId)
@@ -815,6 +826,7 @@ function scanFile(
   const scopeStack: Array<ts.Node | 'module'> = ['module']
   const scopePlainObjVars = new Map<ts.Node | 'module', Map<string, number>>()
   const scopeBigIntVars = new Map<ts.Node | 'module', Set<string>>()
+  const scopeBigIntObjProps = new Map<ts.Node | 'module', Map<string, Set<string>>>()
   const scopeNumberVars = new Map<ts.Node | 'module', Set<string>>()
   const scopeConfinedVars = new Map<ts.Node | 'module', Set<string>>()
   const scopeTaintedConfinedVars = new Map<ts.Node | 'module', Set<string>>()
@@ -916,6 +928,42 @@ function scanFile(
     for (const [k, v] of collectConfinedReturnProps(sf, confinedPathTypeAliases)) {
       confinedReturnProps.set(k, v)
     }
+    // Track local aliases and destructured bindings of raw fs I/O helpers (`const r = readFileSync`,
+    // `const rf = fs.promises.readFile`, `const { readFileSync: r } = fs`).
+    const isFsPromisesExpr = (expr: ts.Expression): boolean => {
+      const u = unwrap(expr)
+      if (ts.isIdentifier(u)) return fsPromisesAliasNames.has(u.text)
+      return ts.isPropertyAccessExpression(u)
+        && ts.isIdentifier(u.expression)
+        && fsNamespaceNames.has(u.expression.text)
+        && u.name.text === 'promises'
+    }
+    const isFsNamespaceOrPromisesExpr = (expr: ts.Expression): boolean => {
+      const u = unwrap(expr)
+      return (ts.isIdentifier(u) && fsNamespaceNames.has(u.text)) || isFsPromisesExpr(u)
+    }
+    const collectFsAliases = (node: ts.Node) => {
+      if (ts.isVariableDeclaration(node) && node.initializer) {
+        const init = unwrap(node.initializer)
+        if (ts.isIdentifier(node.name)) {
+          if (ts.isIdentifier(init) && fsImportedNames.has(init.text)) {
+            fsImportedNames.add(node.name.text)
+          } else if (ts.isPropertyAccessExpression(init) && RAW_FS_IO_CALLS.has(init.name.text) && isFsNamespaceOrPromisesExpr(init.expression)) {
+            fsImportedNames.add(node.name.text)
+          }
+        } else if (ts.isObjectBindingPattern(node.name) && isFsNamespaceOrPromisesExpr(init)) {
+          for (const el of node.name.elements) {
+            if (!ts.isIdentifier(el.name)) continue
+            const orig = el.propertyName
+              ? (ts.isIdentifier(el.propertyName) ? el.propertyName.text : (ts.isStringLiteral(el.propertyName) ? el.propertyName.text : ''))
+              : el.name.text
+            if (RAW_FS_IO_CALLS.has(orig)) fsImportedNames.add(el.name.text)
+          }
+        }
+      }
+      ts.forEachChild(node, collectFsAliases)
+    }
+    collectFsAliases(sf)
   }
 
   const lookupPlainObjLine = (scope: ts.Node | 'module', varName: string): number | null => {
@@ -979,11 +1027,24 @@ function scanFile(
     return false
   }
 
+  const isBigIntObjProp = (scope: ts.Node | 'module', objName: string, propName: string): boolean => {
+    let cur: ts.Node | 'module' | undefined = scope
+    while (cur !== undefined) {
+      if (scopeBigIntObjProps.get(cur)?.get(objName)?.has(propName)) return true
+      if (cur === 'module') break
+      cur = parentScope.get(cur)
+    }
+    return false
+  }
+
   const isBigIntExpr = (scope: ts.Node | 'module', expr: ts.Expression): boolean => {
     const node = unwrap(expr)
     if (ts.isBigIntLiteral(node)) return true
     if (ts.isCallExpression(node) && ts.isIdentifier(unwrap(node.expression)) && unwrap(node.expression).getText(sf) === 'BigInt') return true
     if (ts.isIdentifier(node)) return isInScopeSet(scopeBigIntVars, scope, node.text)
+    if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)) {
+      return isBigIntObjProp(scope, node.expression.text, node.name.text)
+    }
     if (ts.isBinaryExpression(node)) return isBigIntExpr(scope, node.left) && isBigIntExpr(scope, node.right)
     if (ts.isPrefixUnaryExpression(node)) return isBigIntExpr(scope, node.operand)
     return false
@@ -1046,6 +1107,15 @@ function scanFile(
           if (!ts.isIdentifier(p.name)) continue
           if (isBigIntTypeNode(p.type)) getOrCreateSet(scopeBigIntVars, node).add(p.name.text)
           if (isNumberTypeNode(p.type)) getOrCreateSet(scopeNumberVars, node).add(p.name.text)
+          if (p.type && ts.isTypeLiteralNode(p.type)) {
+            const bigProps = new Set<string>()
+            for (const member of p.type.members) {
+              if (ts.isPropertySignature(member) && member.name && ts.isIdentifier(member.name) && isBigIntTypeNode(member.type)) {
+                bigProps.add(member.name.text)
+              }
+            }
+            if (bigProps.size > 0) getOrCreateMap(scopeBigIntObjProps, node).set(p.name.text, bigProps)
+          }
         }
       }
     }
@@ -1426,11 +1496,14 @@ function scanFile(
           && MONEY_FLOAT_IDENT_RE.test((leftIsFloat ? node.right : node.left).getText(sf))
         const leftText = node.left.getText(sf)
         const rightText = node.right.getText(sf)
+        const leftUnwrapped = unwrap(node.left)
+        const rightUnwrapped = unwrap(node.right)
+        const isPropAccessDiv = ts.isPropertyAccessExpression(leftUnwrapped) || ts.isPropertyAccessExpression(rightUnwrapped)
         const isNonBigIntMoneyDiv = node.operatorToken.kind === ts.SyntaxKind.SlashToken
           && (MONEY_FLOAT_IDENT_RE.test(leftText) || MONEY_FLOAT_IDENT_RE.test(rightText))
           && !isBigIntExpr(currentScope, node.left)
           && !isBigIntExpr(currentScope, node.right)
-          && (isNumberExpr(currentScope, node.left) || isNumberExpr(currentScope, node.right) || isMathRoundingCall(node))
+          && (isNumberExpr(currentScope, node.left) || isNumberExpr(currentScope, node.right) || isMathRoundingCall(node) || isPropAccessDiv)
         if (flaggedFloatLit || isNonBigIntMoneyDiv) {
           findings.push({
             rule: 'no-float-money-math',
@@ -1771,7 +1844,9 @@ export function verifyCodeInvariants(
     const findings: Finding[] = []
     scanFile(sf, source, rel, comments, findings, validBugIds)
 
-    const active = findings.filter((finding) => !exempt.get(finding.rule)?.has(finding.line))
+    const active = findings.filter(
+      (finding) => finding.zeroTolerance || ZERO_TOLERANCE_RULES.has(finding.rule) || !exempt.get(finding.rule)?.has(finding.line),
+    )
     for (const finding of active) {
       counts[finding.rule] += 1
       byFile[finding.rule][finding.file] = (byFile[finding.rule][finding.file] ?? 0) + 1
