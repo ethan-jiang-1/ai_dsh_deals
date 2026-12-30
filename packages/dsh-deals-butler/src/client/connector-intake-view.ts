@@ -34,6 +34,49 @@ export function createConnectorIntakeView(React: ReactLike, ui: Pick<UiPrimitive
     const localCountText = collected
       ? `${t('intakeLocalCountsPrefix')} ${countPhrase(t, collected.tables.length, 'dockTablesUnit', 'dockTablesUnitOne')} · ${countPhrase(t, collected.docs.length, 'dockDocsUnit', 'dockDocsUnitOne')}`
       : null
+    const remoteCache = snapshot?.remoteCache && typeof snapshot.remoteCache === 'object'
+      ? snapshot.remoteCache as {
+        readonly configured?: unknown
+        readonly sources?: readonly { readonly id?: unknown; readonly providerLabel?: unknown; readonly fetchedAt?: unknown; readonly readOnlyVerified?: unknown }[]
+      }
+      : null
+    const cacheSources = remoteCache?.configured === true && Array.isArray(remoteCache.sources)
+      ? remoteCache.sources
+      : []
+    const quarantinedSet = new Set(state.hostQuarantinedServers ?? [])
+    const connectedCloudCards: Array<{
+      readonly id: string
+      readonly label: string
+      readonly fetchedAt: string
+      readonly active: boolean
+      readonly quarantined: boolean
+    }> = []
+    const seenCloudIds = new Set<string>()
+    for (const srv of state.hostManagedServers ?? []) {
+      seenCloudIds.add(srv.serverName)
+      const cacheHit = cacheSources.find((s) => String(s?.id ?? '') === srv.serverName)
+      connectedCloudCards.push({
+        id: srv.serverName,
+        label: srv.displayName || srv.serverName,
+        fetchedAt: String(cacheHit?.fetchedAt ?? state.hostRemoteCacheMeta?.fetchedAt ?? ''),
+        active: srv.enabled && srv.status === 'connected',
+        quarantined: quarantinedSet.has(srv.serverName) || srv.status === 'quarantined',
+      })
+    }
+    for (const src of cacheSources) {
+      const id = String(src?.id ?? '').trim()
+      if (!id || seenCloudIds.has(id)) continue
+      seenCloudIds.add(id)
+      connectedCloudCards.push({
+        id,
+        label: String(src?.providerLabel ?? id),
+        fetchedAt: String(src?.fetchedAt ?? ''),
+        active: true,
+        quarantined: quarantinedSet.has(id),
+      })
+    }
+    const totalConnectedCloud = connectedCount + connectedCloudCards.filter((c) => c.active && !c.quarantined).length
+    const isBusy = Boolean(state.hostActionPending)
 
     const content = h('div', {
       className: inline ? 'dbt-hub-inline-pane' : 'dbt-overlay-sheet',
@@ -66,10 +109,59 @@ export function createConnectorIntakeView(React: ReactLike, ui: Pick<UiPrimitive
           h('span', { className: 'dbt-intake-pill is-on' }, t('intakeReadonlyActive')),
         ),
 
+        connectedCloudCards.length > 0
+          ? h('section', { className: 'dbt-intake-cloud-list', 'data-testid': 'intake-connected-cloud-list' },
+            h('div', { className: 'dbt-intake-cloud-head' },
+              h('div', null,
+                h('strong', { style: { fontSize: 13.5 } }, t('intakeConnectedCloudHeading')),
+                h('p', { className: 'dbt-detail-note', style: { margin: '2px 0 0' } }, t('intakeConnectedCloudDesc')),
+              ),
+              h('div', { className: 'dbt-intake-cloud-actions' },
+                h('button', {
+                  type: 'button',
+                  className: 'dbt-btn dbt-btn-primary',
+                  'data-testid': 'intake-sync-now-btn',
+                  disabled: isBusy,
+                  onClick: () => { void connectorStore.syncManagedDataLive() },
+                }, state.hostActionPending === 'sync' ? t('intakeSyncingBtn') : t('intakeSyncNowBtn')),
+                state.hostHistory?.canUndo
+                  ? h('button', {
+                    type: 'button',
+                    className: 'dbt-btn',
+                    'data-testid': 'intake-undo-btn',
+                    disabled: isBusy,
+                    onClick: () => { void connectorStore.undoHostConnectorLive() },
+                  }, state.hostHistory.historyCount > 1 ? `${t('intakeUndoBtn')} (${state.hostHistory.historyCount})` : t('intakeUndoBtn'))
+                  : null,
+              ),
+            ),
+            h('div', { className: 'dbt-intake-cloud-rows' },
+              connectedCloudCards.map((item) => h('div', { key: item.id, className: `dbt-intake-cloud-row${item.quarantined ? ' is-warn' : ''}` },
+                h('div', { className: 'dbt-intake-cloud-info' },
+                  h('strong', null, item.label),
+                  item.fetchedAt ? h('span', { className: 'dbt-detail-note' }, `${t('intakeSyncedAtPrefix')} ${item.fetchedAt}`) : null,
+                ),
+                h('span', { className: `dbt-intake-pill${item.quarantined ? ' is-warn' : (item.active ? ' is-on' : '')}` },
+                  item.quarantined
+                    ? t('intakeCloudQuarantined')
+                    : (item.active ? t('intakeReadonlyActive') : t('intakePhaseIdle'))),
+              )),
+            ),
+            state.hostActionStatus && (state.hostActionStatus.action === 'sync' || state.hostActionStatus.action === 'undo')
+              ? h('div', {
+                className: `dbt-sandbox-banner ${state.hostActionStatus.kind === 'ok' ? 'ok' : 'invalid'}`,
+                role: state.hostActionStatus.kind === 'ok' ? 'status' : 'alert',
+              }, state.hostActionStatus.kind === 'ok'
+                ? (state.hostActionStatus.action === 'undo' ? t('intakeActionUndoOk') : t('intakeActionSyncOk'))
+                : t('intakeActionErr'))
+              : null,
+          )
+          : null,
+
         h('div', { className: 'dbt-intake-meta-row' },
           h('div', null,
             h('strong', { style: { fontSize: 13 } }, t('intakeCloudHeading')),
-            h('span', { className: 'dbt-detail-note', style: { marginLeft: 8 } }, `${t('intakeConnectedPrefix')} ${connectedCount} ${t('intakeConnectedSuffix')}`),
+            h('span', { className: 'dbt-detail-note', style: { marginLeft: 8 } }, `${t('intakeConnectedPrefix')} ${totalConnectedCloud} ${t('intakeConnectedSuffix')}`),
             h('p', { className: 'dbt-detail-note', style: { margin: '2px 0 0' } }, t('intakeCloudHint')),
           ),
           h('label', { className: 'dbt-intake-offline-toggle' },

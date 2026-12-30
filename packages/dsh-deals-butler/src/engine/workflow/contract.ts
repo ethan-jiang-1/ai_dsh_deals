@@ -1,6 +1,6 @@
 /**
  * Pure, browser-safe v2 Multi-Role Workflow contract constants, types, and
- * override JSON serializer. MUST NOT import `policy/*`, `workflow/index.ts`,
+ * override JSON serializer. MUST NOT import `policy/*`, `workflow/runner.ts`,
  * or `workflow/lib/*` so the DAG between `policy/` and `workflow/` stays acyclic.
  *
  * Strictly zero `node:*` imports, zero external packages, zero explicit `any`.

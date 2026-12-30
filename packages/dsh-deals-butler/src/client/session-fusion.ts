@@ -923,12 +923,22 @@ export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h'
     }, function DealsComposerDock(props: FusionSlotProps) {
       // Unconditional top-level hooks for Rules of Hooks invariance
       const fusion = useFusionState()
+      const sid = typeof props?.sessionId === 'string' && props.sessionId.trim() !== '' ? props.sessionId.trim() : undefined
+      const onSessionViewed = fusion.seamExtensions?.onSessionViewed
+      useEffect(() => {
+        if (fusion.shellMode === 'standalone' && sid && typeof onSessionViewed === 'function') {
+          onSessionViewed(sid)
+        }
+      }, [fusion.shellMode, sid, onSessionViewed])
       const summary = readSummary(props?.useSessions, props?.sessionId)
       if (summary?.projectionValues?.agentPreset !== 'deals') return null
       const translate = typeof props?.t === 'function' ? props.t : (k: string) => k
       if (fusion.shellMode === 'standalone') {
         const items = fusion.seamExtensions?.inputMenuSourcesSection?.items ?? []
-        const excluded = items.filter((item) => item.checked === false && !item.disabled)
+        const excluded = items.filter((item) => {
+          const isChecked = typeof item.isCheckedForSession === 'function' ? item.isCheckedForSession(sid) : item.checked
+          return isChecked === false && !item.disabled
+        })
         if (excluded.length === 0) return null
         return h('div', { className: 'dbt-excluded-sources-bar', 'data-testid': 'deals-excluded-sources-bar' },
           excluded.map((item) => {
@@ -944,7 +954,7 @@ export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h'
                 className: 'dbt-excluded-source-restore',
                 'data-testid': `deals-excluded-source-restore-${rawId}`,
                 'aria-label': translate('excludedSourceRestoreAria').replace('{label}', item.label),
-                onClick: item.onSelect,
+                onClick: () => item.onSelect(sid),
               }, '×'),
             )
           }),

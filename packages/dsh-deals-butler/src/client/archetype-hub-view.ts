@@ -1,5 +1,5 @@
 /**
- * Dual-perspective V7.2 Archetype Charter Studio for `deals-config-hub` Tab 3.
+ * Dual-perspective Archetype Charter Studio for `deals-config-hub` Tab 2 (Deal Rules).
  *
  * - Default boss view: 100% business language (passes 21+17-term
  *   `WORKFLOW_BOSS_BANNED_JARGON` and EN zero-CJK gates; no file extensions,

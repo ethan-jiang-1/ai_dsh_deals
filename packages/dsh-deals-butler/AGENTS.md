@@ -8,7 +8,7 @@
 
 1. 数字/规则先改 `src/engine/` 与 `tests/engine/`，再改 tools → host → client → presets/skills。
 2. 数据结构变化同步 `docs/design/DATA-CONTRACT.md`、`docs/design/EVIDENCE.md`、`deals-workspace/` 夹具与相关 skills。
-3. 改完跑 `pnpm test`、`pnpm check`；安装/preset/工具/skill 改动加 `pnpm probe:harness`；client/页面改动加 `pnpm probe:page` 或按 `docs/verification/VERIFICATION.md` 记录未验证边界。
+3. 改完跑 `pnpm test`、`pnpm check`；安装/preset/工具/skill 改动加 `pnpm probe:harness`；client/页面改动加 `pnpm probe:page`；连接器托管/模拟 MCP/混合账本改动加 `pnpm probe:connector`（独立 opt-in 探针，不在 `pnpm check:full` 内），并按 `docs/verification/VERIFICATION.md` 记录未验证边界。
 
 ## 公共行为与授权
 

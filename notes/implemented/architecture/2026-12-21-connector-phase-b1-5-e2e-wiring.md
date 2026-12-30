@@ -30,6 +30,7 @@ Status: implemented
 
 ## Consequences
 
+- **2026-12-30 演进注：** 本篇中「不开 Host 写路由」的旧前提与探针手工写盘缓存已由经用户授权落地的 [连接器 MVP+ Note](2026-12-30-connector-mvp-plus-sim-mcp-hybrid-ledger.md) 正式演进取代（新增 owner-only 同源防 CSRF 托管路由、`pnpm mcp:sim` 模拟企业 MCP、`src/engine/connectors/` 真同步与 9 出口混合账本及零作弊 `pnpm probe:connector`）；本篇的 `remote-cache.ts` 只读安全边界、`provenanceHeader` 与 DSH `remote.connectors` RPC 契约继续成立。
 - 本地到 DSH RPC、`缓存/L0/`、`provenanceHeader`、只读防火墙与本地 Mock MCP 的端到端链路在真实隔离 DSH `0.3.0-rc.4` 运行时全部焊实并通过自动探针固化。
 - 实机探针顺带捕获并永久固化了两项真实 DSH 运行态边界：`connectors/saveServer` Typert 3 参数 arity 硬约束，以及真 Harness 中 `connectors` 未启用时禁止静默回退假存。
 - 未验证边界（保留为 Phase B2 按户独立授权门）：真实企业 OAuth 凭据（腾讯文档 Hosted MCP OAuth + 真实只读 CRM/财务 MCP + Tier 2 飞书/企微/钉钉/腾讯会议受控只读包装）、修改 `presets/deals.patch.yml`、写入已有/共享 profile、真实远端 LLM 驱动的隔离版 AI 代配多轮会话与非信任远端源 `schedule` 的 Prompt Injection 专项评审。

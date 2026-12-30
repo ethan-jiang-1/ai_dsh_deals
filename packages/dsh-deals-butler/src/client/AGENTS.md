@@ -10,7 +10,7 @@
 - 非 locale 客户端文件严禁中文正则反译或中文判决/风险/定位字符串比较（Rule 8 `no-client-chinese-reverse-translator`），统一经 `src/engine/i18n-codes.ts` 结构化载荷与 `locales.ts` `formatStructuredMessage` 渲染。
 - `tools/build/build-plugin.ts` 把 `src/client/*.ts` 打包为单文件 `lib/client/index.js`：子模块禁止顶层 `import React`，统一经 `create*(React, ui)` 工厂初始化；仅可 runtime import 无 `node:*` 的 `engine/` 叶模块（`checks/rules/module-boundaries.ts` 硬拦传递 `node:*`）。
 - 老板默认视图严过 jargon 门禁（`V8_L0_BANNED_JARGON` / `WORKFLOW_BOSS_BANNED_JARGON`），英文模式零中文泄漏；`shared` 壳保持只读且禁保存，`deals-config-hub` 等独立壳动态面板零泄漏；工作区资料子视图严禁暴露 `AGENTS.md`/`README.md`。
-- 只读 UI：不放当前不能兑现的按钮、假会话或假 LLM 入口；演示标记由 Host `demo` 事实给出，空目录冷启动不得泄漏演示字样或示例 ID。
+- 只读 UI 与真连接向导：不放当前不能兑现的按钮、假模板（已彻底移除静态 `yonyou_fin`）、假会话或假 LLM 入口；演示标记由 Host `demo` 事实给出，空目录冷启动不得泄漏演示字样或示例 ID。连接器 Host 交互经 `connector-host-api.ts` + `connector-model.ts`（单调 `hostRuntimeEpoch`、`hostActionPending` 互斥、单会话隔离 `sessionExclusionsBySession` 与 `isCheckedForSession(sid)`），Tab 1 状态横幅须严格本地化零黑话，远端原文 `OriginalContent` 同时识别顶层与 `provenanceHeader.truncated`。
 - 未知、缺数据、演示数据、沙盒脏输入（`.stale`）与无有限解（`unsolvable-notice`）必须显式可见；读不到就说读不到，不显示「没有风险」。
 - 展开/折叠、430px 停靠证据工作台、弹窗栈焦点与 `Escape`（统一走 `dialog-focus-trap.ts`）、顶栏防裁切、标尺防重叠、390px 窄屏无横向溢出必须通过 `probes/browser/v2-page-e2e.ts`。
 - 数据目录完整路径放「数据与口径」，不占首屏；多报价保留完整列表与可切换沙盒对象；`DealArticle` 第一个 `<button>` 保留为证据入口（兼容 `page-smoke.ts`）。
@@ -19,4 +19,4 @@
 ## 测试与验收
 
 - `tests/client/`：view-model、ReactDOMServer 渲染、`t()` 双语字典检查、沙盒脏输入/无解/冷启动与有状态组件 `mount()` 行为测试。
-- `pnpm probe:page`、`node probes/browser/page-states.ts`、`node probes/browser/v2-page-e2e.ts` 与 `pnpm probe:invariants`（第 5 支柱物理不变量）验证隔离 harness 真页面；L2 契约由 `checks/rules/client-contracts.ts`（11 规则，含 `no-unknown-icon-name` 与 `no-unlabeled-icon-button`）与 `pnpm probe:dsh-contract`（真 DSH `--dsw-*`/`SlotMap`/`ISidebarRight`）把关；视觉/人工可用性仍按 [首页浏览器检查单](../../../../docs/verification/VERIFICATION.md#首页浏览器检查单) 单列。
+- `pnpm probe:page`、`node probes/browser/page-states.ts`、`node probes/browser/v2-page-e2e.ts`、`pnpm probe:invariants`（第 5 支柱物理不变量）与 `pnpm probe:connector`（零作弊模拟企业 MCP Hybrid + Pure-Cloud 双 pass E2E）验证隔离 harness 真页面；L2 契约由 `checks/rules/client-contracts.ts`（11 规则，含 `no-unknown-icon-name` 与 `no-unlabeled-icon-button`）与 `pnpm probe:dsh-contract`（真 DSH `--dsw-*`/`SlotMap`/`ISidebarRight`）把关；视觉/人工可用性仍按 [首页浏览器检查单](../../../../docs/verification/VERIFICATION.md#首页浏览器检查单) 单列。

@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { zh } from '../../packages/dsh-deals-butler/src/client/locales.ts'
 
 const read = (p: string) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8')
 
@@ -31,14 +32,18 @@ test('BUG-043 the browser checklist expects the delivered open-original button',
   assert.match(ver, /打开原文/)
 })
 
-test('BUG-045 page-state docs describe all four fixtures', () => {
+test('BUG-045 page-state docs match live page-states fixtures and sunk contract tests', () => {
   const arch = read('docs/design/ARCHITECTURE.md')
   const ops = read('docs/operations/OPERATIONS.md')
-  assert.doesNotMatch(arch, /两个非 demo 页面状态/)
-  assert.doesNotMatch(ops, /两个非 demo 页面状态/)
+  const probe = read('probes/browser/page-states.ts')
+  const liveFixtures = [...probe.matchAll(/fixture:\s*'([^']+)'/g)].map((m) => m[1]!)
+  assert.ok(liveFixtures.length >= 2, 'page-states probe must define live fixtures')
   for (const text of [arch, ops]) {
+    for (const fixture of liveFixtures) {
+      assert.ok(text.includes(fixture), `doc must mention live page-states fixture ${fixture}`)
+    }
+    assert.match(text, /missing-opportunities/)
     assert.match(text, /missing-quotes/)
-    assert.match(text, /imperfect-reality/)
   }
 })
 
@@ -92,12 +97,14 @@ test('BUG-355 current docs describe the owner-only 定制叠加 save channel alo
   }
 })
 
-test('BUG-362 docs use the live 生意模型与口径 tab label', () => {
+test('BUG-362 docs use the live hubTabRules tab label from locales.ts', () => {
+  const liveLabel = zh.hubTabRules
+  assert.ok(liveLabel.length > 0)
   const checklist = read('docs/verification/ARCHETYPE-WALKTHROUGH-CHECKLIST.md')
-  assert.match(checklist, /生意模型与口径/)
+  assert.ok(checklist.includes(liveLabel), `checklist must use live hubTabRules label "${liveLabel}"`)
   assert.doesNotMatch(checklist, /6\+1 生意类型/)
   const arch = read('docs/design/ARCHITECTURE.md')
-  assert.match(arch, /生意模型与口径/)
+  assert.ok(arch.includes(liveLabel), `ARCHITECTURE.md must use live hubTabRules label "${liveLabel}"`)
   assert.doesNotMatch(arch, /业务规则口径/)
 })
 

@@ -13,7 +13,7 @@
 ## 技术硬约束
 
 1. **数字由代码算。** 整数分/基点；禁浮点金额/比例；模型不心算。
-2. **只读边界。** 不写 CRM/财务/邮箱/事实表、不外发；LLM 本地写仅 `deals_snapshot` → `快照/`，另仅 owner-only 同源 POST 路由原子写 `定制叠加/` 并可回退（[持久化 Note](notes/implemented/architecture/2026-12-24-owner-charter-override-persistence.md)）；preset 不开写/bash；schedule 须用户明确要求。
+2. **只读边界。** 不写 CRM/财务/邮箱/事实表、不外发；LLM 本地写仅 `deals_snapshot` → `快照/`，另仅 owner-only 同源 POST 路由原子写 `定制叠加/`（单型规程与连接器托管配置）、`readonly-guard-policy.json`、`数据源映射.json` 及受控只读镜像 `缓存/{L0,L1}/` 并可单事务回退（[规程持久化 Note](notes/implemented/architecture/2026-12-24-owner-charter-override-persistence.md) · [连接器 MVP+ Note](notes/implemented/architecture/2026-12-30-connector-mvp-plus-sim-mcp-hybrid-ledger.md)）；preset 不开写/bash；schedule 须用户明确要求。
 3. **证据与降级。** 原文校验通过才标「已发现」；缺来源/快照/字段写「待核实」。
 4. **零外部运行时 npm 包。** Host 仅 Node 内置/相对导入；client 从 `window.__ModuleLoader__` 取 `react`；禁 require Harness Client 包或塞 iframe/HTML。
 5. **DSH 原生边界。** 扩展前加载 `dsh-doc` 并核对安装版源码。
@@ -31,4 +31,4 @@
 
 ## 日常流程与常用命令
 
-先红后绿；未定先 research、bug 并组、收口见 [backlog-sweep.md](_backlog/methods/backlog-sweep.md)；改前后对齐活跃 backlog 与目录 AGENTS；持久决定写 Agent Note；`_backlog/_archived/` 历史不重写不重开；MIT 开源（见 [LICENSE](LICENSE)）；不提交真实经营数据。`pnpm install` 后：`pnpm check`（typecheck+test+verify+gate-negative+test:teeth）、`pnpm check:full`、`pnpm harness setup` → `pnpm start`（详见 [OPERATIONS.md](docs/operations/OPERATIONS.md)）。
+先红后绿；未定先 research、bug 并组、收口见 [backlog-sweep.md](_backlog/methods/backlog-sweep.md)；改前后对齐活跃 backlog 与目录 AGENTS；持久决定写 Agent Note；`_backlog/_archived/` 历史不重写不重开；MIT 开源（见 [LICENSE](LICENSE)）；不提交真实经营数据。`pnpm install` 后：`pnpm check`（typecheck+test+verify+gate-negative+test:teeth）、`pnpm check:full`、`pnpm mcp:sim`（模拟企业 MCP 手工演练见 [MCP-SIMULATOR-PLAYBOOK.md](docs/operations/MCP-SIMULATOR-PLAYBOOK.md)）、`pnpm probe:connector`、`pnpm harness setup` → `pnpm start`（详见 [OPERATIONS.md](docs/operations/OPERATIONS.md)）。

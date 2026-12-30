@@ -20,6 +20,7 @@ import { parseInteractionRecord, parseSignalRecord, summarizeOpportunityRecords,
 import { formatBps, formatCents } from './money.ts'
 import { roundedDivBig } from './quote-core.ts'
 import { RISK_LABELS } from './risks.ts'
+import { REMOTE_CACHE_L1_DIR, type RemoteProvenanceHeader } from './remote-cache-core.ts'
 import { latestSnapshotBefore, sourceOfSnapshot } from './snapshot.ts'
 
 export { RISK_LABELS } from './risks.ts'
@@ -99,17 +100,41 @@ async function verifiedEvidence(
   const check = await checker.check({ file: source.sourceFile, excerpt: source.excerpt })
   const origin = source.record?.fields?.origin
   const sourceType = source.record?.fields?.sourceType
-  const evidence = {
-    ...documentEvidence({
-      file: source.sourceFile,
-      locator: source.locator,
-      excerpt: source.excerpt,
-      verified: check.verified,
-      ...(check.reason === undefined ? {} : { reason: check.reason }),
-    }),
-    ...(typeof origin === 'string' ? { origin } : {}),
-    ...(typeof sourceType === 'string' ? { sourceType } : {}),
-  }
+  const isRemoteDoc = source.sourceFile.startsWith(`${REMOTE_CACHE_L1_DIR}/`) || origin === 'remote-l1'
+  const recordProv = (source.record as { readonly provenanceHeader?: RemoteProvenanceHeader } | undefined)?.provenanceHeader
+  const baseDoc = documentEvidence({
+    file: source.sourceFile,
+    locator: source.locator,
+    excerpt: source.excerpt,
+    verified: check.verified,
+    ...(check.reason === undefined ? {} : { reason: check.reason }),
+  })
+  const evidence = isRemoteDoc
+    ? {
+        ...baseDoc,
+        kind: 'remote-document' as const,
+        locatorMeta: {
+          kind: 'remote-excerpt' as const,
+          file: source.sourceFile,
+          provider: recordProv?.providerLabel ?? '云端只读缓存',
+          remoteKind: 'remote-document' as const,
+          ...(recordProv?.sourceUri ? { sourceUri: recordProv.sourceUri } : {}),
+          ...(recordProv?.fetchedAt ? { fetchedAt: recordProv.fetchedAt } : {}),
+        },
+        provenanceHeader: recordProv ?? {
+          providerLabel: '云端只读缓存',
+          fetchedAt: source.date,
+          readOnlyVerified: false,
+          untrustedExternal: true as const,
+        },
+        ...(typeof origin === 'string' ? { origin } : {}),
+        ...(typeof sourceType === 'string' ? { sourceType } : {}),
+      }
+    : {
+        ...baseDoc,
+        ...(typeof origin === 'string' ? { origin } : {}),
+        ...(typeof sourceType === 'string' ? { sourceType } : {}),
+      }
   return {
     evidence,
     verified: check.verified,

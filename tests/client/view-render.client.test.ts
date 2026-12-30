@@ -474,8 +474,6 @@ test('Wave 1B client invariants: safe-integer formatMoney/formatPct, -0 normaliz
   const cs = createConnectorOverlayStore(null)
   const ui = createUiPrimitives(React)
   const ConfigBay = createConfigBayView(React, ui, cs) as React.FC<Record<string, unknown>>
-  cs.loadDemoProposal()
-  cs.confirmPendingProposal()
   cs.toggleVendorBrief()
   const bayHtml = render(React.createElement(ConfigBay, {
     t: (k: string) => k,
@@ -489,15 +487,7 @@ test('Wave 1B client invariants: safe-integer formatMoney/formatPct, -0 normaliz
   // L3 honest relabeling: no fake 09:40/09:44/09:45/09:46 timestamps
   const csFresh = createConnectorOverlayStore(null)
   assert.equal(csFresh.getSnapshot().lastSyncedAt, '', 'initial lastSyncedAt must not fake 09:44')
-  assert.equal(csFresh.getSnapshot().aiMessages[0]?.ts, '', 'welcome message must not fake 09:40')
-  csFresh.submitAiPrompt('hello')
-  for (const msg of csFresh.getSnapshot().aiMessages) {
-    assert.equal(/^09:4[0-9]$/.test(msg.ts), false, `unexpected hardcoded timestamp: ${msg.ts}`)
-  }
-  csFresh.confirmPendingProposal()
-  for (const undo of csFresh.getSnapshot().undoStack) {
-    assert.equal(/^09:4[0-9]$/.test(undo.at), false, `unexpected hardcoded undo timestamp: ${undo.at}`)
-  }
+  assert.equal(csFresh.getSnapshot().hostHistory.lastSavedAt, null, 'initial hostHistory.lastSavedAt must be null')
 })
 
 test('Wave 1B: buildRoughQuote returns null when negotiating deal lacks a positive safe amountCents', async () => {

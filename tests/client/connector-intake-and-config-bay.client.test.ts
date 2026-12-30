@@ -194,46 +194,47 @@ test('Issue 02 Layer A: Layer 1 seams and Layer 2 common intake pass 21-term zer
   assert.equal(/[\u4e00-\u9fff]/.test(enL2Text.replace(/生意管家/g, '')), false, `EN Layer 2 leaked CJK: ${enL2Text.slice(0, 300)}`)
 })
 
-test('Issue 02 Layer A: Layer 3 AI Concierge secret block, proposal dry-run + undo, vendor brief, and IT 4-tab console', () => {
+test('Issue 02 Layer A: Layer 3 Live Read-Only Wizard secret block, vendor brief, and IT 4-tab console', async () => {
   const env = loadClientPlugin({ lang: 'zh' })
   env.plugin.fusionStore.setSnapshotData(STANDALONE_SNAPSHOT)
   env.plugin.connectorStore.seedDemoConnectedState()
   const cs = env.plugin.connectorStore
 
-  // Perspective A: AI Concierge secret interception blocks zero-byte-to-LLM
-  const beforeCount = cs.getSnapshot().aiMessages.length
-  const secretRes = cs.submitAiPrompt('帮我接入，key 是 sk-live-secret123456')
-  assert.equal(secretRes.blocked, true)
-  assert.equal(cs.getSnapshot().aiMessages.length, beforeCount, 'secret prompt must NOT be added to AI conversation')
-  assert.ok(cs.getSnapshot().aiSecretError)
-
-  // Change Proposal Card: default clean empty state (null); opt-in loadDemoProposal shows card without mutating sources; confirm applies + 3-row dry-run; undo rolls back
-  const beforeActive = cs.getActiveSourceCount()
-  assert.equal(cs.getSnapshot().pendingProposal, null, 'initial AI Concierge must default to clean empty state')
-  cs.loadDemoProposal()
-  assert.ok(cs.getSnapshot().pendingProposal, 'explicit loadDemoProposal populates read-only demo Change Proposal card')
-  assert.equal(cs.getActiveSourceCount(), beforeActive)
-  cs.confirmPendingProposal()
-  assert.equal(cs.getActiveSourceCount(), beforeActive, 'demo preview template must NOT inflate active connected source count')
-  assert.equal(cs.getSnapshot().custom.find((c: { serverName: string; demoPreview?: boolean }) => c.serverName === 'yonyou_fin')?.demoPreview, true)
-  assert.equal(cs.getSnapshot().lastDryRunRows.length, 3, 'post-apply renders 3-row local snapshot preview')
-  assert.equal(cs.getSnapshot().undoStack.length, 1)
-  cs.undoLastChange()
-  assert.equal(cs.getActiveSourceCount(), beforeActive, 'undo rolls back source count exactly')
-  assert.equal(cs.getSnapshot().custom.find((c: { serverName: string }) => c.serverName === 'yonyou_fin'), undefined)
+  // Perspective A: Live Wizard plaintext secret interception blocks locally (0 bytes sent)
+  const prevFetch = globalThis.fetch
+  let fetchCalled = false
+  ;(globalThis as { fetch?: unknown }).fetch = () => {
+    fetchCalled = true
+    return Promise.reject(new Error('must not fetch on plaintext secret'))
+  }
+  try {
+    const secretRes = await cs.probeWizardEndpoint({
+      serverName: 'sim_erp',
+      url: 'http://127.0.0.1:4310/mcp',
+      credentialRef: 'sk-live-secret123456',
+    })
+    assert.equal(secretRes.ok, false)
+    assert.equal(secretRes.code, 'PLAINTEXT_SECRET')
+    assert.equal(fetchCalled, false, 'plaintext secret must NOT trigger any network request')
+    assert.ok(cs.getSnapshot().aiSecretError)
+  } finally {
+    ;(globalThis as { fetch?: unknown }).fetch = prevFetch
+  }
 
   // Vendor read-only brief for no-API SMEs
   const brief = cs.generateVendorReadonlyBrief()
   assert.match(brief, /只读/)
   assert.match(brief, /周五/)
 
-  // Render Layer 3 AI Concierge and IT Console 4 tabs inside full-width deals-config-hub
+  // Render Layer 3 Live Read-Only Wizard and IT Console 4 tabs inside full-width deals-config-hub
   cs.openConfigBay('ai')
   const hubReg = env.activeRegs().find((r) => r.opts.name === 'main' && r.opts.key === 'deals-config-hub')!
   const aiHtml = renderToStaticMarkup(React.createElement(hubReg.comp, { t: env.t }))
   assert.doesNotMatch(aiHtml, /data-testid="config-hub-return-btn"/, 'direct left-nav visit to Hub has no modal return button')
-  assert.match(aiHtml, /配置向导预览（演示样例）/)
-  assert.match(aiHtml, /本地静态预览/)
+  assert.doesNotMatch(aiHtml, /data-testid="ai-proposal-card"/, 'legacy fake yonyou_fin proposal card must not be rendered')
+  assert.match(aiHtml, /data-testid="bay-live-wizard"/)
+  assert.match(aiHtml, /data-testid="ai-secret-error"/)
+  assert.match(aiHtml, /data-testid="wizard-persisted-controls"/)
 
   for (const tab of ['systems', 'mapping', 'conflicts', 'firewall'] as const) {
     cs.setConfigTab(tab)

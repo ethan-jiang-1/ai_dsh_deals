@@ -1,9 +1,15 @@
 import { createHash } from 'node:crypto'
-import { readdir, realpath, stat } from 'node:fs/promises'
+import { lstat, readdir, realpath, stat } from 'node:fs/promises'
 import { basename, extname, join, posix } from 'node:path'
 import { enforceL1FetchCaps, resolveEntityAlias, type EntityAliasEntry } from './connector-mapping.ts'
 import { parseIsoDate } from './dates.ts'
 import { readSourceFile } from './ledger/context.ts'
+import {
+  parseReadOnlyVerified,
+  REMOTE_CACHE_L1_DIR,
+  sanitizeSourceUri,
+  type RemoteProvenanceHeader,
+} from './remote-cache-core.ts'
 import { isPathInside } from './safe-path.ts'
 import { createNullProtoDict, getDictEntry, hasDictEntry, setDictEntry } from './schema-boundary.ts'
 import { stripYamlInlineComment } from './values.ts'
@@ -86,7 +92,18 @@ function parseFrontmatter(text: string): { data: Record<string, string>; body: s
     const afterColon = line.slice(colon + 1)
     if (afterColon !== '' && !/^\s/.test(afterColon)) return { data: createNullProtoDict<string>(), body: normalized }
     if (FORBIDDEN_META_KEYS.has(key)) continue
-    const value = stripYamlInlineComment(afterColon.trim()).replace(/^(['"])([\s\S]*)\1$/, '$2')
+    const rawVal = stripYamlInlineComment(afterColon.trim())
+    let value = rawVal
+    if (rawVal.startsWith('"') && rawVal.endsWith('"') && rawVal.length >= 2) {
+      try {
+        const unescaped: unknown = JSON.parse(rawVal)
+        value = typeof unescaped === 'string' ? unescaped : rawVal.slice(1, -1)
+      } catch {
+        value = rawVal.slice(1, -1)
+      }
+    } else if (rawVal.startsWith("'") && rawVal.endsWith("'") && rawVal.length >= 2) {
+      value = rawVal.slice(1, -1)
+    }
     setDictEntry(data, key, value)
     mappingCount += 1
   }
@@ -291,7 +308,7 @@ function mapContract(
   return null
 }
 
-function parseExport({ text, relativePath, relativeFromL1, body: _body, opportunities, contracts, aliases }: {
+function parseExport({ text, relativePath, relativeFromL1, body: _body, opportunities, contracts, aliases, isRemote }: {
   readonly text: string
   readonly relativePath: string
   readonly relativeFromL1: string
@@ -299,17 +316,24 @@ function parseExport({ text, relativePath, relativeFromL1, body: _body, opportun
   readonly opportunities?: L1TableLike
   readonly contracts?: L1TableLike
   readonly aliases?: readonly EntityAliasEntry[]
+  readonly isRemote?: boolean
 }) {
   const normalized = String(text).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
   const { data, body } = parseFrontmatter(normalized)
-  const rawDate = metaValue(data, ['date', '日期']) ?? /^(\d{4}-\d{2}-\d{2})/.exec(basename(relativePath))?.[1]
+  const fetchedAtRaw = metaValue(data, ['fetchedAt'])
+  const fetchedDateFallback = isRemote && typeof fetchedAtRaw === 'string' && /^\d{4}-\d{2}-\d{2}/.test(fetchedAtRaw.trim())
+    ? fetchedAtRaw.trim().slice(0, 10)
+    : undefined
+  const rawDate = metaValue(data, ['date', '日期'])
+    ?? /^(\d{4}-\d{2}-\d{2})/.exec(basename(relativePath))?.[1]
+    ?? fetchedDateFallback
   if (typeof rawDate !== 'string' || parseIsoDate(rawDate) === null) {
     return { error: '缺少或无效的日期（frontmatter date 或文件名 YYYY-MM-DD）' }
   }
   // parseIsoDate accepts surrounding whitespace; store the canonical trimmed
   // value so every downstream string comparison sees the real date.
   const date = rawDate.trim()
-  const requestedSource = metaValue(data, ['source', '来源'])
+  const requestedSource = metaValue(data, ['source', 'sourceType', '来源'])
   const sourceKind = requestedSource === undefined
     ? inferSourceKind(relativePath, firstHeading(body))
     : normalizeSourceKind(requestedSource)
@@ -324,7 +348,16 @@ function parseExport({ text, relativePath, relativeFromL1, body: _body, opportun
   }
   const paragraphs = paragraphsOf(body)
   if (paragraphs.length === 0) return { error: '没有正文段落' }
-  const title = firstHeading(body) ?? basename(relativePath)
+  const title = metaValue(data, ['title'])?.trim() || firstHeading(body) || basename(relativePath)
+  const provenanceHeader: RemoteProvenanceHeader | undefined = isRemote
+    ? {
+        providerLabel: metaValue(data, ['providerLabel', 'provider'])?.trim() || '云端只读缓存',
+        fetchedAt: fetchedAtRaw?.trim() || date,
+        ...(sanitizeSourceUri(metaValue(data, ['sourceUri'])) ? { sourceUri: sanitizeSourceUri(metaValue(data, ['sourceUri'])) } : {}),
+        readOnlyVerified: parseReadOnlyVerified(metaValue(data, ['readOnlyVerified'])),
+        untrustedExternal: true,
+      }
+    : undefined
   const explicitOppId = metaValue(data, ['opportunityId', '商机ID', '商机'])
   const explicitContractId = metaValue(data, ['contractId', '合同ID', '合同'])
   const hasExplicitOpp = explicitOppId !== undefined && explicitOppId.trim() !== ''
@@ -336,7 +369,7 @@ function parseExport({ text, relativePath, relativeFromL1, body: _body, opportun
     const mappedContract = mapContract(contracts, relativePath, title, data)
     if (mappedContract && 'error' in mappedContract) return { error: mappedContract.error }
     if (mappedContract) {
-      return { date, sourceKind, substantive, paragraphs, oppId: undefined as string | undefined, contractId: mappedContract.contractId, title }
+      return { date, sourceKind, substantive, paragraphs, oppId: undefined as string | undefined, contractId: mappedContract.contractId, title, provenanceHeader }
     }
   }
   // Prefer an explicit contract ID in the filename/title (e.g. `2026-12-16-青禾食品-HT-2026-039-催款.md`)
@@ -349,7 +382,7 @@ function parseExport({ text, relativePath, relativeFromL1, body: _body, opportun
         .filter((id: string) => id !== '' && containsWithBoundary(search, id)),
     )]
     if (explicitIdHits.length === 1) {
-      return { date, sourceKind, substantive, paragraphs, oppId: undefined as string | undefined, contractId: explicitIdHits[0], title }
+      return { date, sourceKind, substantive, paragraphs, oppId: undefined as string | undefined, contractId: explicitIdHits[0], title, provenanceHeader }
     }
     if (explicitIdHits.length > 1) {
       return { error: `匹配到多个合同ID（${explicitIdHits.join('、')}）；可在 frontmatter 写 contractId` }
@@ -357,12 +390,12 @@ function parseExport({ text, relativePath, relativeFromL1, body: _body, opportun
   }
   const mapped = mapOpportunity({ opportunities, relativePath, relativeFromL1, body, title, data, aliases })
   if (mapped.error === undefined) {
-    return { date, sourceKind, substantive, paragraphs, oppId: mapped.id, contractId: undefined as string | undefined, title }
+    return { date, sourceKind, substantive, paragraphs, oppId: mapped.id, contractId: undefined as string | undefined, title, provenanceHeader }
   }
   if (!hasExplicitOpp && !String(mapped.error).startsWith('匹配到多个商机') && !String(mapped.error).startsWith('别名匹配到多个商机')) {
     const fallbackContract = mapContract(contracts, relativePath, title, data)
     if (fallbackContract && 'contractId' in fallbackContract) {
-      return { date, sourceKind, substantive, paragraphs, oppId: undefined as string | undefined, contractId: fallbackContract.contractId, title }
+      return { date, sourceKind, substantive, paragraphs, oppId: undefined as string | undefined, contractId: fallbackContract.contractId, title, provenanceHeader }
     }
     if (fallbackContract && 'error' in fallbackContract) {
       return { error: fallbackContract.error }
@@ -374,6 +407,7 @@ function parseExport({ text, relativePath, relativeFromL1, body: _body, opportun
 interface L1FileRef {
   readonly relativePath: string
   readonly relativeFromL1: string
+  readonly isRemote?: boolean
 }
 
 interface L1SkippedEntry {
@@ -396,6 +430,7 @@ interface L1DerivedRow {
   readonly rowNumber: number
   readonly raw: Record<string, string>
   readonly fields: Record<string, string>
+  readonly provenanceHeader?: RemoteProvenanceHeader
 }
 
 interface ParsedExportSuccess {
@@ -407,6 +442,7 @@ interface ParsedExportSuccess {
   readonly oppId: string | undefined
   readonly contractId: string | undefined
   readonly title: string
+  readonly provenanceHeader?: RemoteProvenanceHeader
 }
 
 type ParsedExportResult = { readonly error: string } | ParsedExportSuccess
@@ -492,13 +528,76 @@ async function collectFiles(rootDir: string): Promise<{ read: L1FileRef[]; skipp
   return { read: files, skipped }
 }
 
+async function collectRemoteL1Files(rootDir: string): Promise<{ read: L1FileRef[]; skipped: L1SkippedEntry[] }> {
+  const read: L1FileRef[] = []
+  const skipped: L1SkippedEntry[] = []
+  let rootReal: string
+  try {
+    rootReal = await realpath(rootDir)
+  } catch {
+    return { read, skipped }
+  }
+  // Reject symlinked 缓存 or 缓存/L1 directories before scanning
+  let cur = rootReal
+  for (const seg of REMOTE_CACHE_L1_DIR.split('/')) {
+    cur = join(cur, seg)
+    if (!isPathInside(rootReal, cur)) return { read, skipped }
+    try {
+      const lst = await lstat(cur)
+      if (lst.isSymbolicLink() || !lst.isDirectory()) {
+        return { read, skipped: [{ file: REMOTE_CACHE_L1_DIR, kind: 'document', reason: '远端缓存 L1 目录包含符号链接，已拒绝' }] }
+      }
+    } catch (err) {
+      if (err && typeof err === 'object' && (err as NodeJS.ErrnoException).code === 'ENOENT') return { read, skipped }
+      return { read, skipped }
+    }
+  }
+  const MAX_REMOTE_L1_DEPTH = 2
+  const MAX_REMOTE_L1_FILES = 50
+  async function walkRemote(dir: string, relDir: string, depth: number): Promise<void> {
+    if (depth > MAX_REMOTE_L1_DEPTH || read.length >= MAX_REMOTE_L1_FILES) return
+    if (!isPathInside(rootReal, dir)) return
+    let entries
+    try {
+      entries = await readdir(dir, { withFileTypes: true })
+    } catch {
+      return
+    }
+    entries.sort((a, b) => a.name.localeCompare(b.name))
+    for (const entry of entries) {
+      if (read.length >= MAX_REMOTE_L1_FILES) break
+      const relFromL1 = relDir === '' ? entry.name : posix.join(relDir, entry.name)
+      const relPath = posix.join(REMOTE_CACHE_L1_DIR, relFromL1)
+      if (entry.isSymbolicLink()) {
+        skipped.push({ file: relPath, kind: 'document', reason: '远端缓存符号链接未扫描' })
+        continue
+      }
+      if (entry.isDirectory()) {
+        await walkRemote(join(dir, entry.name), relFromL1, depth + 1)
+        continue
+      }
+      if (!entry.isFile()) continue
+      if (!L1_EXTENSIONS.has(extname(entry.name).toLowerCase())) continue
+      read.push({ relativePath: relPath, relativeFromL1: relFromL1, isRemote: true })
+    }
+  }
+  await walkRemote(cur, '', 0)
+  return { read, skipped }
+}
+
 /**
- * Read local, read-only L1 exports under 原始资料/L1 and derive signal /
- * interaction rows from keyword rules. The exports are evidence, never
- * instructions; nothing here executes their text or writes a table.
+ * Read local, read-only L1 exports under 原始资料/L1 and optional verified remote
+ * L1 caches under 缓存/L1, deriving signal / interaction rows from keyword rules.
  */
 export async function loadL1Sources(rootDir: string, options: LoadL1SourcesOptions = {}) {
-  const collected = await collectFiles(rootDir)
+  const [localCollected, remoteCollected] = await Promise.all([
+    collectFiles(rootDir),
+    collectRemoteL1Files(rootDir),
+  ])
+  const collected = {
+    read: [...localCollected.read, ...remoteCollected.read],
+    skipped: [...localCollected.skipped, ...remoteCollected.skipped],
+  }
   const opportunities = options.opportunities
   const contracts = options.contracts
   const aliases = options.aliases
@@ -519,7 +618,7 @@ export async function loadL1Sources(rootDir: string, options: LoadL1SourcesOptio
   let signalRow = 0
   let interactionRow = 0
   for (const file of collected.read) {
-    const result = await readSourceFile(rootDir, file.relativePath)
+    const result = await readSourceFile(rootDir, file.relativePath, file.isRemote ? { preserveFrontmatter: true } : {})
     if (!result.ok) {
       skipped.push({ file: file.relativePath, kind: 'document', reason: result.reason })
       continue
@@ -533,6 +632,7 @@ export async function loadL1Sources(rootDir: string, options: LoadL1SourcesOptio
         opportunities,
         contracts,
         aliases,
+        isRemote: file.isRemote === true,
       })
     } catch (error) {
       skipped.push({ file: file.relativePath, kind: 'document', reason: error instanceof Error ? error.message : String(error) })
@@ -607,9 +707,10 @@ export async function loadL1Sources(rootDir: string, options: LoadL1SourcesOptio
             sourceFile: file.relativePath,
             locator,
             excerpt: paragraph,
-            origin: 'l1',
+            origin: file.isRemote ? 'remote-l1' : 'l1',
             sourceType: parsed.sourceKind,
           },
+          ...(parsed.provenanceHeader ? { provenanceHeader: parsed.provenanceHeader } : {}),
         })
       }
     })
@@ -628,9 +729,10 @@ export async function loadL1Sources(rootDir: string, options: LoadL1SourcesOptio
         sourceFile: file.relativePath,
         locator: '第 1 段',
         excerpt: parsed.paragraphs[0],
-        origin: 'l1',
+        origin: file.isRemote ? 'remote-l1' : 'l1',
         sourceType: parsed.sourceKind,
       },
+      ...(parsed.provenanceHeader ? { provenanceHeader: parsed.provenanceHeader } : {}),
     })
   }
   const byFile = (left: { file: string }, right: { file: string }) => left.file.localeCompare(right.file)

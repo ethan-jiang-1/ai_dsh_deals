@@ -159,30 +159,21 @@ test('BUG-446 guard: offline custom MCP helpers always maintain explicit enabled
   const finOn = findCustom('fin_ro')
   assert.equal(finOn?.enabled, true)
   assert.equal(finOn?.phase, 'connected')
-
-  store.loadDemoProposal()
-  store.confirmPendingProposal()
-  const yonyou = findCustom('yonyou_fin')
-  assert.equal(yonyou?.enabled, false, 'demo preview proposal must NOT fake-enable a live connection')
-  assert.equal(yonyou?.phase, 'disconnected')
-  assert.equal(yonyou?.demoPreview, true)
 })
 
-test('BUG-455 guard: ConfigBayView AI setup assistant renders zero CJK in EN even if store initialized before locale switch, and keeps ZH in ZH mode', () => {
+test('BUG-455 guard: ConfigBayView Live Wizard renders zero CJK in EN even if store initialized before locale switch, and keeps ZH in ZH mode', () => {
   const fusionStore = createSessionFusionStore()
   const store = createConnectorOverlayStore(fusionStore)
-  // Simulate initializing / binding ZH first, then explicitly loading demo proposal and switching UI render to EN
   store.bindTranslator(makeT('zh'))
-  store.loadDemoProposal()
   store.openConfigBay('ai')
   const Bay = createConfigBayView(React, ui, store)
 
   const enHtml = renderToStaticMarkup(React.createElement(Bay, { t: makeT('en'), state: store.getSnapshot(), snapshot: null, inline: true }))
   const enText = stripTags(enHtml)
   const enCjk = enText.match(/[\u4e00-\u9fff]+/g) ?? []
-  assert.deepEqual(enCjk, [], `EN ConfigBayView AI pane leaked CJK: ${enCjk.join('|')}`)
-  assert.ok(enText.includes(en.bayAiProposalTitle))
-  assert.ok(enText.includes('Static setup wizard preview'))
+  assert.deepEqual(enCjk, [], `EN ConfigBayView Live Wizard pane leaked CJK: ${enCjk.join('|')}`)
+  assert.ok(enText.includes(en.wizardTitle))
+  assert.equal(enHtml.includes('ai-proposal-card'), false, 'fake yonyou_fin proposal card must not exist')
 
   // Expanding vendor brief in EN must also emit zero CJK
   store.toggleVendorBrief()
@@ -192,14 +183,7 @@ test('BUG-455 guard: ConfigBayView AI setup assistant renders zero CJK in EN eve
 
   // Switching back to ZH preserves Chinese copy
   const zhHtml = renderToStaticMarkup(React.createElement(Bay, { t: makeT('zh'), state: store.getSnapshot(), snapshot: null, inline: true }))
-  assert.ok(zhHtml.includes(zh.bayAiProposalTitle))
-  assert.ok(zhHtml.includes('配置向导预览（演示样例）'))
-
-  // Binding EN translator also updates default store state directly
-  store.bindTranslator(makeT('en'))
-  assert.equal(/[\u4e00-\u9fff]/.test(store.getSnapshot().aiMessages[0]?.text ?? ''), false)
-  assert.equal(/[\u4e00-\u9fff]/.test(store.getSnapshot().pendingProposal?.title ?? ''), false)
-  assert.equal(/[\u4e00-\u9fff]/.test(store.getSnapshot().pendingProposal?.summary ?? ''), false)
+  assert.ok(zhHtml.includes(zh.wizardTitle))
 })
 
 test('BUG-455 guard: /deal popupSelect localizes all 10 built-in workflows in EN, supports titleEn/summaryEn, falls back safely, and preserves ZH', async () => {
@@ -295,90 +279,30 @@ test('BUG-455 Round 2 guard: key-echo translator (k) => k is NOT misclassified a
   assert.equal(wfOpt.detail, '核查范围与毛利')
 })
 
-test('BUG-455 Round 2 guard: bindTranslator notifies subscribers when default copy changes and stays quiet when unchanged', () => {
-  const fusionStore = createSessionFusionStore()
-  const store = createConnectorOverlayStore(fusionStore)
-  store.loadDemoProposal()
-  let notified = 0
-  store.subscribe(() => { notified += 1 })
-
-  store.bindTranslator(makeT('en'))
-  assert.ok(notified > 0, 'bindTranslator(en) must emit when ai-welcome / pendingProposal change')
-  assert.equal(store.getSnapshot().aiMessages[0]?.text, en.bayAiWelcome)
-  assert.equal(store.getSnapshot().pendingProposal?.title, en.bayAiProposalTitle)
-  assert.equal(store.getSnapshot().pendingProposal?.summary, en.bayAiProposalSummary)
-
-  const afterEn = notified
-  store.bindTranslator(makeT('en'))
-  assert.equal(notified, afterEn, 'binding identical EN translator must not emit spuriously')
-
-  store.bindTranslator(makeT('zh'))
-  assert.ok(notified > afterEn, 'switching back to ZH must emit')
-  assert.equal(store.getSnapshot().aiMessages[0]?.text, zh.bayAiWelcome)
-})
-
-test('BUG-455 Round 2 guard: EN interactive AI flows (secret error, prompt reply, confirm proposal & dry-run) emit zero CJK', () => {
+test('BUG-455 Round 2 guard: bindTranslator syncs seam extensions and EN interactive wizard flows emit zero CJK', async () => {
   const fusionStore = createSessionFusionStore()
   const store = createConnectorOverlayStore(fusionStore)
   store.bindTranslator(makeT('en'))
   store.openConfigBay('ai')
 
-  const blocked = store.submitAiPrompt('sk-live-secret123456')
-  assert.equal(blocked.blocked, true)
-  assert.equal(/[\u4e00-\u9fff]/.test(blocked.reason ?? ''), false, `EN secret error leaked CJK: ${blocked.reason}`)
+  const blocked = await store.probeWizardEndpoint({
+    serverName: 'sim_erp',
+    url: 'http://127.0.0.1:4310/mcp',
+    credentialRef: 'sk-live-secret123456',
+  })
+  assert.equal(blocked.ok, false)
+  assert.equal(blocked.code, 'PLAINTEXT_SECRET')
+  assert.equal(/[\u4e00-\u9fff]/.test(blocked.message ?? ''), false, `EN secret error leaked CJK: ${blocked.message}`)
   assert.equal(/[\u4e00-\u9fff]/.test(store.getSnapshot().aiSecretError ?? ''), false)
 
-  const sent = store.submitAiPrompt('Please connect ERP receivables read-only')
-  assert.equal(sent.blocked, false)
-  const lastReply = store.getSnapshot().aiMessages[store.getSnapshot().aiMessages.length - 1]
-  assert.equal(/[\u4e00-\u9fff]/.test(lastReply?.text ?? ''), false, `EN AI reply leaked CJK: ${lastReply?.text}`)
-
-  // Empty snapshot dry-run row path
-  store.confirmPendingProposal()
-  const snapEmpty = store.getSnapshot()
-  assert.equal(/[\u4e00-\u9fff]/.test(snapEmpty.undoStack[0]?.label ?? ''), false, `EN undo label leaked CJK: ${snapEmpty.undoStack[0]?.label}`)
-  assert.equal(/[\u4e00-\u9fff]/.test(snapEmpty.custom[0]?.displayName ?? ''), false, `EN custom displayName leaked CJK: ${snapEmpty.custom[0]?.displayName}`)
-  for (const row of snapEmpty.lastDryRunRows) {
-    assert.equal(/[\u4e00-\u9fff]/.test(`${row.customer} ${row.outstandingYuan} ${row.note}`), false, `EN empty dry-run leaked CJK: ${JSON.stringify(row)}`)
-  }
+  const commitBeforeProbe = await store.commitWizardLive()
+  assert.equal(commitBeforeProbe.ok, false)
+  assert.equal(/[\u4e00-\u9fff]/.test(commitBeforeProbe.message ?? ''), false, `EN commit error leaked CJK: ${commitBeforeProbe.message}`)
 
   const Bay = createConfigBayView(React, ui, store)
-  const html = renderToStaticMarkup(React.createElement(Bay, { t: makeT('en'), state: snapEmpty, snapshot: null, inline: true }))
+  const html = renderToStaticMarkup(React.createElement(Bay, { t: makeT('en'), state: store.getSnapshot(), snapshot: null, inline: true }))
   const cjk = stripTags(html).match(/[\u4e00-\u9fff]+/g) ?? []
-  assert.deepEqual(cjk, [], `EN AI pane after interactive flow leaked CJK: ${cjk.join('|')}`)
-
-  // Non-empty snapshot dry-run rows (unknown + overdue + on-schedule)
-  const fusion2 = createSessionFusionStore()
-  fusion2.setSnapshotData({
-    ok: true,
-    shellMode: 'standalone',
-    snapshot: {
-      ok: true,
-      overview: {
-        collections: {
-          items: [
-            { contractId: 'HT-1', customer: 'Acme', dueDate: '2026-12-31', outstandingCents: null, overdue: false },
-            { contractId: 'HT-2', customer: 'Beta', dueDate: '2026-11-01', outstandingCents: 123456, overdue: true, overdueDays: 12 },
-            { contractId: 'HT-3', customer: 'Gamma', dueDate: '2026-12-31', outstandingCents: 50000, overdue: false },
-          ],
-        },
-      },
-    },
-  })
-  const store2 = createConnectorOverlayStore(fusion2)
-  store2.bindTranslator(makeT('en'))
-  store2.confirmPendingProposal()
-  for (const row of store2.getSnapshot().lastDryRunRows) {
-    assert.equal(/[\u4e00-\u9fff]/.test(`${row.customer} ${row.outstandingYuan} ${row.note}`), false, `EN populated dry-run leaked CJK: ${JSON.stringify(row)}`)
-  }
-
-  // Dynamic locale switch after confirm renders EN undo label cleanly
-  const store3 = createConnectorOverlayStore(createSessionFusionStore())
-  store3.bindTranslator(makeT('zh'))
-  store3.confirmPendingProposal()
-  const zhSwitchHtml = renderToStaticMarkup(React.createElement(Bay, { t: makeT('en'), state: store3.getSnapshot(), snapshot: null, inline: true }))
-  const zhSwitchCjk = stripTags(zhSwitchHtml).match(/[\u4e00-\u9fff]+/g) ?? []
-  assert.deepEqual(zhSwitchCjk, [], `EN ConfigBayView after ZH confirm leaked CJK: ${zhSwitchCjk.join('|')}`)
+  assert.deepEqual(cjk, [], `EN Live Wizard pane after interactive flow leaked CJK: ${cjk.join('|')}`)
 })
 
 test('BUG-455 Round 2 guard: probes/e2e/runner.ts hard-gate CJK oracles fail closed on empty/missing elements', () => {

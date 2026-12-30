@@ -7,14 +7,15 @@ opened: 2026-12-21
 
 > 立卡：2026-12-21 ｜ 状态：等人拍板 ｜ 类型：Feature ｜ 结论倾向：未定 ｜ 可关闭：否
 
-**问题与期望结果：** 连接器底座的无外部账号工程部分已全部完成并归档——[Layer A（Issue 02）](../_archived/settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md)、[Phase B1](../_archived/settled_issues/2026-12-21-connector-layer-b-phase-b1-live-wiring.md) 与 [Phase B1.5](../_archived/settled_issues/2026-12-21-connector-layer-b-phase-b1-5-e2e-wiring.md) 已焊实混合账本映射、`缓存/L0/`+`缓存/L1/` 只读消费、`/deals-butler/evidence` `provenanceHeader`（≤ 32 KiB 截断）、全幅配置中心真实 DSH `0.3.0-rc.4` RPC（`saveServer`/`setServerEnabled`/`removeServer`/`probe`/`connectorAccounts`）及本地只读 Mock MCP 实机探针（`pnpm probe:connector`）。本卡仅保留依赖真实外部账号/环境与用户显式授权的 **Phase B2**，待外部条件就绪后再启动（触发条件见 [triggers.md](../triggers.md)）。
+**问题与期望结果：** 连接器底座的无外部账号工程部分已全部完成并归档——[Layer A（Issue 02）](../_archived/settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md)、[Phase B1](../_archived/settled_issues/2026-12-21-connector-layer-b-phase-b1-live-wiring.md)、[Phase B1.5](../_archived/settled_issues/2026-12-21-connector-layer-b-phase-b1-5-e2e-wiring.md) 与 **[连接器 MVP+（2026-12-30）](../_archived/settled_issues/2026-12-30-connector-mvp-plus-sim-mcp-and-hybrid-ledger.md)** 已完整交付内置标准 MCP `2025-03-26` 模拟企业服务端（`tools/mock-mcp/server.ts` / `pnpm mcp:sim`，手工剧本见 [MCP-SIMULATOR-PLAYBOOK.md](../../docs/operations/MCP-SIMULATOR-PLAYBOOK.md)）、独立深模块 `src/engine/connectors/` 贯通 9 出口混合/纯云端（0 本地 CSV）账本、owner-only 同源防 CSRF 托管路由（`ctx.mcpManager.register()` + `creds.resolve()` + `.history/` 单事务回滚）、`deals-tools` 四层活体防线（动态 `restrict` + `session-scopes.json` + 0 字节指令清洗 + 32 KiB 包裹与 Rug-Pull 整服熔断）、V10 3 Tab「管家设置」真连接向导与零作弊浏览器探针（`pnpm probe:connector`）。本卡仅保留依赖真实外部企业 OAuth 账号/远端 LLM 与用户显式授权的 **Phase B2**，待外部条件就绪后再启动（触发条件见 [triggers.md](../triggers.md)）。
 
 **当前情况：**
 - **已落地并归档（无需再做）：**
   - Layer A（[Issue 02](../_archived/settled_issues/2026-12-21-02-connector-intake-hybrid-ledger-and-config-bay.md)）：只读防火墙加固、默认 `dsh-mcp-client`（`maxInstructionBytes: 1`）、混合账本映射/别名/冲突/SWR/L1 封顶内核及红队测试。
   - Phase B1（[Phase B1](../_archived/settled_issues/2026-12-21-connector-layer-b-phase-b1-live-wiring.md)）：异构商机表读表、`scan.ts`/`health.ts` 消费 `aliases`/`l1Caps`、基础 DSH RPC 注入。
-  - V6.1 配置中心（[V6.1 全幅配置中心](../_archived/settled_issues/2026-12-21-v6-1-fullwidth-workspace-config-hub.md)）：Layer 2/3 UI 整合进独立壳全幅 4 Tab 主面板 `deals-config-hub`。
-  - Phase B1.5（[Phase B1.5](../_archived/settled_issues/2026-12-21-connector-layer-b-phase-b1-5-e2e-wiring.md)）：`deals-config-hub` 全线接活真实 DSH RPC、`缓存/L0/` 与 `缓存/L1/` 只读消费与真实跨源 BigInt 冲突、`/deals-butler/evidence` `provenanceHeader`（≤ 32 KiB 截断）与本地 Mock MCP 实机探针。
+  - V6.1→V10「管家设置」（[V6.1 配置中心](../_archived/settled_issues/2026-12-21-v6-1-fullwidth-workspace-config-hub.md) + [V10 导航与输入 Note](../../notes/implemented/architecture/2026-12-29-v10-navigation-and-composer-ux.md)）：整合为独立壳全幅 3 Tab 主面板 `deals-config-hub`（资料来源与清单 / 生意规矩 / 高级接入）。
+  - Phase B1.5（[Phase B1.5](../_archived/settled_issues/2026-12-21-connector-layer-b-phase-b1-5-e2e-wiring.md)）：`deals-config-hub` 接入真实 DSH RPC、`缓存/L0/`+`缓存/L1/` 读路径与 `/deals-butler/evidence` `provenanceHeader`（≤ 32 KiB 截断）。
+  - 连接器 MVP+（[2026-12-30 MVP+ 落地卡](../_archived/settled_issues/2026-12-30-connector-mvp-plus-sim-mcp-and-hybrid-ledger.md)）：内置模拟企业 MCP（`pnpm mcp:sim`，双异构 `cn-erp` + 2 页分页 `en-saas`、6 写陷阱、6 对抗模式）、Host 托管同步与 `.history/` 单事务撤销、9 出口混合/纯云端（0 CSV）统一账本、`deals-tools` 四层活体防线、V10 真连接向导（清零 `yonyou_fin`）与零作弊真浏览器探针 `pnpm probe:connector`。
 - **本卡保留未开工（Phase B2，外部条件尚未就绪）：**
   1. **Tier 1 首家真实试点：** 腾讯文档 Hosted MCP OAuth 真实登录 + 1 个真实企业只读 CRM/财务 MCP 端到端只读采证；
   2. **Tier 2 扩展取舍：** 飞书 / 企微 / 钉钉 / 腾讯会议的受控只读 MCP 包装（绝不开裸 `bash`），或明确 V0.1 暂不做 Tier 2；
@@ -30,6 +31,7 @@ opened: 2026-12-21
 ## 已知与未决
 
 - **历史 Agent Note 与否决边界核对：**
+  - [连接器 MVP+ 架构 Note](../../notes/implemented/architecture/2026-12-30-connector-mvp-plus-sim-mcp-hybrid-ledger.md)：固化了模拟企业 MCP 实证、托管同步与 `.history/` 单事务回滚、9 出口混合/纯云端账本、`deals-tools` 四层活体防线与 V10 真连接向导。
   - [Phase B1.5 架构 Note](../../notes/implemented/architecture/2026-12-21-connector-phase-b1-5-e2e-wiring.md)：确认本地到 DSH RPC、`缓存/L0/`、`provenanceHeader` 与本地 Mock MCP 闭环已焊实，Phase B2 保留按户独立授权门。
   - [连接器接入、混合账本与双视角配置舱 Note](../../notes/implemented/architecture/2026-12-21-connector-intake-hybrid-ledger-and-config-bay.md)：固化了 Layer A 与 Layer B 分离、两类界面分家、只读防火墙与 `maxInstructionBytes: 1` 约束。
   - [V0.1 只读边界 Note](../../notes/implemented/architecture/2026-12-17-read-only-until-v1.md)：绝不开裸 CLI / `bash`、不写回 CRM/财务/邮箱、不静默保存明文密钥。

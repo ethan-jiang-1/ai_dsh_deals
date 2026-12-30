@@ -25,10 +25,12 @@ import {
   type VerdictCode,
 } from './i18n-codes.ts'
 import { loadL1Sources } from './l1.ts'
-import { createEvidenceChecker, documentEvidence, tableEvidence } from './ledger/evidence.ts'
+import type { RemoteProvenanceHeader } from './remote-cache-core.ts'
+import { createEvidenceChecker, documentEvidence, evidenceIdOf, tableEvidence } from './ledger/evidence.ts'
 import { loadContext, loadHybridIntakeConfig, sliceLoadedContext } from './ledger/context.ts'
 import { type WorkspaceLedger } from './ledger/workspace.ts'
 import { disambiguateEntityIds, summarizeContractRecords, summarizeOpportunityRecords, summarizeReceivableRecords, type SummarizedValidReceivable } from './ledger/contract.ts'
+import type { RemoteConflictRecord } from './connectors/index.ts'
 import { parseHistoryRecord } from './quote.ts'
 
 const MAX_SAFE_BIG = BigInt(Number.MAX_SAFE_INTEGER)
@@ -66,6 +68,7 @@ export interface DealBoardEvidenceItem {
   readonly origin?: string
   readonly sourceType?: string
   readonly evidenceId?: string
+  readonly provenanceHeader?: RemoteProvenanceHeader
 }
 
 export interface DealBoardUnknown {
@@ -191,9 +194,32 @@ export interface DealBoardPastMeta {
   readonly actualCollectionDays: number | null
 }
 
+export interface DealBoardRemoteConflict {
+  readonly id: string
+  readonly selectedSide: 'local' | 'remote'
+  readonly localSource: {
+    readonly label: string
+    readonly amountCents: number
+    readonly stage: string
+    readonly updatedAt: string
+  }
+  readonly remoteSource: {
+    readonly label: string
+    readonly amountCents: number
+    readonly stage: string
+    readonly updatedAt: string
+    readonly verified: boolean
+  }
+  readonly deltaCents: number
+  readonly conflictNote: string
+  readonly remoteEvidenceId: string
+}
+
 export interface DealBoardItem {
   readonly id: string
   readonly sourceId?: string
+  readonly sourceOrigin?: 'local' | 'remote' | 'hybrid'
+  readonly remoteConflict?: DealBoardRemoteConflict
   readonly name: string
   readonly displayName: string
   readonly disambiguationTag: DealBoardDisambiguationTag
@@ -912,11 +938,34 @@ export async function buildDealBoard(rootDir: string, params: BuildDealBoardPara
         else unknowns.push(unknown(`商机 ${opp.id}`, '探索商机金额缺失或溢出，探索观望合计不含该单', '核对商机表'))
       }
 
+      const oppOrigin = (opp.record as { readonly origin?: 'local' | 'remote' | 'hybrid' }).origin
+      const oppConflicts = (oppTable as { readonly remoteConflicts?: readonly RemoteConflictRecord[] }).remoteConflicts ?? []
+      const matchedConflict = oppConflicts.find((c) => c.dealId === opp.id)
+      const remoteConflict: DealBoardRemoteConflict | undefined = matchedConflict
+        ? {
+            id: matchedConflict.id,
+            selectedSide: matchedConflict.selectedSide,
+            localSource: matchedConflict.localSource,
+            remoteSource: matchedConflict.remoteSource,
+            deltaCents: matchedConflict.deltaCents,
+            conflictNote: matchedConflict.conflictNote,
+            remoteEvidenceId: evidenceIdOf({
+              kind: 'remote-table',
+              file: matchedConflict.remoteFile,
+              locator: `第 ${matchedConflict.remoteRowNumber} 行`,
+              excerpt: matchedConflict.remoteExcerpt,
+              row: matchedConflict.remoteRowNumber,
+            }),
+          }
+        : undefined
+
       oppEntries.push({
         entityKind: 'opp',
         sourceRowNumber: opp.record.rowNumber,
         deal: {
           id: opp.id,
+          ...(oppOrigin ? { sourceOrigin: oppOrigin } : {}),
+          ...(remoteConflict ? { remoteConflict } : {}),
           name,
           displayName,
           disambiguationTag,

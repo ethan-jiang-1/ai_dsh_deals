@@ -48,7 +48,7 @@
 |---|---|
 | **单子简明账 + 原地原文溯源**<br>点击任一商机展开单层简明账抽屉，点「证据」原地切入二级原文视图并高亮关键摘录与出处（零双层叠抽屉）；按 `Escape` 逐层返回并归还焦点。 | ![单子简明账与原地原文溯源](assets/preview-brief-original.png) |
 | **正式报价防自欺沙盒**<br>将质保、垫资资金成本与税费一并计入真实毛利，动态渲染底线标尺与达线条件；非法输入实时标脏拦截，不让模型心算也不放过拍脑袋低价。 | ![正式报价防自欺沙盒与底线标尺](assets/preview-quote-sandbox.png) |
-| **后台规程工作室与多角色流水线**<br>左栏单锚点直达「资料与规程」，一屏检视 6+1 类生意原型、百分数阈值与局部性优先的多角色联审步骤；仅老板本人可同源防 CSRF 保存并一键撤销。 | ![后台规程工作室与多角色流水线](assets/preview-audit-studio.png) |
+| **管家设置与多角色流水线**<br>左栏直达「管家设置」，一屏管理本地与云端只读来源、6+1 类生意原型百分数阈值与局部性优先的多角色联审步骤；仅老板本人可同源防 CSRF 保存并一键撤销。 | ![管家设置与多角色流水线](assets/preview-audit-studio.png) |
 
 ---
 
@@ -98,7 +98,7 @@ flowchart LR
 - **眼前生意盘与渐进深潜（零表也能起手）**：不再用僵硬的周报门禁拦住老板。首屏 10 秒看清今日先盯 3 件事、钱袋子逾期与未排期水位、跨季回款时间线与四态生意盘（清单/四列看板一键切换）；即使目录里一张表都没有，也能在 Day 0 冷启动态直接丢进一段话开聊眼前这一单。
 - **纯代码算账与利润拆解桥**：把质保、垫资资金成本与税负一并纳入真实毛利（纯 BigInt 整数分 / 基点运算，杜绝浮点误差与模型心算）；会话顶部「决策研判」给出严守会计守恒的利润拆解桥与三条达线谈判路径，并自动收起右栏防重影。
 - **每条风险都能点回原文**：文档摘录、表格行与快照条目都走独立只读 `/deals-butler/evidence` 接口原地高亮展示；找不到出处或原文校验失败，一律诚实标示「待核实」，绝不编造「已发现」风险。
-- **前台纯净跑单，后台 30 秒改规程**：日常审单界面零配置滑块噪音；左栏单锚点直达「资料与规程」，集中管理资料接入、已读账本、百分比阈值与多角色核查步骤。规程保存仅限老板在后台工作室显式点击同源防 CSRF 路由，AI 工具完全无权调用，且可一键恢复出厂默认。
+- **前台纯净跑单，后台 30 秒改规程**：日常审单界面零配置滑块噪音；左栏直达「管家设置」（3 Tab：资料来源与清单 / 生意规矩 / 高级接入），集中管理本地与云端只读来源、百分比阈值、多角色核查步骤与只读连接向导。规程与连接保存仅限老板在控制台显式点击同源防 CSRF 路由，AI 工具完全无权调用，且可一键撤回或恢复出厂默认。
 
 ---
 
@@ -150,11 +150,24 @@ node tools/deals/demo.ts --asOf 2026-12-17
 
 直接用合成演示数据打印资金水位、风险商机、真实毛利与必须谈的条款。
 
-### 首次打开，试试这 3 件事
+### 方式 D：内置模拟企业 MCP 混合 / 纯云端全链路体验（无外部账号）
+
+```sh
+# 终端 1：启动标准 MCP 2025-03-26 模拟企业服务（支持 cn-erp 与 en-saas 2 页分页 + 6 写陷阱 + 6 对抗模式）
+pnpm mcp:sim
+
+# 终端 2：启动独立隔离 harness，进入「管家设置 → 高级接入 → 只读接入向导」试探并一键生效同步
+pnpm harness setup && pnpm start
+```
+
+完整手工剧本（Hybrid 混合对比、Pure-Cloud 0 本地 CSV 接入、Rug-Pull 实时熔断、明文密钥拦截与一键撤销）见 **[模拟企业 MCP 演练手册](docs/operations/MCP-SIMULATOR-PLAYBOOK.md)**。
+
+### 首次打开，试试这 4 件事
 
 1. **10 秒扫盘**：在「眼前生意盘」展开跨季回款时间线、切换清单/四列看板，点开 `OPP-1101` 抽屉查看简明账并点击「证据」回看沟通纪要原文。
 2. **试算报价底线**：在单子抽屉里打开正式报价沙盒，调整人天或质保期限，观察底线标尺与必须谈的条款如何即时变化。
-3. **会话追问与核查**：新建会话时 Workspace 选 `deals-workspace/`、preset 选「生意管家」，直接问：「跑本周三问」或「帮我核一下江北机场这笔报价能不能接」。
+3. **体验模拟企业 MCP 混合账本**：按 [MCP-SIMULATOR-PLAYBOOK.md](docs/operations/MCP-SIMULATOR-PLAYBOOK.md) 跑 `pnpm mcp:sim`，在「管家设置 → 高级接入」试探并同步云端商机，对比 `OPP-1101` 本地/云端差额、查看远端原文头，再一键整包撤销。
+4. **会话追问与核查**：新建会话时 Workspace 选 `deals-workspace/`、preset 选「生意管家」，直接问：「跑本周三问」或「帮我核一下江北机场这笔报价能不能接」。
 
 ---
 
@@ -163,7 +176,7 @@ node tools/deals/demo.ts --asOf 2026-12-17
 公司专属口径与审单流程按 **3 层优先级**解耦，无需改核心源码：
 
 1. **Layer 0（随包标准库）**：[`packages/dsh-deals-butler/`](packages/dsh-deals-butler/README.md) 内的 `archetypes/` 标准蓝图；
-2. **Layer 1（公司纯数据热覆盖）**：在 `<dataDir>/定制叠加/archetypes/<slug>/` 放纯 JSON 覆盖文件（例如调高 `01-fixed-delivery` 毛利底线），亦可直接在后台「资料与规程」可视化保存与回退：
+2. **Layer 1（公司纯数据热覆盖）**：在 `<dataDir>/定制叠加/archetypes/<slug>/` 放纯 JSON 覆盖文件（例如调高 `01-fixed-delivery` 毛利底线），亦可直接在「管家设置 → 生意规矩」可视化保存与回退：
 
 ```json
 {
@@ -189,11 +202,11 @@ pnpm wf:dry-run <wf-id>        # 零模型预演波次裁剪与入口 Gate
 ## 安全、隐私与已知边界
 
 - **只读红线与双层防火墙**：不写回 CRM/财务/邮箱、不外发、不挂载通用写文件/Shell 工具；通用 `read`/`glob`/`grep` 被限制在当前会话工作区内，未授权 MCP 工具与写动作由 `ctx.tools.restrict` + `ctx.tools.guard` 双层默认拒绝防线拦截；工作区 `AGENTS.md`/`CLAUDE.md` 仅作证据、绝不作角色指令。
-- **仅有的两处受控本地写**：AI/LLM 工具唯一写动作是 `deals_snapshot` → `<dataDir>/快照/YYYY-MM-DD.json`；另一处仅由老板在后台工作室显式点击触发 owner-only 同源防 CSRF POST 原子写 `<dataDir>/定制叠加/` 并保留历史可一键回退。
+- **仅有的受控本地写**：AI/LLM 工具唯一写动作是 `deals_snapshot` → `<dataDir>/快照/YYYY-MM-DD.json`；另仅由老板在控制台显式点击触发 owner-only 同源防 CSRF POST 原子写 `<dataDir>/定制叠加/`（单型规程与连接器托管配置）、`readonly-guard-policy.json`、`数据源映射.json` 及受控只读镜像 `缓存/{L0,L1}/` 并保留 `.history/` 可一键回退（外部系统、本地原始事实表与 AI 工具保持 100% 只读）。
 - **隔离运行与数据主权**：`tools/harness/harness.ts` 默认使用仓库内 `runtime/harness-home/`，不碰全局 `~/.dsh`；卸载插件不删除你的本地业务文件夹。
 - **诚实已知边界**：
   - `.xlsx` 为受限直读支持矩阵（只读缓存值、不支持合并单元格/隐藏行列/公式求值），详见 [DATA-CONTRACT.md](docs/design/DATA-CONTRACT.md)；
-  - 原始资料 L1 目前仅支持 `原始资料/L1/` 本地 `.md`/`.txt` 导出；真实企业邮箱/飞书/OAuth 连接器试点（Phase B2）仍在 backlog 等待按户授权；
+  - 本地 L1 支持 `原始资料/L1/` 只读导出，远端只读 MCP 同步与混合/纯云端账本已通过内置模拟企业 MCP（`pnpm mcp:sim` + `pnpm probe:connector`，见 [演练手册](docs/operations/MCP-SIMULATOR-PLAYBOOK.md)）端到端实证；真实企业邮箱/飞书/OAuth 连接器试点（Phase B2）仍在 backlog 等待按户授权；
   - 本交付不自动创建 `schedule` 定时任务，也不自动记录点击/采纳率；
   - 英文模式下界面固定文案已双语化，后端引擎生成的部分结论理由仍为中文；
   - 不承诺预测准确率；在线双厂商实时模型 `behavior-eval` 与真人最终视觉/可用性走查仍如实标注为未验证（详见 [VERIFICATION.md](docs/verification/VERIFICATION.md)）。
@@ -214,6 +227,8 @@ pnpm test                    # build + 运行全部引擎/工具/Host/客户端/
 pnpm verify                  # 布局、bundle/preset、skills、链接、Notes、backlog、代码不变量门禁
 pnpm check                   # typecheck + test + verify + gate-negative + test:teeth
 pnpm check:full              # typecheck + build + test:nobuild + verify + gate-negative + test:teeth + 9 项 runtime 探针 + build:dist + dist-smoke（CI 同口径）
+pnpm mcp:sim                 # 启动标准 MCP 2025-03-26 模拟企业服务（手工演练见 docs/operations/MCP-SIMULATOR-PLAYBOOK.md）
+pnpm probe:connector         # 零作弊真浏览器连接器 E2E（Hybrid cn-erp + Pure-Cloud en-saas 2 页分页）
 pnpm probe:page              # 隔离 harness + headless Chrome 页面渲染与交互探针
 pnpm probe:page --url '<URL>' # 对已启动的实际 URL 验证首屏（日志脱敏）
 pnpm probe:harness           # 临时 DSH_HOME 安装/挂载/preset/skill 发现探针
@@ -237,7 +252,7 @@ pnpm bug:new ...             # 新建缺陷卡（自动取号、更新索引）
 
 - 维护者常驻指令与授权矩阵：[AGENTS.md](AGENTS.md) · 开发宪章：[CHARTER.md](CHARTER.md) · 术语表：[GLOSSARY.md](docs/GLOSSARY.md)
 - 产品与架构：[docs/README.md](docs/README.md) · [PRODUCT.md](docs/product/PRODUCT.md) · [ROADMAP.md](docs/product/ROADMAP.md) · [ARCHITECTURE.md](docs/design/ARCHITECTURE.md)
-- 合同与证据：[DATA-CONTRACT.md](docs/design/DATA-CONTRACT.md) · [EVIDENCE.md](docs/design/EVIDENCE.md) · [OPERATIONS.md](docs/operations/OPERATIONS.md) · [VERIFICATION.md](docs/verification/VERIFICATION.md)
+- 合同与证据：[DATA-CONTRACT.md](docs/design/DATA-CONTRACT.md) · [EVIDENCE.md](docs/design/EVIDENCE.md) · [OPERATIONS.md](docs/operations/OPERATIONS.md) · [MCP-SIMULATOR-PLAYBOOK.md](docs/operations/MCP-SIMULATOR-PLAYBOOK.md) · [VERIFICATION.md](docs/verification/VERIFICATION.md)
 - 长期决定与负知识：[notes/README.md](notes/README.md)
 - 随包文档与伴生模板：[packages/dsh-deals-butler/README.md](packages/dsh-deals-butler/README.md) · [packages/dsh-deals-companion-template/README.md](packages/dsh-deals-companion-template/README.md)
 

@@ -10,7 +10,7 @@
 |---|---|---|---|
 | [连接器 Layer B（Phase B2）：按户授权的真实企业连接试点与隔离 AI 代配实测](2026-12-21-connector-layer-b-live-wiring.md) | Feature | 等人拍板 | 未定 |
 
-当前活跃 issue `1` 张（`待落地` 卡 `0` 张）。历史已结卡见 [_archived/settled_issues](../_archived/settled_issues/README.md)。Layer B（真实企业 OAuth、改 preset、共享 profile、远端 `schedule`）保持按户独立授权门。
+当前活跃 issue `1` 张（`待落地` 卡 `0` 张）。历史已结卡见 [_archived/settled_issues](../_archived/settled_issues/README.md)。连接器 MVP+（内置模拟企业 MCP 实证、托管同步与 9 出口混合账本闭环）已落地归档，Layer B Phase B2（真实企业 OAuth、改 preset、共享 profile、远端 `schedule`）继续保持明确授权门。
 
 ## 写一张卡
 

@@ -502,6 +502,9 @@ export async function buildHomeSnapshot(rootDir: string, options: BuildHomeSnaps
   const remoteCache = await loadRemoteCache(rootDir, {
     asOf,
     localOpportunities: Array.isArray(health?.opportunities) ? health.opportunities : [],
+    localModifiedAt: ledger.context.tables.opportunities?.modifiedAt,
+    conflictPreference: ledger.hybrid.conflictPreference,
+    precomputedConflicts: ledger.context.tables.opportunities?.remoteConflicts,
   })
   // BUG-380 / BUG-449: snapshot.effectiveRules.quote must reflect the authoritative loaded
   // fixed-delivery archetype thresholds directly, even when 报价单.csv is missing or empty.
@@ -565,6 +568,7 @@ export async function buildHomeSnapshot(rootDir: string, options: BuildHomeSnaps
               ...(ev.sourceCode === undefined ? {} : { sourceCode: ev.sourceCode }),
               ...(ev.locatorMeta === undefined ? {} : { locatorMeta: ev.locatorMeta }),
               ...(ev.structuredFields === undefined ? {} : { structuredFields: ev.structuredFields }),
+              ...(ev.provenanceHeader === undefined ? {} : { provenanceHeader: ev.provenanceHeader }),
             })),
           } : {}),
         }

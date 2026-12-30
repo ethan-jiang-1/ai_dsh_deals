@@ -3796,6 +3796,193 @@ span.dbt-tv-chip {
   margin-top: 6px;
 }
 
+/* Wave 4: Hybrid Cloud Strips, Side-by-Side Conflict Compare, Connected Cloud Intake & Live Wizard */
+.dbt-v8-remote-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--dbt-success) 32%, var(--dbt-line));
+  background: color-mix(in srgb, var(--dbt-success) 6%, var(--dbt-raised));
+  font-size: var(--dbt-fs-12);
+}
+.dbt-v8-remote-strip-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.dbt-v8-remote-strip-names {
+  font-weight: 600;
+  color: var(--dbt-ink);
+}
+.dbt-v8-remote-strip-time {
+  color: var(--dbt-muted);
+  font-size: var(--dbt-fs-11);
+}
+.dbt-v8-remote-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--dbt-brand-text);
+  border: 1px solid color-mix(in srgb, var(--dbt-brand) 36%, transparent);
+  background: color-mix(in srgb, var(--dbt-brand) 10%, transparent);
+  white-space: nowrap;
+}
+.dbt-v8-conflict-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--dbt-warn-text);
+  border: 1px solid color-mix(in srgb, var(--dbt-warn) 42%, transparent);
+  background: color-mix(in srgb, var(--dbt-warn) 12%, transparent);
+  white-space: nowrap;
+}
+.dbt-v8-conflict-compare {
+  display: grid;
+  gap: 8px;
+  padding: 11px 13px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--dbt-warn) 40%, var(--dbt-line));
+  background: color-mix(in srgb, var(--dbt-warn) 7%, var(--dbt-raised));
+}
+.dbt-v8-conflict-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: var(--dbt-fs-13);
+}
+.dbt-v8-conflict-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.dbt-v8-conflict-col {
+  display: grid;
+  gap: 3px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--dbt-line-soft);
+  background: var(--dbt-surface);
+  min-width: 0;
+}
+.dbt-v8-conflict-col.is-selected {
+  border-color: color-mix(in srgb, var(--dbt-brand) 48%, var(--dbt-line));
+}
+.dbt-v8-conflict-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: var(--dbt-fs-11);
+  color: var(--dbt-muted);
+}
+.dbt-v8-conflict-meta {
+  font-size: var(--dbt-fs-11);
+  color: var(--dbt-muted);
+}
+.dbt-v8-conflict-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dbt-intake-cloud-list {
+  display: grid;
+  gap: 10px;
+  padding: 13px 15px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--dbt-brand) 34%, var(--dbt-line));
+  background: color-mix(in srgb, var(--dbt-brand) 5%, var(--dbt-surface));
+}
+.dbt-intake-cloud-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.dbt-intake-cloud-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.dbt-intake-cloud-rows {
+  display: grid;
+  gap: 6px;
+}
+.dbt-intake-cloud-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--dbt-line-soft);
+  background: var(--dbt-surface);
+}
+.dbt-intake-cloud-row.is-warn {
+  border-color: color-mix(in srgb, var(--dbt-warn) 45%, var(--dbt-line));
+}
+.dbt-intake-cloud-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.dbt-wizard-card {
+  border-color: color-mix(in srgb, var(--dbt-brand) 36%, var(--dbt-line));
+}
+.dbt-wizard-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.dbt-wizard-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+.dbt-wizard-result {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--dbt-line-soft);
+  background: var(--dbt-raised);
+}
+.dbt-quarantine-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+@media (max-width: 640px) {
+  .dbt-v8-conflict-cols,
+  .dbt-wizard-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 `
 
 export const CSS = SHELL_CSS

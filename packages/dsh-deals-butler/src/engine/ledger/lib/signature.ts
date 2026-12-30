@@ -12,7 +12,7 @@ import { lstatSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { extname, join, posix, resolve } from 'node:path'
 import { quarterOfDate } from '../../dates.ts'
 import { ALLOWED_OVERRIDE_FILES, MAX_OVERRIDE_BYTES, SLUG_TO_ARCHETYPE_ID } from '../../policy/values.ts'
-import { MAX_REMOTE_CACHE_FILE_BYTES, parseRemoteFrontmatter } from '../../remote-cache.ts'
+import { MAX_REMOTE_CACHE_FILE_BYTES, parseRemoteFrontmatter, REMOTE_CACHE_L0_FILES, REMOTE_CACHE_L0_META } from '../../remote-cache-core.ts'
 import { confineRootDirSync, isPathInside, realpathInsideSync } from '../../safe-path.ts'
 import { MAX_SOURCE_BYTES, SNAPSHOT_DIR, VERIFIABLE_EXTENSIONS } from '../contract.ts'
 
@@ -39,8 +39,12 @@ const SIGNATURE_FILES = [
   '原始资料/L1/来源状态.json',
   '数据源映射.json',
   'readonly-guard-policy.json',
-  '缓存/L0/商机表.csv',
-  '缓存/L0/来源元数据.json',
+  '定制叠加/connectors/servers.json',
+  REMOTE_CACHE_L0_FILES.opportunities,
+  REMOTE_CACHE_L0_FILES.contracts,
+  REMOTE_CACHE_L0_FILES.receivables,
+  REMOTE_CACHE_L0_FILES.quotes,
+  REMOTE_CACHE_L0_META,
 ]
 
 const SIGNATURE_FILES_SET = new Set(SIGNATURE_FILES)

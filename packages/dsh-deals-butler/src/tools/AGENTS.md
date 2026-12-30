@@ -11,4 +11,5 @@
 - 数字/判断来自 `src/engine/`；工具不自己算数、不把推断写成已证实。
 - `deals_health` 说明由 `RISK_DEFINITIONS` 自动派生，不手改文案。
 - 严守单向分层：仅可导入 `tools/` 与 `engine/`，不得导入 `host/`、`client/` 或形成循环依赖（`checks/rules/module-boundaries.ts`）。
+- **外部 MCP 四层活体防线（`tooling.ts` + `connector-guard-hooks.ts`）**：`applyRestrictForTracked` 须用 `reconcilingRestrict` 防 `tools/change` 同步重入、先释放旧 `disposeRestrict` 再调 `agentTools.getAll(agent)`（失败回落 `{ allow: [] }`），并经 `ctx.inject(['dealsConnectorRuntime'])` 订阅 `onPolicyChanged`；`agent/disposed` 仅清内存追踪、绝不删除磁盘 `session-scopes.json`；`system-prompt/assemble` 剥离 `mcp:<server>` 为 0 字节并按白名单重写 `mcp:<server>:tools`/`mcp-resource-servers`；`tools/post-execute` 先 `await next()` 再包裹非信任边界、剥图片块、按 UTF-8 截断至 `<= 32 KiB`，且必须保留下游 `block` 决策与 `additionalContexts`（见 `tests/tools/connector-live-guards.tooling.test.ts`）。
 - 改工具后跑 `pnpm test`；涉及真实 DSH 可见性跑 `pnpm probe:harness`（探针会枚举 preset 工具）。

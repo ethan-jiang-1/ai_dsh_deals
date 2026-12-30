@@ -78,7 +78,7 @@ type CommandUiHostContext = Pick<ClientHostContextLike, 'sessions' | 'conversati
 
 export interface RegisterDealCommandUiDeps {
   readonly onLocalSelect?: (option: SelectOption, session: SessionRef) => void
-  readonly connectorStore?: { readonly resetTurnSources?: () => void }
+  readonly connectorStore?: { readonly resetTurnSources?: (sessionId?: string) => void }
 }
 
 const FALLBACK_ARCHETYPES: readonly DealBlueprintSummary[] = [
@@ -315,16 +315,20 @@ export function registerDealCommandUi(
             empty: t('cmdSourcesEmpty'),
             noResults: t('cmdSourcesNoResults'),
           }),
-          options: async (_session, signal) => {
+          options: async (session, signal) => {
             if (signal?.aborted) return []
+            const sid = session?.sessionId
             const items = store.getSnapshot().seamExtensions?.inputMenuSourcesSection?.items ?? []
+            const isItemChecked = (item: (typeof items)[number]): boolean => (
+              typeof item.isCheckedForSession === 'function' ? item.isCheckedForSession(sid) : item.checked === true
+            )
             const out: SelectOption[] = items.map((item) => ({
               id: item.id,
               label: item.label,
-              badge: item.checked ? t('cmdSourceBadgeOn') : t('cmdSourceBadgeOff'),
+              badge: isItemChecked(item) ? t('cmdSourceBadgeOn') : t('cmdSourceBadgeOff'),
               ...(item.description ? { detail: item.description } : {}),
             }))
-            if (items.some((item) => item.checked === false && !item.disabled) && typeof deps.connectorStore?.resetTurnSources === 'function') {
+            if (items.some((item) => !isItemChecked(item) && !item.disabled) && typeof deps.connectorStore?.resetTurnSources === 'function') {
               out.push({
                 id: '__reset__',
                 label: t('cmdSourcesReset'),
@@ -332,14 +336,14 @@ export function registerDealCommandUi(
             }
             return out
           },
-          onSelect: async (option) => {
+          onSelect: async (option, session) => {
             if (option.id === '__reset__') {
-              deps.connectorStore?.resetTurnSources?.()
+              deps.connectorStore?.resetTurnSources?.(session?.sessionId)
               return
             }
             const items = store.getSnapshot().seamExtensions?.inputMenuSourcesSection?.items ?? []
             const hit = items.find((item) => item.id === option.id)
-            if (hit && !hit.disabled) hit.onSelect()
+            if (hit && !hit.disabled) hit.onSelect(session?.sessionId)
           },
         },
       }))

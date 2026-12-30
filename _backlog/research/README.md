@@ -41,7 +41,7 @@ opened: YYYY-MM-DD
 
 | 研究题 | 一句话 |
 |---|---|
-| [connector-data-intake-and-hybrid-ledger](connector-data-intake-and-hybrid-ledger/README.md) | 混合账本连接器与双视角配置舱（界面分家 + 隔离版 AI 代配 + 真 guard-policy）；Layer A / Phase B1 / B1.5 已结 |
+| [connector-data-intake-and-hybrid-ledger](connector-data-intake-and-hybrid-ledger/README.md) | 混合账本连接器与 V10 接入闭环：2026-12-30 已同步 V10 Base 并完成红蓝对抗，形成模拟企业 MCP 实证的 MVP+ 落地蓝图 |
 
 当前有 1 项活跃研究题；归档题名见 [_archived/research/README.md](../_archived/research/README.md)。
 

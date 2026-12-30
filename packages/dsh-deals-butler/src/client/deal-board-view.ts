@@ -424,6 +424,23 @@ export function createDealBoardViews(React: ReactLike, ui: UiLike) {
     const quarterGapCents = typeof overviewObj?.figures?.gapCents === 'number' && overviewObj.figures.gapCents > 0
       ? overviewObj.figures.gapCents
       : null
+    const remoteCacheObj = (snapshotData.remoteCache && typeof snapshotData.remoteCache === 'object')
+      ? snapshotData.remoteCache as {
+        readonly configured?: unknown
+        readonly sources?: readonly {
+          readonly id?: unknown
+          readonly providerLabel?: unknown
+          readonly fetchedAt?: unknown
+          readonly readOnlyVerified?: unknown
+          readonly state?: unknown
+        }[]
+        readonly conflicts?: readonly unknown[]
+      }
+      : null
+    const remoteSources = remoteCacheObj?.configured === true && Array.isArray(remoteCacheObj.sources)
+      ? remoteCacheObj.sources.filter((s) => Boolean(s && typeof s === 'object'))
+      : []
+    const remoteConflictCount = Array.isArray(remoteCacheObj?.conflicts) ? remoteCacheObj.conflicts.length : 0
 
     const renderDealCard = (deal: DealBoardItem, compact: boolean) => {
       const triggerId = `dbt-v8-deal-btn-${deal.id}`
@@ -457,6 +474,12 @@ export function createDealBoardViews(React: ReactLike, ui: UiLike) {
                 : h(Badge, { tone: badge.tone }, badge.label),
               deal.archetypeId !== 'fixed-delivery'
                 ? h('span', { className: 'dbt-v8-arch-pill' }, archName)
+                : null,
+              deal.sourceOrigin === 'remote'
+                ? h('span', { className: 'dbt-v8-remote-pill', 'data-testid': 'v8-deal-remote-badge' }, t('v8.remoteBadge'))
+                : null,
+              deal.remoteConflict
+                ? h('span', { className: 'dbt-v8-conflict-pill', 'data-testid': 'v8-deal-conflict-badge' }, t('v8.conflictBadge'))
                 : null,
             ),
             h('p', { className: 'dbt-v8-card-summary' }, summary),
@@ -568,6 +591,22 @@ export function createDealBoardViews(React: ReactLike, ui: UiLike) {
           )
           : null,
       ),
+
+      remoteSources.length > 0
+        ? h('div', { className: 'dbt-v8-remote-strip', role: 'status', 'data-testid': 'v8-remote-source-strip' },
+          h('div', { className: 'dbt-v8-remote-strip-main' },
+            h(Badge, { tone: 'success' }, t('v8.remoteStripBadge')),
+            h('span', { className: 'dbt-v8-remote-strip-names' },
+              Array.from(new Set(remoteSources.map((s) => String(s.providerLabel ?? s.id ?? '')).filter(Boolean))).join(' · ')),
+            remoteSources[0]?.fetchedAt
+              ? h('span', { className: 'dbt-v8-remote-strip-time' }, `${t('v8.remoteStripSyncedAt')} ${String(remoteSources[0].fetchedAt)}`)
+              : null,
+          ),
+          remoteConflictCount > 0
+            ? h(Badge, { tone: 'warn' }, `${remoteConflictCount} ${t('v8.remoteStripConflictSuffix')}`)
+            : null,
+        )
+        : null,
 
       // Layer 2: 3 Money Wallets with prominent overdue & target gap callouts
       h('section', { className: 'dbt-v8-wallet', 'data-testid': 'v8-cash-wallet' },

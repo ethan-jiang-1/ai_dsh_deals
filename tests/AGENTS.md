@@ -16,4 +16,4 @@
 - 工具测试用 fake host；client 测试用 vm/ReactDOMServer；真实 DSH 安装/页面在 `probes/`。
 - 测试必须确定、可重复、无真实经营数据；不写 token/凭据。
 - 测试与源码一样只用 TypeScript；`pnpm test` 与 `pnpm test:raw` 均经 `tools/test/run-tests.ts`（`--raw` 跳过遥测/预算）施加共享并发上限与幂等 `nice 10` 让路（`DEALS_TEST_WORKERS`/`DEALS_TEST_NICE` 可覆盖）；`pnpm check` 还会跑 typecheck、verify 与 gate-negative。
-- 有状态 client 组件不能只交 SSR 首屏快照：用 [client-hooks.ts](helpers/client-hooks.ts) 的 `mount()` 及其 `root.act()`/`root.setProps()` 覆盖 initial、同 id refresh、edit→revert、reset 与 open/close；协议见 [README.md](README.md)。
+- 有状态 client 组件不能只交 SSR 首屏快照：新测试优先用真 React 19 `renderToStaticMarkup` 结合纯 store 状态机测试或轻量局部驱动覆盖 initial、同 id refresh、edit→revert、reset、视角/页签切换与 open/close；[client-hooks.ts](helpers/client-hooks.ts) 导入数已被 `client-hooks-ratchet` 冻结在 `<= 12`，**严禁新增导入**，协议见 [README.md](README.md)。

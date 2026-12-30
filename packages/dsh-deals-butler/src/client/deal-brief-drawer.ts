@@ -340,9 +340,22 @@ export function createDealBriefDrawer(
       const rank = (ev: DealBoardEvidenceItem) => (ev.kind === 'document' ? 0 : ev.kind === 'snapshot' ? 2 : 1)
       return rank(a) - rank(b)
     })
-    const activeOriginalEv = originalEvId && originalDealRef.current === deal.id
-      ? sortedEvidences.find((ev) => ev.evidenceId === originalEvId) ?? sortedEvidences.find((ev) => ev.evidenceId) ?? null
-      : null
+    const activeOriginalEv: EvidenceItemWithMeta | null = (() => {
+      if (!originalEvId || originalDealRef.current !== deal.id) return null
+      const direct = sortedEvidences.find((ev) => ev.evidenceId === originalEvId)
+      if (direct) return direct
+      if (deal.remoteConflict?.remoteEvidenceId === originalEvId) {
+        return {
+          evidenceId: originalEvId,
+          kind: 'table',
+          file: deal.remoteConflict.remoteSource.label,
+          locator: '',
+          excerpt: deal.remoteConflict.conflictNote,
+          verified: deal.remoteConflict.remoteSource.verified,
+        }
+      }
+      return sortedEvidences.find((ev) => ev.evidenceId) ?? null
+    })()
     const originalFetch = useEvidence({
       evidenceId: activeOriginalEv?.evidenceId,
       asOf: data.asOf,
@@ -773,6 +786,48 @@ export function createDealBriefDrawer(
           h('div', { className: `dbt-v8-verdict-box ${toneClass}` },
             h('strong', null, headline),
           ),
+
+          // Side-by-side local vs cloud comparison (when cross-source discrepancy exists)
+          deal.remoteConflict
+            ? (() => {
+              const rc = deal.remoteConflict
+              const deltaAbs = rc.deltaCents < 0 ? -rc.deltaCents : rc.deltaCents
+              const deltaSign = rc.deltaCents > 0 ? '+' : (rc.deltaCents < 0 ? '-' : '')
+              return h('section', { className: 'dbt-v8-conflict-compare', 'data-testid': 'v8-drawer-conflict-compare' },
+                h('div', { className: 'dbt-v8-conflict-head' },
+                  h('strong', null, t('v8.drawerConflictTitle')),
+                  h(Badge, { tone: 'warn' }, `${t('v8.drawerConflictDeltaPrefix')} ${deltaSign}${formatCompactMoney(deltaAbs, missing, moneyStyle)}`),
+                ),
+                h('div', { className: 'dbt-v8-conflict-cols' },
+                  h('div', { className: `dbt-v8-conflict-col${rc.selectedSide === 'local' ? ' is-selected' : ''}` },
+                    h('span', { className: 'dbt-v8-conflict-label' }, isEn ? t('v8.localSourceLabel') : (rc.localSource.label || t('v8.localSourceLabel'))),
+                    h('strong', { className: 'dbt-tabular' }, formatCompactMoney(rc.localSource.amountCents, missing, moneyStyle)),
+                    h('span', { className: 'dbt-v8-conflict-meta' }, `${rc.localSource.stage ? localizeStageName(rc.localSource.stage, t) : '—'} · ${rc.localSource.updatedAt || '—'}`),
+                  ),
+                  h('div', { className: `dbt-v8-conflict-col${rc.selectedSide === 'remote' ? ' is-selected' : ''}` },
+                    h('span', { className: 'dbt-v8-conflict-label' },
+                      rc.remoteSource.label,
+                      rc.remoteSource.verified ? h(Badge, { tone: 'success' }, t('v8.remoteStripBadge')) : null,
+                    ),
+                    h('strong', { className: 'dbt-tabular' }, formatCompactMoney(rc.remoteSource.amountCents, missing, moneyStyle)),
+                    h('span', { className: 'dbt-v8-conflict-meta' }, `${rc.remoteSource.stage ? localizeStageName(rc.remoteSource.stage, t) : '—'} · ${rc.remoteSource.updatedAt || '—'}`),
+                  ),
+                ),
+                h('div', { className: 'dbt-v8-conflict-foot' },
+                  h('span', { className: 'dbt-detail-note' },
+                    rc.selectedSide === 'remote' ? t('v8.drawerConflictSelectedRemote') : t('v8.drawerConflictSelectedLocal')),
+                  rc.remoteEvidenceId
+                    ? h('button', {
+                      type: 'button',
+                      className: 'dbt-evidence-btn',
+                      'data-testid': 'v8-drawer-open-remote-ev',
+                      onClick: () => openOriginalInDrawer(rc.remoteEvidenceId ?? null),
+                    }, h(Icon, { name: 'doc', size: 14 }), t('v8.drawerOpenRemoteEvidence'))
+                    : null,
+                ),
+              )
+            })()
+            : null,
 
           // 3 plain facts
           h('div', { className: 'dbt-v8-facts-grid' },

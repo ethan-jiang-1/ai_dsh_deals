@@ -6,8 +6,8 @@
  * the module graph remains strictly acyclic).
  */
 import { createHash } from 'node:crypto'
-import { readFile, stat } from 'node:fs/promises'
-import { extname, isAbsolute, relative, resolve, sep } from 'node:path'
+import { lstat, readFile, stat } from 'node:fs/promises'
+import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import {
   TABLE_MONEY_FIELD_CODES,
   inferSourceCodeFromPath,
@@ -16,6 +16,13 @@ import {
   type EvidenceStructuredField,
   type SourceCode,
 } from '../../i18n-codes.ts'
+import {
+  MAX_REMOTE_CACHE_FILE_BYTES,
+  parseRemoteFrontmatter,
+  REMOTE_CACHE_L0_DIR,
+  REMOTE_CACHE_L1_DIR,
+  type RemoteProvenanceHeader,
+} from '../../remote-cache-core.ts'
 import { isPathInside, realpathIfExists } from '../../safe-path.ts'
 import { TABLE_SPECS, xlsxFileOf } from '../../table-specs.ts'
 import { MAX_SOURCE_BYTES, SNAPSHOT_DIR, VERIFIABLE_EXTENSIONS } from '../contract.ts'
@@ -39,6 +46,7 @@ export interface EvidenceLike {
   readonly columns?: readonly string[]
   readonly origin?: string
   readonly sourceType?: string
+  readonly provenanceHeader?: RemoteProvenanceHeader
   readonly evidenceId?: string
 }
 
@@ -124,12 +132,17 @@ interface EvidenceTableLike {
   readonly columnLetters?: readonly string[]
   readonly mappingApplied?: boolean
   readonly mappingColumns?: Readonly<Record<string, string | null>>
+  readonly remoteProvenanceHeader?: RemoteProvenanceHeader
 }
 
 interface EvidenceRecordLike {
   readonly rowNumber: number
   readonly raw: Readonly<Record<string, string>>
   readonly fields?: Readonly<Record<string, string>>
+  readonly origin?: 'local' | 'remote' | 'hybrid'
+  readonly sourceFile?: string
+  readonly remoteRowNumber?: number
+  readonly provenanceHeader?: RemoteProvenanceHeader
 }
 
 function parseWholeYuanOrDecimalToCents(raw: string): number | null {
@@ -151,7 +164,21 @@ export function tableEvidence(
   table: EvidenceTableLike,
   record: EvidenceRecordLike,
   options: { readonly columns?: readonly string[] } = {},
-) {
+): {
+  readonly kind: 'table' | 'remote-table'
+  readonly file: string
+  readonly sourceCode: SourceCode
+  readonly format?: string
+  readonly sheet?: string
+  readonly row?: number
+  readonly columns?: readonly string[]
+  readonly locator: string
+  readonly locatorMeta: EvidenceLocator
+  readonly structuredFields?: readonly EvidenceStructuredField[]
+  readonly excerpt: string
+  readonly verified: boolean
+  readonly provenanceHeader?: RemoteProvenanceHeader
+} {
   const headers = options.columns ?? Object.keys(record.raw)
   const specMap = TABLE_SPECS as Readonly<Record<string, { readonly fields: Readonly<Record<string, string>> }>>
   const spec = table.name !== undefined && Object.hasOwn(specMap, table.name) ? specMap[table.name] : undefined
@@ -218,6 +245,40 @@ export function tableEvidence(
   const sourceCode: SourceCode = table.name !== undefined
     ? sourceCodeFromTableName(table.name)
     : inferSourceCodeFromPath(table.file, 'table')
+  const effectiveFile = record.origin === 'remote' && typeof record.sourceFile === 'string'
+    ? record.sourceFile
+    : table.file
+  const isRemoteTable = record.origin === 'remote' || effectiveFile.startsWith(`${REMOTE_CACHE_L0_DIR}/`)
+  if (isRemoteTable) {
+    const prov: RemoteProvenanceHeader = record.provenanceHeader ?? table.remoteProvenanceHeader ?? {
+      providerLabel: '远端只读缓存',
+      fetchedAt: '',
+      readOnlyVerified: false,
+      untrustedExternal: true,
+    }
+    const remoteRow = record.remoteRowNumber ?? record.rowNumber
+    const remoteLocatorMeta: EvidenceLocator = {
+      kind: 'remote-excerpt',
+      file: effectiveFile,
+      provider: prov.providerLabel,
+      remoteKind: 'remote-table',
+      row: remoteRow,
+      ...(prov.sourceUri ? { sourceUri: prov.sourceUri } : {}),
+      ...(prov.fetchedAt ? { fetchedAt: prov.fetchedAt } : {}),
+    }
+    return {
+      kind: 'remote-table',
+      file: effectiveFile,
+      sourceCode,
+      row: remoteRow,
+      locator: `第 ${remoteRow} 行`,
+      locatorMeta: remoteLocatorMeta,
+      ...(structuredFields.length > 0 ? { structuredFields } : {}),
+      excerpt: clip(excerpt || '（该行无文字内容）'),
+      verified: true,
+      provenanceHeader: prov,
+    }
+  }
   return {
     kind: 'table',
     file: table.file,
@@ -313,7 +374,7 @@ export function snapshotEvidence(
 export async function readSourceFile(
   rootDir: string,
   file: string,
-  options: { readonly allowIntermediate?: boolean; readonly maxBytes?: number } = {},
+  options: { readonly allowIntermediate?: boolean; readonly maxBytes?: number; readonly preserveFrontmatter?: boolean } = {},
 ): Promise<ReadSourceFileResult> {
   const allowIntermediate = options.allowIntermediate === true
   const maxBytes = typeof options.maxBytes === 'number' && Number.isSafeInteger(options.maxBytes) && options.maxBytes > 0
@@ -354,8 +415,25 @@ export async function readSourceFile(
     || relativePath.startsWith(`${SNAPSHOT_DIR}/`))) {
     return { ok: false, reason: '来源文件是中间表或本地快照，不能作为原文证据' }
   }
-  if (!allowIntermediate && relativePath !== '原始资料' && !relativePath.startsWith('原始资料/')) {
+  const isRemoteL1 = relativePath.startsWith(`${REMOTE_CACHE_L1_DIR}/`)
+  if (!allowIntermediate && relativePath !== '原始资料' && !relativePath.startsWith('原始资料/') && !isRemoteL1) {
     return { ok: false, reason: '来源文件不在 原始资料/ 下，不能作为原文证据' }
+  }
+  if (isRemoteL1) {
+    // Reject symlinks on every segment under 缓存/L1/ using normalized relative path from root.
+    const segs = relative(root, target).split(sep).filter(Boolean)
+    let curSeg = root
+    for (const seg of segs) {
+      curSeg = join(curSeg, seg)
+      if (!isPathInside(root, curSeg)) return { ok: false, reason: '来源文件在数据目录之外' }
+      try {
+        if ((await lstat(curSeg)).isSymbolicLink()) {
+          return { ok: false, reason: '远端缓存目录不允许符号链接，已拒绝' }
+        }
+      } catch {
+        return { ok: false, reason: '原文文件不存在或无法访问' }
+      }
+    }
   }
   const ext = extname(real).toLowerCase()
   if (ext === '.pdf') {
@@ -375,16 +453,21 @@ export async function readSourceFile(
     return { ok: false, reason: '无法读取原文文件信息' }
   }
   if (!info.isFile()) return { ok: false, reason: '原文不是普通文件' }
-  if (info.size > maxBytes) {
-    return { ok: false, reason: `原文文件超过 ${Math.max(1, Math.round(maxBytes / 1024 / 1024))}MB，未读取` }
+  const effectiveMaxBytes = isRemoteL1 ? Math.min(maxBytes, MAX_REMOTE_CACHE_FILE_BYTES) : maxBytes
+  if (info.size > effectiveMaxBytes) {
+    return { ok: false, reason: `原文文件超过 ${Math.max(1, Math.round(effectiveMaxBytes / 1024 / 1024))}MB，未读取` }
   }
   try {
     const buffer = await readFile(real)
+    const rawUtf8 = buffer.toString('utf8').replace(/\r\n?/g, '\n')
+    const content = isRemoteL1 && options.preserveFrontmatter !== true
+      ? parseRemoteFrontmatter(rawUtf8).body
+      : rawUtf8
     return {
       ok: true,
       file: key,
       relativePath,
-      content: buffer.toString('utf8').replace(/\r\n?/g, '\n'),
+      content,
       meta: {
         file: key,
         kind: 'document',

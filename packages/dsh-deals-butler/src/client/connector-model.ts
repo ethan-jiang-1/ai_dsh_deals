@@ -23,7 +23,28 @@ import {
   generateGuardPolicyJson,
   isAiConciergeBlockedTool,
   isWriteVerbToolName,
+  type ReadonlyGuardPolicy,
 } from '../engine/guard-policy.ts'
+import {
+  fetchConnectorRuntime,
+  postConnectorCommit,
+  postConnectorMapping,
+  postConnectorPolicy,
+  postConnectorProbe,
+  postConnectorServers,
+  postConnectorSessionScope,
+  postConnectorSync,
+  postConnectorUndo,
+  type HostConnectorRuntimeSnapshot,
+  type HostHistorySummary,
+  type HostLiveToolView,
+  type HostManagedServerInput,
+  type HostManagedServerView,
+  type HostMutationResult,
+  type HostProbeBindingView,
+  type HostProbeResult,
+  type HostRemoteCacheMetaView,
+} from './connector-host-api.ts'
 import type {
   CockpitSeamExtensions,
   HeroCardMeta,
@@ -148,26 +169,6 @@ export interface ConnectorAccountSummary {
   readonly label?: string
 }
 
-export interface AiConciergeMessage {
-  id: string
-  role: 'assistant' | 'user'
-  text: string
-  ts: string
-}
-
-export interface AiProposalCard {
-  id: string
-  serverName: string
-  title: string
-  summary: string
-  readOnlyTools: string[]
-  blockedWriteTools: string[]
-  transport: 'streamable-http'
-  endpoint: string
-  credentialRef: string
-  status: 'pending' | 'applied'
-}
-
 export interface DryRunVerificationRow {
   contractId: string
   customer: string
@@ -178,12 +179,10 @@ export interface DryRunVerificationRow {
   outstandingPending?: boolean
 }
 
-export interface UndoStackEntry {
-  id: string
-  label: string
-  serverName: string
-  at: string
-  actionCode?: 'connected-yonyou-ro'
+export interface HostActionStatus {
+  readonly kind: 'ok' | 'err'
+  readonly action: 'probe' | 'commit' | 'sync' | 'mapping' | 'policy' | 'undo' | 'servers'
+  readonly code?: string
 }
 
 export interface RedTeamCase {
@@ -523,6 +522,10 @@ export interface AdvancedConfigDraft {
   mcpName: string
   mcpUrl: string
   mcpCred: string
+  wizardServerName?: string
+  wizardDisplayName?: string
+  wizardUrl?: string
+  wizardCredRef?: string
 }
 
 /** In-progress RulesStudio form draft. Kept in the connector store so switching
@@ -550,13 +553,9 @@ export interface ConnectorOverlayState {
   mapping: DataSourceMappingSpec
   aliases: EntityAliasEntry[]
   conflictPreference: 'prefer-newer-verified' | 'prefer-local'
-  aiMessages: AiConciergeMessage[]
   aiSecretError: string | null
   advancedDraft: AdvancedConfigDraft
   rulesDraft: RulesConfigDraft | null
-  pendingProposal: AiProposalCard | null
-  lastDryRunRows: DryRunVerificationRow[]
-  undoStack: UndoStackEntry[]
   vendorBriefVisible: boolean
   addFormError: string | null
   lastSyncedAt: string
@@ -569,6 +568,19 @@ export interface ConnectorOverlayState {
   hybridSources: HybridSourcesSummary | null
   probeStates: Record<string, McpProbeResult>
   accounts: Record<string, ConnectorAccountSummary>
+  hostRuntimeLoaded: boolean
+  hostManagedServers: HostManagedServerView[]
+  hostLiveTools: HostLiveToolView[]
+  hostQuarantinedServers: string[]
+  hostPolicy: ReadonlyGuardPolicy | null
+  hostMapping: Readonly<Record<string, unknown>> | null
+  hostRemoteCacheMeta: HostRemoteCacheMetaView | null
+  hostHistory: HostHistorySummary
+  hostActionPending: string | null
+  hostActionMessage: string | null
+  hostActionError: string | null
+  hostActionStatus: HostActionStatus | null
+  liveProbeResult: HostProbeResult | null
 }
 
 const DEFAULT_SAMPLE_HEADERS = ['项目编号', '单子叫啥', '金额（万元）', '进度', '客户名称']
@@ -694,25 +706,6 @@ export const OFFICIAL_CONNECTOR_CATALOG: readonly OfficialConnectorItem[] = Obje
   },
 ])
 
-function buildDemoYonyouProposal(t?: (k: string) => string): AiProposalCard {
-  const trOr = (key: string, fallback: string) => {
-    const val = typeof t === 'function' ? t(key) : ''
-    return val && val !== key ? val : fallback
-  }
-  return {
-    id: 'prop-yonyou-ro',
-    serverName: 'yonyou_fin',
-    title: trOr('bayAiProposalTitle', '配置向导示例 · 只读回款查询模板'),
-    summary: trOr('bayAiProposalSummary', '静态演示模板（未连接真实外部系统，也未调用实时大模型）：展示 3 项只读查询与写操作拦截清单，确认后仅以本地回款快照做界面预览。'),
-    readOnlyTools: ['query_receivables', 'list_invoices', 'get_ar_summary'],
-    blockedWriteTools: ['create_voucher', 'approve_payment', 'delete_entry'],
-    transport: 'streamable-http',
-    endpoint: 'https://fin-mcp.internal.example/mcp',
-    credentialRef: 'FIN_MCP_TOKEN',
-    status: 'pending',
-  }
-}
-
 function initialState(): ConnectorOverlayState {
   return {
     activeView: 'none',
@@ -731,20 +724,18 @@ function initialState(): ConnectorOverlayState {
       { alias: '上海江北国际机场', entityId: 'OPP-1101', confirmed: false },
     ],
     conflictPreference: 'prefer-newer-verified',
-    aiMessages: [
-      {
-        id: 'ai-welcome',
-        role: 'assistant',
-        text: '这是配置向导预览（演示样例）：不会调用实时大模型，也不读取群聊/邮件或连接真实外部系统。你可以在本地测试明文密钥拦截，并展开下方只读模板预览。',
-        ts: '',
-      },
-    ],
     aiSecretError: null,
-    advancedDraft: { aiInput: '', mcpName: '', mcpUrl: '', mcpCred: '' },
+    advancedDraft: {
+      aiInput: '',
+      mcpName: '',
+      mcpUrl: '',
+      mcpCred: '',
+      wizardServerName: 'sim_erp',
+      wizardDisplayName: '',
+      wizardUrl: 'http://127.0.0.1:4310/mcp',
+      wizardCredRef: '',
+    },
     rulesDraft: null,
-    pendingProposal: null,
-    lastDryRunRows: [],
-    undoStack: [],
     vendorBriefVisible: false,
     addFormError: null,
     lastSyncedAt: '',
@@ -757,6 +748,19 @@ function initialState(): ConnectorOverlayState {
     hybridSources: null,
     probeStates: {},
     accounts: {},
+    hostRuntimeLoaded: false,
+    hostManagedServers: [],
+    hostLiveTools: [],
+    hostQuarantinedServers: [],
+    hostPolicy: null,
+    hostMapping: null,
+    hostRemoteCacheMeta: null,
+    hostHistory: { canUndo: false, historyCount: 0, lastSavedAt: null },
+    hostActionPending: null,
+    hostActionMessage: null,
+    hostActionError: null,
+    hostActionStatus: null,
+    liveProbeResult: null,
   }
 }
 
@@ -849,30 +853,79 @@ export function buildFirewallEvaluation(state: ConnectorOverlayState) {
     }]
 
   const allAllowed: string[] = []
-  const toolRows: Array<{ server: string; qualified: string; rawName: string; allowed: boolean; reason: string | null }> = []
-  for (const s of serverEntries) {
-    for (const tool of s.tools) {
-      const qualified = `mcp__${s.serverName}__${tool.name}`
-      if (!isWriteVerbToolName(tool.name)) {
-        allAllowed.push(qualified)
+  const toolRows: Array<{
+    server: string
+    qualified: string
+    rawName: string
+    allowed: boolean
+    reason: string | null
+    liveHash?: string
+    driftDetected?: boolean
+  }> = []
+  const useLiveHostTools = Array.isArray(state.hostLiveTools) && state.hostLiveTools.length > 0
+  let policyJson: string
+  let activePolicy: ReadonlyGuardPolicy
+  if (useLiveHostTools) {
+    const quarantinedSet = new Set(state.hostQuarantinedServers)
+    const hashes: Record<string, string> = Object.create(null)
+    const resourceServers = new Set<string>()
+    for (const t of state.hostLiveTools) {
+      if (t.readOnly && !isWriteVerbToolName(t.rawName) && !quarantinedSet.has(t.serverName)) {
+        allAllowed.push(t.qualifiedName)
+        hashes[t.qualifiedName] = t.liveHash
+        resourceServers.add(t.serverName)
       }
     }
-  }
-  // The client only sees probe tool names (no real descriptions/parameters), so it cannot
-  // compute a real toolCatalogHash. Ship an empty map (no fake pins) instead of hashes that
-  // would deny the very tools this policy allowlists.
-  const policyRes = generateGuardPolicyJson({
-    allowedMcpTools: allAllowed,
-    allowedMcpResourceServers: serverEntries.map((s) => s.serverName),
-    maxInstructionBytes: 1,
-  })
-  const activePolicy = policyRes.ok ? policyRes.policy : { allowedMcpTools: [], allowedMcpResourceServers: [] }
-  for (const s of serverEntries) {
-    for (const tool of s.tools) {
-      const qualified = `mcp__${s.serverName}__${tool.name}`
-      const decision = evaluateGuardDecision(qualified, {}, activePolicy)
-      toolRows.push({ server: s.serverName, qualified, rawName: tool.name, allowed: decision === null, reason: decision })
+    const basePolicy: ReadonlyGuardPolicy = state.hostPolicy ?? {
+      allowedMcpTools: allAllowed,
+      allowedMcpResourceServers: [...resourceServers],
+      toolCatalogHashes: hashes,
+      requireToolCatalogHash: true,
+      maxInstructionBytes: 1,
     }
+    activePolicy = basePolicy
+    for (const t of state.hostLiveTools) {
+      const decision = evaluateGuardDecision(t.qualifiedName, {}, activePolicy, {
+        liveToolHash: t.liveHash,
+        quarantinedServers: [...quarantinedSet],
+      })
+      toolRows.push({
+        server: t.serverName,
+        qualified: t.qualifiedName,
+        rawName: t.rawName,
+        allowed: decision === null && !t.driftDetected,
+        reason: decision,
+        liveHash: t.liveHash,
+        driftDetected: t.driftDetected,
+      })
+    }
+    policyJson = `${JSON.stringify(activePolicy, null, 2)}\n`
+  } else {
+    for (const s of serverEntries) {
+      for (const tool of s.tools) {
+        const qualified = `mcp__${s.serverName}__${tool.name}`
+        if (!isWriteVerbToolName(tool.name)) {
+          allAllowed.push(qualified)
+        }
+      }
+    }
+    // The client only sees probe tool names (no real descriptions/parameters), so it cannot
+    // compute a real toolCatalogHash. Ship an empty map (no fake pins) instead of hashes that
+    // would deny the very tools this policy allowlists.
+    const policyRes = generateGuardPolicyJson({
+      allowedMcpTools: allAllowed,
+      allowedMcpResourceServers: serverEntries.map((s) => s.serverName),
+      maxInstructionBytes: 1,
+    })
+    activePolicy = policyRes.ok ? policyRes.policy : { allowedMcpTools: [], allowedMcpResourceServers: [] }
+    for (const s of serverEntries) {
+      for (const tool of s.tools) {
+        const qualified = `mcp__${s.serverName}__${tool.name}`
+        const decision = evaluateGuardDecision(qualified, {}, activePolicy)
+        toolRows.push({ server: s.serverName, qualified, rawName: tool.name, allowed: decision === null, reason: decision })
+      }
+    }
+    policyJson = policyRes.ok ? `${JSON.stringify({ ...policyRes.policy, toolCatalogHashes: {} }, null, 2)}\n` : `// ${policyRes.reason}`
   }
 
   const firstAllowed = allAllowed[0] ?? 'mcp__crm_ro__query_deals'
@@ -943,7 +996,7 @@ export function buildFirewallEvaluation(state: ConnectorOverlayState) {
   return {
     toolRows,
     redTeamCases,
-    policyJson: policyRes.ok ? `${JSON.stringify({ ...policyRes.policy, toolCatalogHashes: {} }, null, 2)}\n` : `// ${policyRes.reason}`,
+    policyJson,
     overlayYaml: yamlRes.ok ? yamlRes.yaml : `# ${yamlRes.reason}`,
   }
 }
@@ -1028,12 +1081,17 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
     for (const listener of listeners) listener()
   }
 
-  function isSourceEnabledForTurn(s: ConnectorOverlayState, id: string): boolean {
+  function isSourceEnabledForTurn(s: ConnectorOverlayState, id: string, sessionId?: string): boolean {
     const off = s.official.find((c) => c.id === id)
-    if (off) return off.enabledForTurn
-    const cus = s.custom.find((c) => c.id === id)
-    if (cus) return cus.enabledForTurn
-    return true
+    const cur = off ?? s.custom.find((c) => c.id === id)
+    if (!cur) return true
+    if (cur.phase !== 'connected') return false
+    const sid = typeof sessionId === 'string' && sessionId.trim() !== '' ? sessionId.trim() : null
+    if (sid !== null) {
+      const excluded = sessionExclusionsBySession.get(sid)
+      if (excluded) return !excluded.has(id)
+    }
+    return cur.enabledForTurn
   }
 
   function activeExtraSources(s: ConnectorOverlayState, t: (k: string) => string): LedgerSourceSummary[] {
@@ -1083,8 +1141,9 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
             ? `${t('offlineCachePaused')} · ${s.lastSyncedAt}`
             : t('readonlyShort'),
           checked: !s.offlineMode && src.status !== 'expired' && isSourceEnabledForTurn(s, src.id),
+          isCheckedForSession: (sessionId?: string) => !s.offlineMode && src.status !== 'expired' && isSourceEnabledForTurn(s, src.id, sessionId),
           disabled: s.offlineMode || src.status === 'expired',
-          onSelect: () => api.toggleSourceForTurn(src.id),
+          onSelect: (sessionId?: string) => api.toggleSourceForTurn(src.id, sessionId),
         })),
         footerAction: {
           label: t('menuAddMoreSources'),
@@ -1132,6 +1191,7 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
         : null,
       onOpenCommonIntake: () => api.openCommonIntake(),
       onOpenConfigBay: () => api.openConfigBay('ai'),
+      onSessionViewed: (sessionId: string) => api.ensureSessionScopeHydrated(sessionId),
     }
   }
 
@@ -1209,6 +1269,7 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
           settingsDataSourcesEntry: null,
           onOpenCommonIntake: null,
           onOpenConfigBay: null,
+          onSessionViewed: null,
         })
         return
       }
@@ -1220,6 +1281,11 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
 
   // Per-question source toggles survive runtime syncs (they are user intent, not remote state).
   const sourceToggleOverrides = new Map<string, boolean>()
+  // Per-session exclusions isolate Session A from Session B (never leak across sessions).
+  const sessionExclusionsBySession = new Map<string, Set<string>>()
+  const hydratedSessionScopes = new Set<string>()
+  const inFlightSessionHydrations = new Set<string>()
+  let hostRuntimeEpoch = 0
   // Bumped by any local official-connector toggle so an in-flight listBundles cannot clobber it.
   let officialEpoch = 0
   // BUG-402: mutation errors written while a sync is in flight must not be wiped by its live settle.
@@ -1234,6 +1300,9 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
   let customServerEpoch = 0
   function forgetCustomServer(id: string): ConnectorOverlayState {
     sourceToggleOverrides.delete(id)
+    for (const excluded of sessionExclusionsBySession.values()) {
+      excluded.delete(id)
+    }
     customServerEpoch += 1
     const removedServerName = state.custom.find((item) => item.id === id)?.serverName
     if (removedServerName === undefined) return state
@@ -1292,6 +1361,128 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
       try { ctrl?.abort() } catch { /* noop */ }
       try { iterable?.dispose?.() } catch { /* noop */ }
       try { void iter.return?.() } catch { /* noop */ }
+    }
+  }
+
+  let onHostLedgerMutated: (() => void) | null = null
+
+  function isValidMappingSpec(raw: unknown): raw is DataSourceMappingSpec {
+    const rec = asUnknownRecord(raw)
+    if (!rec) return false
+    return (rec.unit === 'wan' || rec.unit === 'yuan')
+      && asUnknownRecord(rec.fields) !== null
+      && typeof rec.sourceId === 'string'
+  }
+
+  function applyHostRuntimeSnapshot(runtime: HostConnectorRuntimeSnapshot, sessionId?: string): void {
+    const prevManagedNames = new Set(state.hostManagedServers.map((s) => s.serverName))
+    const nextManagedNames = new Set(runtime.servers.map((s) => s.serverName))
+    const sid = typeof sessionId === 'string' && sessionId.trim() !== '' ? sessionId.trim() : null
+    if (sid !== null) {
+      sessionExclusionsBySession.set(
+        sid,
+        new Set(runtime.sessionExcludedServers.map((name) => `custom-${name}`)),
+      )
+      hydratedSessionScopes.add(sid)
+    } else {
+      for (const excluded of sessionExclusionsBySession.values()) {
+        for (const itemId of [...excluded]) {
+          if (itemId.startsWith('custom-')) {
+            const srvName = itemId.slice('custom-'.length)
+            if (prevManagedNames.has(srvName) && !nextManagedNames.has(srvName)) {
+              excluded.delete(itemId)
+            }
+          }
+        }
+      }
+    }
+    const toolsByServer = new Map<string, Array<{ name: string; description: string }>>()
+    for (const tool of runtime.liveTools) {
+      const list = toolsByServer.get(tool.serverName) ?? []
+      list.push({ name: tool.rawName, description: tool.description })
+      toolsByServer.set(tool.serverName, list)
+    }
+    const managedCustom: CustomMcpItem[] = runtime.servers.map((srv): CustomMcpItem => {
+      const itemId = `custom-${srv.serverName}`
+      const tools = toolsByServer.get(srv.serverName) ?? []
+      const base: CustomMcpBase = {
+        id: itemId,
+        serverName: srv.serverName,
+        displayName: srv.displayName || srv.serverName,
+        inherited: false,
+        tools,
+      }
+      const transportPart: CustomMcpTransport = {
+        transport: 'streamable-http',
+        url: srv.url,
+        ...(srv.credentialRef ? { credentialRef: srv.credentialRef } : {}),
+      }
+      if (!srv.enabled || srv.status === 'disabled') {
+        return { ...base, ...transportPart, enabled: false, phase: 'disconnected', enabledForTurn: false, ...(srv.error ? { error: srv.error } : {}) }
+      }
+      if (srv.status === 'failed' || srv.status === 'quarantined') {
+        return { ...base, ...transportPart, enabled: true, phase: 'failed', enabledForTurn: false, ...(srv.error ? { error: srv.error } : {}) }
+      }
+      if (srv.status === 'waiting-credentials' || srv.status === 'waiting-authorization') {
+        return { ...base, ...transportPart, enabled: true, phase: 'expired', enabledForTurn: false, ...(srv.error ? { error: srv.error } : {}) }
+      }
+      if (srv.status === 'connected') {
+        const override = sourceToggleOverrides.has(itemId)
+          ? sourceToggleOverrides.get(itemId) === true
+          : true
+        return { ...base, ...transportPart, enabled: true, phase: 'connected', enabledForTurn: override }
+      }
+      if (srv.status === 'connecting' || srv.status === 'reconnecting') {
+        return { ...base, ...transportPart, enabled: true, phase: 'connecting', enabledForTurn: false, ...(srv.error ? { error: srv.error } : {}) }
+      }
+      return { ...base, ...transportPart, enabled: true, phase: 'disconnected', enabledForTurn: false, ...(srv.error ? { error: srv.error } : {}) }
+    })
+    const retainedCustom = state.custom.filter((item) => !prevManagedNames.has(item.serverName) && !nextManagedNames.has(item.serverName))
+    const rawMap = runtime.mapping
+    let nextMapping = state.mapping
+    let nextAliases = state.aliases
+    let nextConflictPref = state.conflictPreference
+    let nextUnitConfirmed = state.unitConfirmed
+    if (isValidMappingSpec(rawMap)) {
+      nextMapping = rawMap
+      if (!unitConfirmedByUser) nextUnitConfirmed = rawMap.unit
+    }
+    if (rawMap && Array.isArray(rawMap.aliases)) {
+      const parsedAliases: EntityAliasEntry[] = []
+      for (const entry of rawMap.aliases) {
+        const rec = asUnknownRecord(entry)
+        if (rec && typeof rec.alias === 'string' && typeof rec.entityId === 'string') {
+          parsedAliases.push({
+            alias: rec.alias,
+            entityId: rec.entityId,
+            confirmed: rec.confirmed === true,
+          })
+        }
+      }
+      if (parsedAliases.length > 0) nextAliases = parsedAliases
+    }
+    if (rawMap && (rawMap.conflictPreference === 'prefer-newer-verified' || rawMap.conflictPreference === 'prefer-local')) {
+      nextConflictPref = rawMap.conflictPreference
+    }
+    const nextSyncedAt = typeof runtime.remoteCacheMeta?.fetchedAt === 'string' && runtime.remoteCacheMeta.fetchedAt.trim() !== ''
+      ? runtime.remoteCacheMeta.fetchedAt.trim()
+      : state.lastSyncedAt
+    state = {
+      ...state,
+      hostRuntimeLoaded: true,
+      hostManagedServers: [...runtime.servers],
+      hostLiveTools: [...runtime.liveTools],
+      hostQuarantinedServers: [...runtime.quarantinedServers],
+      hostPolicy: runtime.policy,
+      hostMapping: runtime.mapping,
+      hostRemoteCacheMeta: runtime.remoteCacheMeta,
+      hostHistory: runtime.history,
+      custom: [...retainedCustom, ...managedCustom],
+      mapping: nextMapping,
+      aliases: nextAliases,
+      conflictPreference: nextConflictPref,
+      unitConfirmed: nextUnitConfirmed,
+      lastSyncedAt: nextSyncedAt,
     }
   }
 
@@ -1454,42 +1645,6 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
     },
     bindTranslator(t: (k: string) => string) {
       currentT = t
-      const trOr = (key: string, fallback: string) => {
-        const val = t(key)
-        return val && val !== key ? val : fallback
-      }
-      const nextWelcome = trOr('bayAiWelcome', '')
-      const nextPropTitle = trOr('bayAiProposalTitle', '')
-      const nextPropSummary = trOr('bayAiProposalSummary', '')
-      let changed = false
-      let nextAiMessages = state.aiMessages
-      if (nextWelcome) {
-        nextAiMessages = state.aiMessages.map((m) => {
-          if (m.id === 'ai-welcome' && m.text !== nextWelcome) {
-            changed = true
-            return { ...m, text: nextWelcome }
-          }
-          return m
-        })
-      }
-      let nextPendingProposal = state.pendingProposal
-      if (state.pendingProposal && state.pendingProposal.id === 'prop-yonyou-ro') {
-        const title = nextPropTitle || state.pendingProposal.title
-        const summary = nextPropSummary || state.pendingProposal.summary
-        if (title !== state.pendingProposal.title || summary !== state.pendingProposal.summary) {
-          changed = true
-          nextPendingProposal = { ...state.pendingProposal, title, summary }
-        }
-      }
-      if (changed) {
-        state = {
-          ...state,
-          aiMessages: nextAiMessages,
-          pendingProposal: nextPendingProposal,
-        }
-        emit()
-        return
-      }
       syncSeamExtensions(true)
     },
     syncWithShell() {
@@ -1983,6 +2138,75 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
         }
       }
 
+      // If Host managed connector routes are live (e.g. `pnpm start` standalone without
+      // `dsh-client-ui-connectors`), persist via owner-only `/deals-butler/connector-servers`.
+      if (state.hostRuntimeLoaded) {
+        if (state.hostActionPending) {
+          return { ok: false, reason: `Action "${state.hostActionPending}" is already running` }
+        }
+        const nextServers: HostManagedServerInput[] = [
+          ...state.hostManagedServers.map((s) => ({
+            serverName: s.serverName,
+            displayName: s.displayName,
+            transport: s.transport,
+            url: s.url,
+            ...(s.headerName ? { headerName: s.headerName } : {}),
+            ...(s.credentialRef ? { credentialRef: s.credentialRef } : {}),
+            enabled: s.enabled,
+          })),
+          {
+            serverName,
+            displayName: serverName,
+            transport: 'streamable-http',
+            url: parsedUrl.toString(),
+            ...(credRef ? { credentialRef: credRef } : {}),
+            enabled: true,
+          },
+        ]
+        hostRuntimeEpoch += 1
+        state = { ...state, hostActionPending: 'servers', hostActionError: null, hostActionStatus: null }
+        emit()
+        try {
+          const saved = await postConnectorServers(nextServers)
+          hostRuntimeEpoch += 1
+          if (!saved.ok) {
+            const reason = saved.message ?? 'save managed servers failed'
+            state = {
+              ...state,
+              hostActionPending: null,
+              addFormError: reason,
+              hostActionError: reason,
+              hostActionStatus: { kind: 'err', action: 'servers', ...(saved.code ? { code: saved.code } : {}) },
+            }
+            emit()
+            return { ok: false, reason }
+          }
+          if (saved.runtime) applyHostRuntimeSnapshot(saved.runtime)
+          state = {
+            ...state,
+            hostActionPending: null,
+            addFormError: null,
+            hostActionError: null,
+            hostActionMessage: saved.message ?? null,
+            hostActionStatus: { kind: 'ok', action: 'servers' },
+          }
+          emit()
+          onHostLedgerMutated?.()
+          return { ok: true }
+        } catch (err) {
+          const reason = normalizeRpcErrorMessage(err)
+          state = {
+            ...state,
+            hostActionPending: null,
+            addFormError: reason,
+            hostActionError: reason,
+            hostActionStatus: { kind: 'err', action: 'servers' },
+          }
+          emit()
+          return { ok: false, reason }
+        }
+      }
+
       // Inside a live DSH harness where pluginManager is mounted but connectors bundle is off:
       // never silently fake-save in memory! Tell the user to enable the connectors service first.
       if (remoteServices.pluginManager) {
@@ -2041,6 +2265,60 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
           return { ok: false, reason }
         }
       }
+      if (state.hostRuntimeLoaded && state.hostManagedServers.some((s) => `custom-${s.serverName}` === id)) {
+        if (state.hostActionPending) {
+          return { ok: false, reason: `Action "${state.hostActionPending}" is already running` }
+        }
+        const nextServers: HostManagedServerInput[] = state.hostManagedServers.map((s) => ({
+          serverName: s.serverName,
+          displayName: s.displayName,
+          transport: s.transport,
+          url: s.url,
+          ...(s.headerName ? { headerName: s.headerName } : {}),
+          ...(s.credentialRef ? { credentialRef: s.credentialRef } : {}),
+          enabled: `custom-${s.serverName}` === id ? enabled : s.enabled,
+        }))
+        hostRuntimeEpoch += 1
+        state = { ...state, hostActionPending: 'servers', hostActionError: null, hostActionStatus: null }
+        emit()
+        try {
+          const saved = await postConnectorServers(nextServers)
+          hostRuntimeEpoch += 1
+          if (!saved.ok) {
+            const reason = saved.message ?? 'toggle managed server failed'
+            state = {
+              ...state,
+              hostActionPending: null,
+              hostActionError: reason,
+              hostActionStatus: { kind: 'err', action: 'servers', ...(saved.code ? { code: saved.code } : {}) },
+            }
+            emit()
+            return { ok: false, reason }
+          }
+          sourceToggleOverrides.delete(id)
+          if (saved.runtime) applyHostRuntimeSnapshot(saved.runtime)
+          state = {
+            ...state,
+            hostActionPending: null,
+            hostActionError: null,
+            hostActionMessage: saved.message ?? null,
+            hostActionStatus: { kind: 'ok', action: 'servers' },
+          }
+          emit()
+          onHostLedgerMutated?.()
+          return { ok: true }
+        } catch (err) {
+          const reason = normalizeRpcErrorMessage(err)
+          state = {
+            ...state,
+            hostActionPending: null,
+            hostActionError: reason,
+            hostActionStatus: { kind: 'err', action: 'servers' },
+          }
+          emit()
+          return { ok: false, reason }
+        }
+      }
       if (remoteServices.pluginManager) {
         const reason = '当前尚未启用 DSH 连接器服务，请先启用后再切换自定义 MCP 状态。'
         state = applyRpcError(reason)
@@ -2088,6 +2366,62 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
         } catch (err) {
           const reason = normalizeRpcErrorMessage(err)
           state = applyRpcError(reason)
+          emit()
+          return { ok: false, reason }
+        }
+      }
+      if (state.hostRuntimeLoaded && state.hostManagedServers.some((s) => `custom-${s.serverName}` === id)) {
+        if (state.hostActionPending) {
+          return { ok: false, reason: `Action "${state.hostActionPending}" is already running` }
+        }
+        const nextServers: HostManagedServerInput[] = state.hostManagedServers
+          .filter((s) => `custom-${s.serverName}` !== id)
+          .map((s) => ({
+            serverName: s.serverName,
+            displayName: s.displayName,
+            transport: s.transport,
+            url: s.url,
+            ...(s.headerName ? { headerName: s.headerName } : {}),
+            ...(s.credentialRef ? { credentialRef: s.credentialRef } : {}),
+            enabled: s.enabled,
+          }))
+        hostRuntimeEpoch += 1
+        state = { ...state, hostActionPending: 'servers', hostActionError: null, hostActionStatus: null }
+        emit()
+        try {
+          const saved = await postConnectorServers(nextServers)
+          hostRuntimeEpoch += 1
+          if (!saved.ok) {
+            const reason = saved.message ?? 'remove managed server failed'
+            state = {
+              ...state,
+              hostActionPending: null,
+              hostActionError: reason,
+              hostActionStatus: { kind: 'err', action: 'servers', ...(saved.code ? { code: saved.code } : {}) },
+            }
+            emit()
+            return { ok: false, reason }
+          }
+          state = forgetCustomServer(id)
+          if (saved.runtime) applyHostRuntimeSnapshot(saved.runtime)
+          state = {
+            ...state,
+            hostActionPending: null,
+            hostActionError: null,
+            hostActionMessage: saved.message ?? null,
+            hostActionStatus: { kind: 'ok', action: 'servers' },
+          }
+          emit()
+          onHostLedgerMutated?.()
+          return { ok: true }
+        } catch (err) {
+          const reason = normalizeRpcErrorMessage(err)
+          state = {
+            ...state,
+            hostActionPending: null,
+            hostActionError: reason,
+            hostActionStatus: { kind: 'err', action: 'servers' },
+          }
           emit()
           return { ok: false, reason }
         }
@@ -2158,11 +2492,434 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
         try { boundLayout.selectPanel(CONFIG_HUB_PANEL_ID) } catch { /* noop */ }
       }
       api.ensureRemoteSynced()
+      if (state.hostRuntimeLoaded && !state.hostActionPending && typeof fetch === 'function') {
+        void api.syncHostConnectorRuntime()
+      }
     },
     ensureRemoteSynced() {
       if (state.rpcStatus === 'idle' && (remoteServices.pluginManager || remoteServices.connectors)) {
         void api.syncRemoteRuntime()
       }
+      if (!state.hostRuntimeLoaded && typeof fetch === 'function') {
+        void api.syncHostConnectorRuntime()
+      }
+    },
+    setOnHostLedgerMutated(cb: (() => void) | null) {
+      onHostLedgerMutated = cb
+    },
+    ensureSessionScopeHydrated(sessionId: string) {
+      const sid = String(sessionId ?? '').trim()
+      if (
+        !sid
+        || !state.hostRuntimeLoaded
+        || state.hostManagedServers.length === 0
+        || hydratedSessionScopes.has(sid)
+        || inFlightSessionHydrations.has(sid)
+        || typeof fetch !== 'function'
+      ) {
+        return
+      }
+      inFlightSessionHydrations.add(sid)
+      void api.syncHostConnectorRuntime(sid).finally(() => {
+        inFlightSessionHydrations.delete(sid)
+      })
+    },
+    async syncHostConnectorRuntime(sessionId?: string): Promise<boolean> {
+      const myEpoch = ++hostRuntimeEpoch
+      const res = await fetchConnectorRuntime(sessionId)
+      if (!res.ok || myEpoch !== hostRuntimeEpoch) return false
+      applyHostRuntimeSnapshot(res.runtime, sessionId)
+      emit()
+      return true
+    },
+    async probeWizardEndpoint(input: {
+      readonly serverName: string
+      readonly displayName?: string
+      readonly url: string
+      readonly headerName?: string
+      readonly credentialRef?: string
+    }): Promise<HostProbeResult> {
+      if (state.hostActionPending) {
+        return { ok: false, code: 'ACTION_IN_FLIGHT', message: `Action "${state.hostActionPending}" is already running` }
+      }
+      const serverName = String(input.serverName ?? '').trim()
+      const displayName = String(input.displayName ?? '').trim()
+      const url = String(input.url ?? '').trim()
+      const credentialRef = String(input.credentialRef ?? '').trim()
+      if (detectPlaintextSecret(serverName) || detectPlaintextSecret(displayName) || detectPlaintextSecret(url) || detectPlaintextSecret(credentialRef)) {
+        const msg = isEnglishTranslator(currentT)
+          ? 'Blocked a possible plaintext secret locally (0 bytes sent). Enter only a credential variable name.'
+          : '已在本地拦下疑似明文密钥（零字节发出），请仅填写安全凭据变量名。'
+        const blocked: HostProbeResult = { ok: false, code: 'PLAINTEXT_SECRET', message: msg }
+        state = {
+          ...state,
+          aiSecretError: msg,
+          liveProbeResult: blocked,
+          hostActionError: msg,
+          hostActionMessage: null,
+          hostActionStatus: { kind: 'err', action: 'probe', code: 'PLAINTEXT_SECRET' },
+        }
+        emit()
+        return blocked
+      }
+      state = {
+        ...state,
+        aiSecretError: null,
+        hostActionPending: 'probe',
+        hostActionError: null,
+        hostActionMessage: null,
+        hostActionStatus: null,
+        advancedDraft: {
+          ...state.advancedDraft,
+          wizardServerName: serverName,
+          wizardDisplayName: displayName,
+          wizardUrl: url,
+          wizardCredRef: credentialRef,
+        },
+      }
+      emit()
+      try {
+        const res = await postConnectorProbe({
+          serverName,
+          ...(displayName ? { displayName } : {}),
+          url,
+          ...(input.headerName ? { headerName: input.headerName } : {}),
+          ...(credentialRef ? { credentialRef } : {}),
+        })
+        state = {
+          ...state,
+          hostActionPending: null,
+          liveProbeResult: res,
+          ...(res.ok && res.mappingDraft ? { mapping: res.mappingDraft } : {}),
+          hostActionError: res.ok ? null : (res.message ?? 'Probe failed'),
+          hostActionStatus: res.ok
+            ? { kind: 'ok', action: 'probe' }
+            : { kind: 'err', action: 'probe', ...(res.code ? { code: res.code } : {}) },
+        }
+        emit()
+        return res
+      } catch (err) {
+        const msg = normalizeRpcErrorMessage(err)
+        const failed: HostProbeResult = { ok: false, code: 'NETWORK_ERROR', message: msg }
+        state = {
+          ...state,
+          hostActionPending: null,
+          liveProbeResult: failed,
+          hostActionError: msg,
+          hostActionStatus: { kind: 'err', action: 'probe', code: 'NETWORK_ERROR' },
+        }
+        emit()
+        return failed
+      }
+    },
+    async commitWizardLive(overrides?: {
+      readonly serverName?: string
+      readonly displayName?: string
+      readonly url?: string
+      readonly credentialRef?: string
+    }): Promise<HostMutationResult> {
+      if (state.hostActionPending) {
+        return { ok: false, code: 'ACTION_IN_FLIGHT', message: `Action "${state.hostActionPending}" is already running` }
+      }
+      const probe = state.liveProbeResult
+      const serverName = String(overrides?.serverName ?? probe?.serverName ?? state.advancedDraft.wizardServerName ?? '').trim()
+      const displayName = String(overrides?.displayName ?? probe?.displayName ?? state.advancedDraft.wizardDisplayName ?? serverName).trim()
+      const url = String(overrides?.url ?? probe?.url ?? state.advancedDraft.wizardUrl ?? '').trim()
+      const credentialRef = String(overrides?.credentialRef ?? state.advancedDraft.wizardCredRef ?? '').trim()
+      if (!probe || !probe.ok || serverName === '' || url === '') {
+        const msg = isEnglishTranslator(currentT)
+          ? 'Probe the read-only endpoint first before activating.'
+          : '请先完成只读连接试探，确认工具清单与样本预览后再一键生效。'
+        state = {
+          ...state,
+          hostActionError: msg,
+          hostActionMessage: null,
+          hostActionStatus: { kind: 'err', action: 'commit', code: 'PROBE_REQUIRED' },
+        }
+        emit()
+        return { ok: false, code: 'PROBE_REQUIRED', message: msg }
+      }
+      if (probe.dryRunAlert) {
+        state = {
+          ...state,
+          hostActionError: probe.dryRunAlert.message,
+          hostActionMessage: null,
+          hostActionStatus: { kind: 'err', action: 'commit', code: probe.dryRunAlert.code },
+        }
+        emit()
+        return { ok: false, code: probe.dryRunAlert.code, message: probe.dryRunAlert.message }
+      }
+      const allowedTools: string[] = []
+      const hashes: Record<string, string> = Object.create(null)
+      for (const tool of probe.readTools ?? []) {
+        if (!isWriteVerbToolName(tool.rawName)) {
+          allowedTools.push(tool.qualifiedName)
+          if (typeof tool.hash === 'string' && /^[0-9a-f]{64}$/.test(tool.hash)) {
+            hashes[tool.qualifiedName] = tool.hash
+          }
+        }
+      }
+      const existingPolicy = state.hostPolicy
+      const mergedAllowed = Array.from(new Set([...(existingPolicy?.allowedMcpTools ?? []), ...allowedTools]))
+      const mergedResServers = Array.from(new Set([...(existingPolicy?.allowedMcpResourceServers ?? []), serverName]))
+      const mergedHashes: Record<string, string> = Object.assign(Object.create(null), existingPolicy?.toolCatalogHashes ?? {}, hashes)
+      const policy: ReadonlyGuardPolicy = {
+        allowedMcpTools: mergedAllowed,
+        allowedMcpResourceServers: mergedResServers,
+        toolCatalogHashes: mergedHashes,
+        requireToolCatalogHash: true,
+        maxInstructionBytes: 1,
+      }
+      const baseMapping = probe.mappingDraft ?? state.mapping
+      const mappingPayload: Record<string, unknown> = {
+        ...baseMapping,
+        sourceId: serverName,
+        sourceLabel: displayName || serverName,
+        bindings: probe.bindings ?? [],
+        aliases: state.aliases,
+        conflictPreference: state.conflictPreference,
+      }
+      hostRuntimeEpoch += 1
+      state = { ...state, hostActionPending: 'commit', hostActionError: null, hostActionMessage: null, hostActionStatus: null }
+      emit()
+      try {
+        const res = await postConnectorCommit({
+          server: {
+            serverName,
+            displayName: displayName || serverName,
+            transport: 'streamable-http',
+            url,
+            ...(credentialRef ? { credentialRef } : {}),
+            enabled: true,
+          },
+          policy,
+          mapping: mappingPayload,
+          runSync: true,
+        })
+        hostRuntimeEpoch += 1
+        if (res.ok && res.runtime) {
+          applyHostRuntimeSnapshot(res.runtime)
+        }
+        state = {
+          ...state,
+          hostActionPending: null,
+          hostActionMessage: res.ok ? (res.message ?? null) : null,
+          hostActionError: res.ok ? null : (res.message ?? 'Commit failed'),
+          hostActionStatus: res.ok
+            ? { kind: 'ok', action: 'commit' }
+            : { kind: 'err', action: 'commit', ...(res.code ? { code: res.code } : {}) },
+        }
+        emit()
+        if (res.ok) onHostLedgerMutated?.()
+        return res
+      } catch (err) {
+        const msg = normalizeRpcErrorMessage(err)
+        state = {
+          ...state,
+          hostActionPending: null,
+          hostActionError: msg,
+          hostActionStatus: { kind: 'err', action: 'commit', code: 'NETWORK_ERROR' },
+        }
+        emit()
+        return { ok: false, code: 'NETWORK_ERROR', message: msg }
+      }
+    },
+    async syncManagedDataLive(serverName?: string): Promise<HostMutationResult> {
+      if (state.hostActionPending) {
+        return { ok: false, code: 'ACTION_IN_FLIGHT', message: `Action "${state.hostActionPending}" is already running` }
+      }
+      hostRuntimeEpoch += 1
+      state = { ...state, hostActionPending: 'sync', hostActionError: null, hostActionMessage: null, hostActionStatus: null }
+      emit()
+      try {
+        const res = await postConnectorSync({ ...(serverName ? { serverName } : {}), recordHistory: false })
+        hostRuntimeEpoch += 1
+        if (res.ok && res.runtime) {
+          applyHostRuntimeSnapshot(res.runtime)
+        }
+        state = {
+          ...state,
+          hostActionPending: null,
+          hostActionMessage: res.ok ? (res.message ?? null) : null,
+          hostActionError: res.ok ? null : (res.message ?? 'Sync failed'),
+          hostActionStatus: res.ok
+            ? { kind: 'ok', action: 'sync' }
+            : { kind: 'err', action: 'sync', ...(res.code ? { code: res.code } : {}) },
+        }
+        emit()
+        if (res.ok) onHostLedgerMutated?.()
+        return res
+      } catch (err) {
+        const msg = normalizeRpcErrorMessage(err)
+        state = {
+          ...state,
+          hostActionPending: null,
+          hostActionError: msg,
+          hostActionStatus: { kind: 'err', action: 'sync', code: 'NETWORK_ERROR' },
+        }
+        emit()
+        return { ok: false, code: 'NETWORK_ERROR', message: msg }
+      }
+    },
+    async saveMappingLive(): Promise<HostMutationResult> {
+      if (state.hostActionPending) {
+        return { ok: false, code: 'ACTION_IN_FLIGHT', message: `Action "${state.hostActionPending}" is already running` }
+      }
+      const existingBindings = Array.isArray(state.hostMapping?.bindings)
+        ? state.hostMapping!.bindings as readonly HostProbeBindingView[]
+        : (state.liveProbeResult?.bindings ?? [])
+      hostRuntimeEpoch += 1
+      state = { ...state, hostActionPending: 'mapping', hostActionError: null, hostActionMessage: null, hostActionStatus: null }
+      emit()
+      try {
+        const res = await postConnectorMapping({
+          spec: state.mapping,
+          ...(existingBindings.length > 0 ? { bindings: existingBindings } : {}),
+          aliases: state.aliases,
+          conflictPreference: state.conflictPreference,
+        })
+        hostRuntimeEpoch += 1
+        if (res.ok && res.runtime) {
+          applyHostRuntimeSnapshot(res.runtime)
+        }
+        state = {
+          ...state,
+          hostActionPending: null,
+          hostActionMessage: res.ok ? (res.message ?? null) : null,
+          hostActionError: res.ok ? null : (res.message ?? 'Save mapping failed'),
+          hostActionStatus: res.ok
+            ? { kind: 'ok', action: 'mapping' }
+            : { kind: 'err', action: 'mapping', ...(res.code ? { code: res.code } : {}) },
+        }
+        emit()
+        if (res.ok) onHostLedgerMutated?.()
+        return res
+      } catch (err) {
+        const msg = normalizeRpcErrorMessage(err)
+        state = {
+          ...state,
+          hostActionPending: null,
+          hostActionError: msg,
+          hostActionStatus: { kind: 'err', action: 'mapping', code: 'NETWORK_ERROR' },
+        }
+        emit()
+        return { ok: false, code: 'NETWORK_ERROR', message: msg }
+      }
+    },
+    async savePolicyLive(): Promise<HostMutationResult> {
+      if (state.hostActionPending) {
+        return { ok: false, code: 'ACTION_IN_FLIGHT', message: `Action "${state.hostActionPending}" is already running` }
+      }
+      const allowedTools: string[] = []
+      const hashes: Record<string, string> = Object.create(null)
+      const resourceServers = new Set<string>(state.hostPolicy?.allowedMcpResourceServers ?? [])
+      for (const tool of state.hostLiveTools) {
+        if (tool.readOnly && !isWriteVerbToolName(tool.rawName)) {
+          allowedTools.push(tool.qualifiedName)
+          hashes[tool.qualifiedName] = tool.liveHash
+          resourceServers.add(tool.serverName)
+        }
+      }
+      for (const tool of state.liveProbeResult?.readTools ?? []) {
+        if (!isWriteVerbToolName(tool.rawName) && !allowedTools.includes(tool.qualifiedName)) {
+          allowedTools.push(tool.qualifiedName)
+          if (typeof tool.hash === 'string' && /^[0-9a-f]{64}$/.test(tool.hash)) {
+            hashes[tool.qualifiedName] = tool.hash
+          }
+          if (state.liveProbeResult?.serverName) resourceServers.add(state.liveProbeResult.serverName)
+        }
+      }
+      const policy: ReadonlyGuardPolicy = {
+        allowedMcpTools: allowedTools,
+        allowedMcpResourceServers: [...resourceServers],
+        toolCatalogHashes: hashes,
+        requireToolCatalogHash: true,
+        maxInstructionBytes: 1,
+      }
+      hostRuntimeEpoch += 1
+      state = { ...state, hostActionPending: 'policy', hostActionError: null, hostActionMessage: null, hostActionStatus: null }
+      emit()
+      try {
+        const res = await postConnectorPolicy(policy)
+        hostRuntimeEpoch += 1
+        if (res.ok && res.runtime) {
+          applyHostRuntimeSnapshot(res.runtime)
+        }
+        state = {
+          ...state,
+          hostActionPending: null,
+          hostActionMessage: res.ok ? (res.message ?? null) : null,
+          hostActionError: res.ok ? null : (res.message ?? 'Save policy failed'),
+          hostActionStatus: res.ok
+            ? { kind: 'ok', action: 'policy' }
+            : { kind: 'err', action: 'policy', ...(res.code ? { code: res.code } : {}) },
+        }
+        emit()
+        if (res.ok) onHostLedgerMutated?.()
+        return res
+      } catch (err) {
+        const msg = normalizeRpcErrorMessage(err)
+        state = {
+          ...state,
+          hostActionPending: null,
+          hostActionError: msg,
+          hostActionStatus: { kind: 'err', action: 'policy', code: 'NETWORK_ERROR' },
+        }
+        emit()
+        return { ok: false, code: 'NETWORK_ERROR', message: msg }
+      }
+    },
+    async undoHostConnectorLive(): Promise<HostMutationResult> {
+      if (state.hostActionPending) {
+        return { ok: false, code: 'ACTION_IN_FLIGHT', message: `Action "${state.hostActionPending}" is already running` }
+      }
+      hostRuntimeEpoch += 1
+      state = { ...state, hostActionPending: 'undo', hostActionError: null, hostActionMessage: null, hostActionStatus: null }
+      emit()
+      try {
+        const res = await postConnectorUndo()
+        hostRuntimeEpoch += 1
+        if (res.ok) {
+          hydratedSessionScopes.clear()
+          if (res.runtime) applyHostRuntimeSnapshot(res.runtime)
+        }
+        state = {
+          ...state,
+          hostActionPending: null,
+          ...(res.ok ? { liveProbeResult: null } : {}),
+          hostActionMessage: res.ok ? (res.message ?? null) : null,
+          hostActionError: res.ok ? null : (res.message ?? 'Undo failed'),
+          hostActionStatus: res.ok
+            ? { kind: 'ok', action: 'undo' }
+            : { kind: 'err', action: 'undo', ...(res.code ? { code: res.code } : {}) },
+        }
+        emit()
+        if (res.ok) onHostLedgerMutated?.()
+        return res
+      } catch (err) {
+        const msg = normalizeRpcErrorMessage(err)
+        state = {
+          ...state,
+          hostActionPending: null,
+          hostActionError: msg,
+          hostActionStatus: { kind: 'err', action: 'undo', code: 'NETWORK_ERROR' },
+        }
+        emit()
+        return { ok: false, code: 'NETWORK_ERROR', message: msg }
+      }
+    },
+    async syncSessionScopeLive(sessionId: string): Promise<HostMutationResult> {
+      const sid = String(sessionId ?? '').trim()
+      if (sid === '') return { ok: false, code: 'INVALID_SESSION_ID', message: 'Missing sessionId' }
+      const excludedIds = sessionExclusionsBySession.get(sid)
+      const excludedServers = excludedIds
+        ? state.custom
+          .filter((c) => c.phase === 'connected' && excludedIds.has(c.id))
+          .map((c) => c.serverName)
+        : state.custom
+          .filter((c) => c.phase === 'connected' && !c.enabledForTurn)
+          .map((c) => c.serverName)
+      return postConnectorSessionScope(sid, excludedServers)
     },
     setSelectedArchetypeId(archetypeId: string | null) {
       state = { ...state, selectedArchetypeId: archetypeId }
@@ -2173,9 +2930,21 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
       state = { ...state, hubTab: normalizedTab }
       emit()
       api.ensureRemoteSynced()
+      if (state.hostRuntimeLoaded && !state.hostActionPending && typeof fetch === 'function') {
+        void api.syncHostConnectorRuntime()
+      }
     },
     setAdvancedDraft(patch: Partial<AdvancedConfigDraft>) {
-      state = { ...state, advancedDraft: { ...state.advancedDraft, ...patch } }
+      const prev = state.advancedDraft
+      const next = { ...prev, ...patch }
+      const probeKeyChanged = (patch.wizardServerName !== undefined && patch.wizardServerName !== prev.wizardServerName)
+        || (patch.wizardUrl !== undefined && patch.wizardUrl !== prev.wizardUrl)
+        || (patch.wizardCredRef !== undefined && patch.wizardCredRef !== prev.wizardCredRef)
+      state = {
+        ...state,
+        advancedDraft: next,
+        ...(probeKeyChanged ? { liveProbeResult: null, aiSecretError: null } : {}),
+      }
       emit()
     },
     setRulesDraft(draft: RulesConfigDraft | null) {
@@ -2229,10 +2998,16 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
     setConfigPerspective(p: ConfigPerspective) {
       state = { ...state, configPerspective: p }
       emit()
+      if (state.hostRuntimeLoaded && !state.hostActionPending && typeof fetch === 'function') {
+        void api.syncHostConnectorRuntime()
+      }
     },
     setConfigTab(tab: ConfigTab) {
       state = { ...state, configTab: tab }
       emit()
+      if (state.hostRuntimeLoaded && !state.hostActionPending && typeof fetch === 'function') {
+        void api.syncHostConnectorRuntime()
+      }
     },
     setOfflineMode(offline: boolean) {
       state = { ...state, offlineMode: offline }
@@ -2275,11 +3050,24 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
       }
       emit()
     },
-    toggleSourceForTurn(id: string) {
+    toggleSourceForTurn(id: string, sessionId?: string) {
       const cur = state.official.find((c) => c.id === id) ?? state.custom.find((c) => c.id === id)
       if (!cur) return
       // BUG-414: only an active, connected source can be toggled for this turn.
       if (cur.phase !== 'connected') return
+      const sid = typeof sessionId === 'string' && sessionId.trim() !== '' ? sessionId.trim() : null
+      if (sid !== null) {
+        const existing = sessionExclusionsBySession.get(sid)
+        const nextSet = new Set(existing ?? [])
+        const currentlyEnabled = existing ? !existing.has(id) : cur.enabledForTurn
+        if (currentlyEnabled) nextSet.add(id)
+        else nextSet.delete(id)
+        sessionExclusionsBySession.set(sid, nextSet)
+        hydratedSessionScopes.add(sid)
+        emit()
+        void api.syncSessionScopeLive(sid)
+        return
+      }
       sourceToggleOverrides.set(id, !cur.enabledForTurn)
       state = {
         ...state,
@@ -2288,8 +3076,17 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
       }
       emit()
     },
-    resetTurnSources() {
+    resetTurnSources(sessionId?: string) {
+      const sid = typeof sessionId === 'string' && sessionId.trim() !== '' ? sessionId.trim() : null
+      if (sid !== null) {
+        sessionExclusionsBySession.set(sid, new Set())
+        hydratedSessionScopes.add(sid)
+        emit()
+        void api.syncSessionScopeLive(sid)
+        return
+      }
       sourceToggleOverrides.clear()
+      sessionExclusionsBySession.clear()
       state = {
         ...state,
         official: state.official.map((c): OfficialConnectorItem => (c.phase === 'connected' ? { ...c, enabledForTurn: true } : c)),
@@ -2312,101 +3109,7 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
       state = { ...state, vendorBriefVisible: !state.vendorBriefVisible }
       emit()
     },
-    loadDemoProposal() {
-      state = {
-        ...state,
-        pendingProposal: state.pendingProposal ?? buildDemoYonyouProposal(currentT),
-      }
-      emit()
-    },
     generateVendorReadonlyBrief: buildVendorReadonlyBrief,
-    submitAiPrompt(raw: string): { blocked: boolean; reason?: string } {
-      const text = String(raw ?? '').trim()
-      if (text === '') return { blocked: false }
-      const isEn = isEnglishTranslator(currentT)
-      if (detectPlaintextSecret(text)) {
-        const reason = isEn
-          ? 'Blocked a possible plaintext secret locally (0 bytes sent to the model). Enter only a credential reference name (e.g. FIN_MCP_TOKEN).'
-          : '已在本地拦下疑似明文密钥，零字节发往模型。请仅填写安全凭据引用名（例如 FIN_MCP_TOKEN）。'
-        state = { ...state, aiSecretError: reason }
-        emit()
-        return { blocked: true, reason }
-      }
-      const userMsg: AiConciergeMessage = {
-        id: `u-${Date.now()}`,
-        role: 'user',
-        text,
-        ts: '',
-      }
-      const replyMsg: AiConciergeMessage = {
-        id: `a-${Date.now() + 1}`,
-        role: 'assistant',
-        text: isEn
-          ? 'Static demo wizard preview (no live LLM or remote connection): input passed local secret checks, and the sample read-only configuration template is shown below for preview only.'
-          : '静态演示向导预览（未调用实时大模型，未连接远程系统）：输入已通过本地密钥拦截检查，下方仅展开只读配置模板样例供预览。',
-        ts: '',
-      }
-      state = {
-        ...state,
-        aiSecretError: null,
-        aiMessages: [...state.aiMessages, userMsg, replyMsg],
-        pendingProposal: state.pendingProposal ?? buildDemoYonyouProposal(currentT),
-      }
-      emit()
-      return { blocked: false }
-    },
-    confirmPendingProposal() {
-      const prop = state.pendingProposal
-      if (!prop || prop.status === 'applied') return
-      const isEn = isEnglishTranslator(currentT)
-      const displayName = isEn ? 'Yonyou Finance (demo preview · not connected)' : '用友财务（演示预览 · 未实际连接）'
-      const newItem: CustomMcpItem = {
-        id: `custom-${prop.serverName}`,
-        serverName: prop.serverName,
-        displayName,
-        transport: prop.transport,
-        url: prop.endpoint,
-        credentialRef: prop.credentialRef,
-        enabled: false,
-        demoPreview: true,
-        phase: 'disconnected',
-        enabledForTurn: false,
-        tools: [
-          ...prop.readOnlyTools.map((name) => ({ name, description: 'Read-only query (demo template)' })),
-          ...prop.blockedWriteTools.map((name) => ({ name, description: 'Blocked write operation (demo template)' })),
-        ],
-      }
-      const rows = extractRealDryRunRows(fusionStore?.getSnapshot?.()?.snapshot, isEn ? 'en' : 'zh')
-      const undoEntry: UndoStackEntry = {
-        id: `undo-${Date.now()}`,
-        label: isEn ? `Previewed ${displayName}` : `预览模板 ${newItem.displayName}`,
-        serverName: prop.serverName,
-        at: '',
-        ...(prop.serverName === 'yonyou_fin' ? { actionCode: 'connected-yonyou-ro' as const } : {}),
-      }
-      state = {
-        ...state,
-        custom: [...state.custom.filter((c) => c.serverName !== prop.serverName), newItem],
-        pendingProposal: { ...prop, status: 'applied' },
-        lastDryRunRows: rows,
-        undoStack: [undoEntry, ...state.undoStack],
-      }
-      emit()
-    },
-    undoLastChange() {
-      const [latest, ...rest] = state.undoStack
-      if (!latest) return
-      state = {
-        ...state,
-        custom: state.custom.filter((c) => c.serverName !== latest.serverName),
-        pendingProposal: state.pendingProposal && state.pendingProposal.serverName === latest.serverName
-          ? { ...state.pendingProposal, status: 'pending' }
-          : state.pendingProposal,
-        lastDryRunRows: [],
-        undoStack: rest,
-      }
-      emit()
-    },
     addCustomMcp(input: { serverName: string; url: string; credentialRef?: string }) {
       const serverName = input.serverName.trim()
       if (state.custom.some((c) => c.serverName === serverName)) {
@@ -2449,7 +3152,12 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
       return { ok: true }
     },
     getMappingPreviewJson: () => serializeMappingJson(state.mapping),
-    getMappingDryRun: () => dryRunMappingRows(state.mapping, DEFAULT_SAMPLE_ROWS),
+    getMappingDryRun: () => {
+      const probeRows = state.liveProbeResult?.ok && Array.isArray(state.liveProbeResult.previewRows) && state.liveProbeResult.previewRows.length > 0
+        ? state.liveProbeResult.previewRows
+        : DEFAULT_SAMPLE_ROWS
+      return dryRunMappingRows(state.mapping, probeRows)
+    },
     getAliasPreview: (q: string) => resolveEntityAlias(q, [{ id: 'OPP-1101', name: '江北机场智慧运维一期', customer: '江北机场' }], state.aliases),
   }
 

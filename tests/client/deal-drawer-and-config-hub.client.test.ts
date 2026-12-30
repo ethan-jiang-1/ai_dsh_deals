@@ -246,15 +246,14 @@ test('Wave B-2: Config Hub unifies name to 管家设置, consolidates Tab 1 sour
   }
   archView.unmount()
 
-  // Tab 4: advanced — default clean empty state (no unsolicited Yonyou proposal) + opt-in demo button + collapsed red-team
-  assert.equal(conn.getSnapshot().pendingProposal, null, 'Tab 4 default state must have pendingProposal=null')
+  // Tab 4: advanced — real Live Read-Only Wizard (zero fake Yonyou proposal card) + persisted undo bay + collapsed red-team
   conn.setHubTab('advanced')
   conn.setConfigPerspective('ai')
   const tab4AiHtml = renderHub(tZh)
-  assert.doesNotMatch(tab4AiHtml, /data-testid="ai-proposal-card"/, 'Tab 4 must not render unsolicited Yonyou pending proposal by default')
-  assert.match(tab4AiHtml, /data-testid="ai-load-demo-proposal-btn"/, 'Tab 4 must offer explicit opt-in demo button')
-  conn.loadDemoProposal()
-  assert.match(renderHub(tZh), /data-testid="ai-proposal-card"/, 'clicking opt-in demo button must load demo proposal card')
+  assert.doesNotMatch(tab4AiHtml, /data-testid="ai-proposal-card"/, 'Tab 4 must never render legacy fake Yonyou proposal card')
+  assert.match(tab4AiHtml, /data-testid="bay-live-wizard"/, 'Tab 4 Perspective A must render real Live Read-Only Wizard')
+  assert.match(tab4AiHtml, /data-testid="wizard-probe-btn"/, 'Tab 4 Perspective A must offer live endpoint probe button')
+  assert.match(tab4AiHtml, /data-testid="wizard-persisted-controls"/, 'Tab 4 Perspective A must show persisted rollback bay')
 
   conn.setConfigPerspective('it')
   conn.setConfigTab('firewall')

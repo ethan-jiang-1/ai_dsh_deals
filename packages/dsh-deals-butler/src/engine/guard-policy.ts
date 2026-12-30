@@ -2,6 +2,7 @@
  * Zero-dependency default-deny read-only tool guard policy, inherited-tool
  * restriction helper, and DSH 0.3.0-rc.4 Cordis overlay YAML generator.
  */
+import { isBlockedSsrfHost, isLoopbackHost } from './remote-cache-core.ts'
 
 /** Exact tools verified in `packages/dsh-deals-butler/presets/deals.patch.yml` (+ `read_image`). */
 export const PRESET_BUILTIN_ALLOWLIST: readonly string[] = Object.freeze([
@@ -205,6 +206,7 @@ export interface ReadonlyGuardPolicy {
   allowedMcpTools?: readonly string[]
   allowedMcpResourceServers?: readonly string[]
   toolCatalogHashes?: Readonly<Record<string, string>>
+  requireToolCatalogHash?: boolean
   maxInstructionBytes?: number
   sessionConnectorScopes?: Readonly<Record<string, readonly string[]>>
 }
@@ -217,7 +219,11 @@ type InternalGuardPolicy = ReadonlyGuardPolicy & { [INVALID_POLICY]?: string }
 export interface GuardRuntimeContext {
   sessionId?: string
   liveToolHash?: string
+  requireToolCatalogHash?: boolean
+  quarantinedServers?: readonly string[] | ReadonlySet<string>
   sessionAllowedServers?: readonly string[]
+  sessionExcludedServers?: readonly string[] | ReadonlySet<string>
+  sessionScopeFailClosed?: boolean
   isDelegatedSubagent?: boolean
   hasVerifiedRolePolicy?: boolean
   roleAllowedTools?: readonly string[]
@@ -334,10 +340,12 @@ export function normalizeGuardPolicy(raw: unknown): ReadonlyGuardPolicy {
   const maxBytes = typeof obj.maxInstructionBytes === 'number' && Number.isSafeInteger(obj.maxInstructionBytes) && obj.maxInstructionBytes >= 0
     ? obj.maxInstructionBytes
     : undefined
+  const requireHash = obj.requireToolCatalogHash === true
   return {
     allowedMcpTools: [...new Set(tools)],
     allowedMcpResourceServers: [...new Set(servers)],
     ...(Object.keys(hashes).length > 0 ? { toolCatalogHashes: hashes } : {}),
+    ...(requireHash ? { requireToolCatalogHash: true } : {}),
     ...(maxBytes !== undefined ? { maxInstructionBytes: maxBytes } : {}),
     ...(Object.keys(scopes).length > 0 ? { sessionConnectorScopes: scopes } : {}),
   }
@@ -396,25 +404,49 @@ export function computeAllowedInheritedTools(
   return [...admitted].sort()
 }
 
+function isServerInCollection(server: string, collection: readonly string[] | ReadonlySet<string> | undefined): boolean {
+  if (!collection) return false
+  if (collection instanceof Set) return collection.has(server)
+  return Array.isArray(collection) && collection.includes(server)
+}
+
 function resolveSessionScopeAllowSet(policy: ReadonlyGuardPolicy, runtimeCtx?: GuardRuntimeContext): Set<string> | null {
-  if (runtimeCtx?.sessionAllowedServers !== undefined) {
-    return new Set(runtimeCtx.sessionAllowedServers)
-  }
   const scopes = policy.sessionConnectorScopes
+  let policySet: Set<string> | null = null
   if (scopes && Object.keys(scopes).length > 0) {
     const sid = runtimeCtx?.sessionId
     if (sid && FORBIDDEN_DICT_KEYS.has(sid)) {
-      return new Set()
+      policySet = new Set()
+    } else if (sid && Object.hasOwn(scopes, sid)) {
+      policySet = new Set(scopes[sid] ?? [])
+    } else if (Object.hasOwn(scopes, '*')) {
+      policySet = new Set(scopes['*'] ?? [])
+    } else {
+      policySet = new Set()
     }
-    if (sid && Object.hasOwn(scopes, sid)) {
-      return new Set(scopes[sid] ?? [])
-    }
-    if (Object.hasOwn(scopes, '*')) {
-      return new Set(scopes['*'] ?? [])
-    }
-    return new Set()
   }
-  return null
+  const runtimeSet = runtimeCtx?.sessionAllowedServers !== undefined
+    ? new Set(runtimeCtx.sessionAllowedServers)
+    : null
+  // Monotonic intersection: runtime scopes may narrow policy scopes, never widen them.
+  if (policySet !== null && runtimeSet !== null) {
+    const intersected = new Set<string>()
+    for (const s of policySet) {
+      if (runtimeSet.has(s)) intersected.add(s)
+    }
+    return intersected
+  }
+  return policySet ?? runtimeSet
+}
+
+function isServerBlockedBySession(
+  server: string,
+  sessionScopeSet: Set<string> | null,
+  runtimeCtx?: GuardRuntimeContext,
+): boolean {
+  if (isServerInCollection(server, runtimeCtx?.sessionExcludedServers)) return true
+  if (sessionScopeSet !== null && !sessionScopeSet.has(server)) return true
+  return false
 }
 
 /**
@@ -466,11 +498,17 @@ export function evaluateGuardDecision(
 
   // MCP resource inspection/read requires an explicitly allowlisted server and session scope.
   if (MCP_RESOURCE_TOOLS.has(name)) {
+    if (runtimeCtx?.sessionScopeFailClosed === true) {
+      return '只读守卫：会话数据源隔离配置损坏或不可信，已按 fail-closed 策略拒绝所有 MCP 访问。'
+    }
     const server = args && typeof args === 'object' && !Array.isArray(args)
       ? String((args as Record<string, unknown>).server ?? '').trim()
       : ''
+    if (server !== '' && isServerInCollection(server, runtimeCtx?.quarantinedServers)) {
+      return `只读守卫：MCP 服务 ${server} 因工具签名漂移已触发整服熔断，拒绝资源访问。`
+    }
     if (server !== '' && serverAllowSet.has(server)) {
-      if (sessionScopeSet !== null && !sessionScopeSet.has(server)) {
+      if (isServerBlockedBySession(server, sessionScopeSet, runtimeCtx)) {
         return `只读守卫：当前会话未开启数据源 ${server} 的访问权限。`
       }
       return null
@@ -481,8 +519,14 @@ export function evaluateGuardDecision(
   // On-demand MCP tool loader: validate every requested raw tool name atomically.
   const loaderMatch = MCP_LOADER_TOOL_PATTERN.exec(name)
   if (loaderMatch) {
+    if (runtimeCtx?.sessionScopeFailClosed === true) {
+      return '只读守卫：会话数据源隔离配置损坏或不可信，已按 fail-closed 策略拒绝所有 MCP 访问。'
+    }
     const server = loaderMatch[1]
-    if (sessionScopeSet !== null && !sessionScopeSet.has(server)) {
+    if (isServerInCollection(server, runtimeCtx?.quarantinedServers)) {
+      return `只读守卫：MCP 服务 ${server} 已触发整服熔断，拒绝按需加载。`
+    }
+    if (isServerBlockedBySession(server, sessionScopeSet, runtimeCtx)) {
       return `只读守卫：当前会话未开启数据源 ${server}，拒绝按需加载。`
     }
     const argsObject = args && typeof args === 'object' && !Array.isArray(args)
@@ -510,8 +554,11 @@ export function evaluateGuardDecision(
     return null
   }
 
-  // Direct MCP tool call: monotonic write-verb deny + anti-rug-pull hash + session scope.
+  // Direct MCP tool call: monotonic write-verb deny + anti-rug-pull hash + quarantine + session scope.
   if (name.startsWith('mcp__')) {
+    if (runtimeCtx?.sessionScopeFailClosed === true) {
+      return '只读守卫：会话数据源隔离配置损坏或不可信，已按 fail-closed 策略拒绝所有 MCP 访问。'
+    }
     if (name.endsWith('__load_tools')) {
       return `只读守卫：非法 MCP loader 名称 ${name}，已拒绝。`
     }
@@ -519,17 +566,26 @@ export function evaluateGuardDecision(
     if (!parsedMcp || isWriteVerbToolName(parsedMcp[2])) {
       return `只读守卫：工具 ${name} 命中写动作/高危动词拦截（即使在白名单中仍强制拒绝）。`
     }
+    if (isServerInCollection(parsedMcp[1], runtimeCtx?.quarantinedServers)) {
+      return `只读守卫：MCP 服务 ${parsedMcp[1]} 因工具签名漂移已触发整服熔断，请先复核再重新授权。`
+    }
     if (!allowSet.has(name)) {
       return `只读守卫：默认拒绝未列入只读白名单的 MCP 工具 ${name}。`
     }
-    if (sessionScopeSet !== null && !sessionScopeSet.has(parsedMcp[1])) {
+    if (isServerBlockedBySession(parsedMcp[1], sessionScopeSet, runtimeCtx)) {
       return `只读守卫：当前会话未开启数据源 ${parsedMcp[1]}（零 KV-Cache 击穿会话级隔离）。`
     }
     const hashes = policy.toolCatalogHashes
-    if (hashes && Object.hasOwn(hashes, name)) {
+    const hashEnforcementActive = policy.requireToolCatalogHash === true
+      || runtimeCtx?.requireToolCatalogHash === true
+      || (hashes !== undefined && Object.keys(hashes).length > 0)
+    if (hashEnforcementActive) {
+      if (!hashes || !Object.hasOwn(hashes, name)) {
+        return `只读守卫：工具 ${name} 未锁定 toolCatalogHash 签名，已按严格模式拒绝。`
+      }
       const pinnedHash = hashes[name]
       const liveHash = runtimeCtx?.liveToolHash?.trim().toLowerCase() ?? ''
-      if (liveHash === '' || liveHash !== pinnedHash) {
+      if (!SHA256_HEX_PATTERN.test(pinnedHash) || liveHash === '' || liveHash !== pinnedHash) {
         return `只读守卫：工具 ${name} 的描述或参数签名缺失或已变化（toolCatalogHash 校验未通过），已暂停以防 Rug-Pull。`
       }
     }
@@ -544,12 +600,16 @@ export function evaluateGuardDecision(
  * Validate and serialize `readonly-guard-policy.json` for administrators.
  * Rejects write-verb MCP tools and malformed server/tool names up front.
  */
-export function generateGuardPolicyJson(input: ReadonlyGuardPolicy):
+export function generateGuardPolicyJson(
+  input: ReadonlyGuardPolicy,
+  options: { readonly requireHashes?: boolean } = {},
+):
   | { ok: true; policy: ReadonlyGuardPolicy; json: string }
   | { ok: false; reason: string } {
   const normalized = normalizeGuardPolicy(input)
   const invalidField = (normalized as InternalGuardPolicy)[INVALID_POLICY]
   if (invalidField) return { ok: false, reason: `${invalidField} 必须是对象。` }
+  const requireHashes = options.requireHashes === true || normalized.requireToolCatalogHash === true
   for (const toolName of normalized.allowedMcpTools ?? []) {
     if (MCP_LOADER_TOOL_PATTERN.test(toolName) || toolName.endsWith('__load_tools')) {
       return { ok: false, reason: '禁止将 MCP 按需加载器直接写入白名单（请仅列出具体只读工具）。' }
@@ -560,6 +620,14 @@ export function generateGuardPolicyJson(input: ReadonlyGuardPolicy):
     }
     if (isWriteVerbToolName(parsed[2])) {
       return { ok: false, reason: '拒绝将含写动作动词的工具写入白名单。' }
+    }
+    if (requireHashes) {
+      const pinned = normalized.toolCatalogHashes && Object.hasOwn(normalized.toolCatalogHashes, toolName)
+        ? normalized.toolCatalogHashes[toolName]
+        : ''
+      if (!SHA256_HEX_PATTERN.test(pinned)) {
+        return { ok: false, reason: `严格模式要求为 ${toolName} 锁定 64 位 toolCatalogHash 签名。` }
+      }
     }
   }
   for (const server of normalized.allowedMcpResourceServers ?? []) {
@@ -580,11 +648,42 @@ export function generateGuardPolicyJson(input: ReadonlyGuardPolicy):
       return { ok: false, reason: 'sessionConnectorScopes 禁止使用原型污染键名。' }
     }
   }
+  const finalPolicy: ReadonlyGuardPolicy = requireHashes
+    ? { ...normalized, requireToolCatalogHash: true }
+    : normalized
   return {
     ok: true,
-    policy: normalized,
-    json: `${JSON.stringify(normalized, null, 2)}\n`,
+    policy: finalPolicy,
+    json: `${JSON.stringify(finalPolicy, null, 2)}\n`,
   }
+}
+
+export function validateMcpEndpointUrl(rawUrl: string): { ok: true; url: string } | { ok: false; reason: string } {
+  const trimmed = String(rawUrl ?? '').trim()
+  if (trimmed === '') return { ok: false, reason: '连接地址不能为空。' }
+  if (/[\r\n\s]/.test(trimmed)) return { ok: false, reason: '连接地址不能包含空白或换行字符。' }
+  if (detectPlaintextSecret(trimmed)) {
+    return { ok: false, reason: '检测到连接地址包含疑似明文密钥，已拒绝；请改用凭据引用名。' }
+  }
+  let parsed: URL
+  try {
+    parsed = new URL(trimmed)
+  } catch {
+    return { ok: false, reason: '连接地址不是合法的 URL。' }
+  }
+  if (parsed.username !== '' || parsed.password !== '') {
+    return { ok: false, reason: '连接地址禁止内嵌账号或密码。' }
+  }
+  if (isBlockedSsrfHost(parsed.hostname)) {
+    return { ok: false, reason: '连接地址命中内网元数据或链路本地黑名单，已按安全策略拦截。' }
+  }
+  if (parsed.protocol === 'https:') {
+    return { ok: true, url: parsed.toString() }
+  }
+  if (parsed.protocol === 'http:' && isLoopbackHost(parsed.hostname)) {
+    return { ok: true, url: parsed.toString() }
+  }
+  return { ok: false, reason: '仅允许 https:// 地址或本机回环 http://127.0.0.1 / http://localhost 地址。' }
 }
 
 const SECRET_PATTERN = /(?:(?:^|[^A-Za-z0-9])(?:sk-[a-zA-Z0-9_-]{8,}|AIza[0-9A-Za-z_-]{16,}|gh[pousr]_[a-zA-Z0-9]{16,}|github_pat_[a-zA-Z0-9_]{20,}|xox[baprs]-[a-zA-Z0-9-]{8,}|AKIA[0-9A-Z]{16})|(?:^|[^A-Za-z0-9])Bearer\s+[a-zA-Z0-9._+/=-]{16,}|[?&](?:api[_-]?key|token|access[_-]?token|secret|client[_-]?secret|password|key)=[^&\s#]+)/i

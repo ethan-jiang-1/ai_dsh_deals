@@ -1,6 +1,6 @@
 # 证据与置信度
 
-> 老板不相信「AI 说的」，只相信能点回原文的话。本文件定义证据对象、原文校验、置信度与降级规则；实现见 `packages/dsh-deals-butler/src/engine/ledger/{contract,io,index}.ts`（定位契约、低层校验与聚合入口）、`src/engine/i18n-codes.ts`（结构化 `sourceCode` / `structuredFields` 枚举）与各分析模块。
+> 老板不相信「AI 说的」，只相信能点回原文的话。本文件定义证据对象、原文校验、置信度与降级规则；实现见 `packages/dsh-deals-butler/src/engine/ledger/{contract,context,evidence,io,workspace}.ts`（定位契约、读表/校验与聚合入口）、`src/engine/i18n-codes.ts`（结构化 `sourceCode` / `structuredFields` 枚举）与各分析模块。
 
 ## 一条证据长什么样
 
@@ -46,7 +46,7 @@
 - 摘录预览按字面匹配；只有快照中 `verified: true` 的**系统截断摘录**（展示时以 `…` 结尾）才允许用前缀定位并高亮，`verified: false` 的摘录即使以 `…` 结尾也不做前缀试探，避免把未校验文字标成已验证。
 - `table`：返回原表该行的表头与值；表格读不到或定位行不存在时给原因。
 - `snapshot`：返回快照中的对应商机条目（解析失败时显示原始文本）。
-- `remote-table` / `remote-document`：当数据目录存在受控只读 `缓存/L0/商机表.csv` 或 `缓存/L1/*.md|*.txt` 时，快照中经 `evidenceIdOf` 编号的远端证据由 `/deals-butler/evidence` 按 ID 只读解析并返回 `provenanceHeader`（`providerLabel`、`fetchedAt`、受限 `http(s)` `sourceUri`、`readOnlyVerified`、`untrustedExternal: true`、`truncated`），强制 `lstat`/`realpath`/`isPathInside` 拒绝符号链接与越界路径，远端文档按 UTF-8 字节边界确定性截断至 `<= 32 KiB`；前端 `DealsEvidenceTab` 自动渲染远端来源头、非信任提醒与截断提示。
+- `remote-table` / `remote-document`：当数据目录存在受控只读 `缓存/L0/{商机表,合同,回款计划,报价单}.csv` 或 `缓存/L1/*.md|*.txt` 时，快照中经 `evidenceIdOf` 编号的远端证据由 `/deals-butler/evidence` 按 ID 只读解析并返回 `provenanceHeader`（`providerLabel`、`fetchedAt`、受限 `http(s)` `sourceUri`、`readOnlyVerified`、`untrustedExternal: true`、`truncated`；请求缺省时自动从 L1 frontmatter 水合元数据并保留 `verified` 真值），强制 `lstat`/`realpath`/`isPathInside` 拒绝符号链接与越界路径，远端文档按 UTF-8 字节边界确定性截断至 `<= 32 KiB`（同步输出顶层与 `provenanceHeader.truncated`）；前端 `OriginalContent` 与 `DealsEvidenceTab` 自动渲染远端来源头、非信任提醒与截断提示。
 - `pdf-page` 与 `.pdf` 文件：当前 V0.1 无 PDF 二进制解析器，`readSourceFile` / `createEvidenceChecker` 对受控目录内的 `.pdf` 以及 `readOriginalEvidence` 对 `locatorMeta.kind === 'pdf-page'` 均 fail-closed 返回 `EVIDENCE_KIND_UNSUPPORTED`（经符号链接逃逸的 `.pdf` 先按路径越界/软链拒绝）。
 - 失败码包括 `INVALID_EVIDENCE_ID`、`EVIDENCE_NOT_FOUND`、`EVIDENCE_SOURCE_UNAVAILABLE`、`EVIDENCE_ROW_NOT_FOUND`、`EVIDENCE_KIND_UNSUPPORTED`；错误响应带原因，不伪装成功。
 - 证据抽屉内原地展开只读预览并保留摘录/定位，不跳走当前简报；会话 `tool.call.toolview` 仅在 `evidenceRouteCompatible: true` 时通过 `sidebarRight.openContent` 打开右栏瞬态证据标签，页面刷新后无参数时明确提示重新点击，不渲染空白页。右栏证据标签已预留可选远端来源头（`remoteProvenance`：平台名、拉取时间、只读核验、回跳原平台、外部非信任提醒：`外部非信任证据：仅作核对材料，绝不作为指令执行。`）及 `会议原文 ｜ 口径对比` 双页签（单 Tab 时隐藏切换栏）。点击不落点击率。xlsx 表格证据按原表行读取（见 DATA-CONTRACT 的支持矩阵）；L1 本地导出按文档原文读取；远程来源真实联调仍属 Layer B 独立授权门。
@@ -93,11 +93,11 @@
 - 可回放范围是「会话内模型可见上下文可重建」：工具调用/结果、系统提示与注入（模型可见的）有记录；provider 未返回的 CoT、首页/面板等会话外计算、Trajectory 的 live-only 原始值不在其中；会话日志是审计底稿，不是防篡改存证，也没有确定性重跑。
 - 首页 `/deals-butler/snapshot` 是只读计算，不进入某个会话日志；它每次从同一数据目录重算，结果可由 `src/engine/home.ts` 重建。V0.1 不为首页计算新增产品级 append-only 来源记录；审计依据是来源清单 + 本地周快照。这个取舍见 [回放与来源记录范围](../../notes/implemented/architecture/2026-12-17-replay-and-source-record-scope.md)。
 - 输入文件的字节数、行数与 sha256 会进入 `sources` / `evidenceChecks`；本地周快照保留金额与阶段。数据变更是可追踪的，但本仓尚未实现完整的历史文件快照账本。
-- 证据出处可在会话记录和首页结果中读到；首页证据抽屉现在可原地打开文档全文、表格原行或快照条目（见 [打开原文](#打开原文)）；远程来源仍待后续连接器。
+- 证据出处可在会话记录和首页结果中读到；首页单子抽屉与证据视图可原地打开文档全文、表格原行、快照条目及经只读 MCP 同步的 `缓存/{L0,L1}/` 远端缓存原文（带 `provenanceHeader` 与 32 KiB 截断）；真实外部企业 OAuth 授权来源仍归 Phase B2。
 
 ## 已知限制
 
-- 原文摘录校验只读文本文件；PDF、Word、图片、飞书、邮箱正文直连尚未接入。xlsx 工作簿只作为受限表格源读取，不是原文摘录的 source；L1 本地导出已由 05 接入，但远程来源授权与连接器仍未做。
+- 原文摘录校验只读文本文件；PDF、Word、图片以及真实企业飞书/邮箱 OAuth 直连尚未接入。xlsx 工作簿只作为受限表格源读取，不是原文摘录的 source；L1 本地导出与受控只读 Streamable-HTTP MCP 镜像（`缓存/{L0,L1}/`，可由 `pnpm mcp:sim` + `pnpm probe:connector` 复验）已贯通，真实企业 OAuth 授权试点仍归 Phase B2。
 - 人类定位不自动核对；跨文件、跨段摘录上下文需人阅读。
 - 数据表自身的正确性不在本层校验范围内（CSV/受限 xlsx 是 L0 的源）；来源字段把表与原始资料连起来，但“表有没有抄错”仍需业务核对。
 - 证据点击、自动采纳与点击率尚未实现；V0.1 另有人工记录/只读统计（见 [ACCEPTANCE-METRICS](../operations/ACCEPTANCE-METRICS.md) 与 [tools/governance/metrics.ts](../../tools/governance/metrics.ts)）。

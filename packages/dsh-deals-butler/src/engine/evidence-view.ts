@@ -1,6 +1,7 @@
 import { loadTable, readSourceFile } from './ledger/context.ts'
 import { validateEvidenceLocator } from './ledger/contract.ts'
 import { createEvidenceChecker } from './ledger/evidence.ts'
+import { REMOTE_CACHE_L1_DIR } from './remote-cache-core.ts'
 import { readRemoteCachedEvidence } from './remote-cache.ts'
 import { TABLE_SPECS, xlsxFileOf } from './table-specs.ts'
 
@@ -96,6 +97,16 @@ export async function readOriginalEvidence(rootDir: string, evidence: EvidenceVi
   }
 
   if (evidence.kind === 'document') {
+    if (evidence.file.startsWith(`${REMOTE_CACHE_L1_DIR}/`)) {
+      const remote = await readRemoteCachedEvidence(rootDir, { ...evidence, kind: 'remote-document' })
+      if (remote.ok === false) {
+        return failure(
+          typeof remote.code === 'string' ? remote.code : 'REMOTE_EVIDENCE_UNAVAILABLE',
+          typeof remote.message === 'string' ? remote.message : '远端缓存证据不可读取',
+        )
+      }
+      return { ...remote, ok: true, kind: 'document' }
+    }
     const checker = createEvidenceChecker(rootDir)
     const result = await checker.inspect(evidence, { allowClippedPrefix: evidence.verified === true })
     if (result.content === undefined) {

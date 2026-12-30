@@ -1,13 +1,11 @@
 /**
- * Layer 3「双视角配置舱」overlay view:
- * - Physical return path `← 返回老板驾驶舱`.
- * - Perspective A: AI 代配顾问 (64%/36% split, physically isolated from customer
- *   chats/emails/notes, local `detectPlaintextSecret()` block, Change Proposal card
- *   with post-apply 3-row real snapshot dry-run, 1-click Undo stack, and Vendor
- *   read-only brief generator for no-API SMEs).
- * - Perspective B: 高级控制台 (4 IT tabs: 7 official connectors Tier 1 vs Tier 2 +
- *   custom MCP add, L0 column & 10,000x unit mapping, entity alias & cross-source
- *   conflicts, real `guard-policy.ts` firewall + 6 red-team tests + YAML/JSON export).
+ * V10「管家设置」Tab 3（连接器向导与 IT 高级控制台）view:
+ * - Perspective A: 实时只读连接向导（64%/36% 分栏，本地 `detectPlaintextSecret()`
+ *   拦截明文密钥、经 owner-only Host 路由探测/一键生效并同步远端只读 MCP、单事务
+ *   `.history/` 一键撤销与给软件商的只读接口需求清单）。
+ * - Perspective B: 高级控制台（Rug-Pull 隔离横幅与一键重新锁定指纹 + 4 个 IT 子页：
+ *   官方/自定义 MCP 连接、L0 字段与 10,000× 单位映射、实体别名与跨源冲突、实时
+ *   `guard-policy.ts` 防火墙与 6 项红队检测 + YAML/JSON 导出）。
  */
 import type { ClientEventLike, ReactLike, TranslatorFn, UnknownRecord } from './client-types.ts'
 import type { ConnectorOverlayState, ConnectorOverlayStore, HostSnapshotLike } from './connector-model.ts'
@@ -43,29 +41,33 @@ export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h'
       return val && val !== key ? val : fallback
     }
     const isEn = isEnglishTranslator(t)
-    const formatUndoLabel = (entry: { readonly serverName?: string; readonly label?: string; readonly actionCode?: 'connected-yonyou-ro' }) => {
-      if (entry?.actionCode === 'connected-yonyou-ro') {
-        return t('bayUndoConnectedYonyouRo')
-      }
-      return entry?.label ?? ''
-    }
     const state = props.state
     const snapshot = props.snapshot
     const inline = Boolean(props?.inline)
     const draft = state.advancedDraft ?? { aiInput: '', mcpName: '', mcpUrl: '', mcpCred: '' }
-    const aiInput = draft.aiInput ?? ''
     const mcpName = draft.mcpName ?? ''
     const mcpUrl = draft.mcpUrl ?? ''
     const mcpCred = draft.mcpCred ?? ''
+    const wizardServerName = draft.wizardServerName ?? 'sim_erp'
+    const wizardDisplayName = draft.wizardDisplayName ?? ''
+    const wizardUrl = draft.wizardUrl ?? 'http://127.0.0.1:4310/mcp'
+    const wizardCredRef = draft.wizardCredRef ?? ''
+    const liveProbe = state.liveProbeResult
+    const hostBusy = Boolean(state.hostActionPending)
     const isAi = state.configPerspective === 'ai'
     const dryRun = connectorStore.getMappingDryRun()
     const conflict = buildRealConflict(snapshot, state.conflictPreference)
     const fw = buildFirewallEvaluation(state)
     const vendorBrief = buildVendorReadonlyBrief(isEn ? 'en' : 'zh')
 
-    const handleAiSend = () => {
-      const res = connectorStore.submitAiPrompt(aiInput)
-      if (!res.blocked) connectorStore.setAdvancedDraft({ aiInput: '' })
+    const handleWizardProbe = () => {
+      if (!wizardServerName.trim() || !wizardUrl.trim() || hostBusy) return
+      void connectorStore.probeWizardEndpoint({
+        serverName: wizardServerName,
+        displayName: wizardDisplayName || undefined,
+        url: wizardUrl,
+        credentialRef: wizardCredRef || undefined,
+      })
     }
 
     const handleCopyBrief = () => {
@@ -120,94 +122,129 @@ export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h'
         isAi
           ? h('div', { className: 'dbt-ai-split', 'data-testid': 'bay-ai-pane' },
             h('div', { className: 'dbt-ai-main' },
-              h('div', { className: 'dbt-ai-iso-bar', 'data-testid': 'ai-isolation-badge' },
-                h(Badge, { tone: 'success' }, t('bayAiIsoBadge')),
-                h('span', null, t('bayAiIsoDesc')),
-              ),
-              h('div', { className: 'dbt-ai-messages' },
-                state.aiMessages.map((msg) => h('div', { key: msg.id, className: `dbt-ai-msg is-${msg.role}` },
-                  h('span', { className: 'dbt-ai-msg-role' }, msg.role === 'assistant' ? t('bayPerspectiveAi') : t('bayUserRole')),
-                  h('p', { style: { margin: '2px 0 0' } }, msg.id === 'ai-welcome' ? trOr('bayAiWelcome', msg.text) : msg.text),
-                )),
-              ),
-              state.pendingProposal
-                ? h('div', { className: 'dbt-proposal-card', 'data-testid': 'ai-proposal-card' },
-                  h('div', { className: 'dbt-proposal-head' },
-                    h('strong', null, state.pendingProposal.id === 'prop-yonyou-ro'
-                      ? trOr('bayAiProposalTitle', state.pendingProposal.title)
-                      : state.pendingProposal.title),
-                    h('div', { style: { display: 'flex', gap: 6, alignItems: 'center' } },
-                      state.pendingProposal.id === 'prop-yonyou-ro'
-                        ? h(Badge, { tone: 'neutral' }, t('bayAiDemoBadge'))
-                        : null,
-                      h(Badge, { tone: state.pendingProposal.status === 'applied' ? 'success' : 'warn' },
-                        state.pendingProposal.status === 'applied' ? t('bayPropApplied') : t('bayPropPending')),
-                    ),
-                  ),
-                  h('p', { className: 'dbt-detail-note', style: { margin: '4px 0 8px' } },
-                    state.pendingProposal.id === 'prop-yonyou-ro'
-                      ? trOr('bayAiProposalSummary', state.pendingProposal.summary)
-                      : state.pendingProposal.summary),
-                  h('div', { className: 'dbt-proposal-tools' },
-                    h('span', { className: 'dbt-detail-note' }, `${t('bayPropAllow')} ${state.pendingProposal.readOnlyTools.join(' · ')}`),
-                    h('span', { className: 'dbt-danger-text', style: { fontSize: 11.5 } }, `${t('bayPropBlock')} ${state.pendingProposal.blockedWriteTools.join(' · ')}`),
-                  ),
-                  state.pendingProposal.status === 'pending'
-                    ? h('div', { style: { display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' } },
-                      h('button', {
-                        type: 'button',
-                        className: 'dbt-btn dbt-btn-primary',
-                        'data-testid': 'ai-confirm-proposal-btn',
-                        onClick: () => connectorStore.confirmPendingProposal(),
-                      }, t('bayPropConfirmBtn')),
-                      h('button', {
-                        type: 'button',
-                        className: 'dbt-btn',
-                        'data-testid': 'ai-vendor-brief-btn',
-                        onClick: () => connectorStore.toggleVendorBrief(),
-                      }, t('bayVendorBriefBtn')),
-                    )
-                    : null,
-                )
-                : h('div', { className: 'dbt-bay-empty-card', 'data-testid': 'ai-empty-proposal-state' },
-                  h('strong', null, t('bayAiEmptyTitle')),
-                  h('p', { className: 'dbt-detail-note', style: { margin: '4px 0 10px' } }, t('bayAiEmptyDesc')),
-                  h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
-                    h('button', {
-                      type: 'button',
-                      className: 'dbt-btn',
-                      'data-testid': 'ai-load-demo-proposal-btn',
-                      onClick: () => connectorStore.loadDemoProposal?.(),
-                    }, t('bayAiLoadDemoBtn')),
-                    h('button', {
-                      type: 'button',
-                      className: 'dbt-btn',
-                      'data-testid': 'ai-vendor-brief-btn',
-                      onClick: () => connectorStore.toggleVendorBrief(),
-                    }, t('bayVendorBriefBtn')),
-                  ),
+              h('div', { className: 'dbt-bay-card dbt-wizard-card', 'data-testid': 'bay-live-wizard' },
+                h('div', { className: 'dbt-proposal-head' },
+                  h('strong', null, t('wizardTitle')),
+                  h(Badge, { tone: 'success' }, t('wizardReadonlyBadge')),
                 ),
-              state.lastDryRunRows.length > 0
-                ? h('div', { className: 'dbt-dryrun-box', 'data-testid': 'ai-dryrun-rows' },
-                  h('strong', null, t('bayDryRunTitle')),
-                  h('div', { className: 'dbt-bay-table-wrap' },
-                    h('table', { className: 'dbt-bay-table' },
-                      h('thead', null, h('tr', null,
-                        h('th', null, t('bayColContract')),
-                        h('th', null, t('bayColCustomer')),
-                        h('th', null, t('bayColDue')),
-                        h('th', null, t('bayColOutstanding')),
-                      )),
-                      h('tbody', null, state.lastDryRunRows.map((r, idx: number) => h('tr', { key: `${r.contractId}-${idx}` },
-                        h('td', { className: 'dbt-tabular' }, r.contractId),
-                        h('td', null, r.emptyRow ? t('bayDryRunNoRows') : r.customer),
-                        h('td', { className: 'dbt-tabular' }, r.dueDate),
-                        h('td', { className: 'dbt-tabular' }, r.outstandingPending ? t('bayDryRunPending') : r.outstandingYuan),
-                      ))),
-                    ),
-                  ),
-                )
-                : null,
+                h('p', { className: 'dbt-detail-note', style: { margin: '0 0 6px' } }, t('wizardSubtitle')),
+                h('div', { className: 'dbt-wizard-form' },
+                  h('input', {
+                    type: 'text',
+                    className: 'dbt-input',
+                    'data-testid': 'wizard-server-name',
+                    'aria-label': t('mcpNameAria'),
+                    placeholder: 'sim_erp',
+                    value: wizardServerName,
+                    onChange: (ev: ClientEventLike) => connectorStore.setAdvancedDraft({ wizardServerName: String(ev?.target?.value ?? '') }),
+                    onKeyDown: (ev: ClientEventLike) => { if (isImeEnter(ev)) handleWizardProbe() },
+                  }),
+                  h('input', {
+                    type: 'text',
+                    className: 'dbt-input',
+                    'data-testid': 'wizard-display-name',
+                    'aria-label': t('wizardDisplayAria'),
+                    placeholder: t('wizardDisplayPlaceholder'),
+                    value: wizardDisplayName,
+                    onChange: (ev: ClientEventLike) => connectorStore.setAdvancedDraft({ wizardDisplayName: String(ev?.target?.value ?? '') }),
+                    onKeyDown: (ev: ClientEventLike) => { if (isImeEnter(ev)) handleWizardProbe() },
+                  }),
+                  h('input', {
+                    type: 'text',
+                    className: 'dbt-input',
+                    'data-testid': 'wizard-endpoint-url',
+                    'aria-label': t('mcpUrlAria'),
+                    placeholder: 'http://127.0.0.1:4310/mcp',
+                    value: wizardUrl,
+                    onChange: (ev: ClientEventLike) => connectorStore.setAdvancedDraft({ wizardUrl: String(ev?.target?.value ?? '') }),
+                    onKeyDown: (ev: ClientEventLike) => { if (isImeEnter(ev)) handleWizardProbe() },
+                  }),
+                  h('input', {
+                    type: 'text',
+                    className: 'dbt-input',
+                    'data-testid': 'wizard-cred-ref',
+                    'aria-label': t('mcpCredAria'),
+                    placeholder: t('wizardCredPlaceholder'),
+                    value: wizardCredRef,
+                    onChange: (ev: ClientEventLike) => connectorStore.setAdvancedDraft({ wizardCredRef: String(ev?.target?.value ?? '') }),
+                    onKeyDown: (ev: ClientEventLike) => { if (isImeEnter(ev)) handleWizardProbe() },
+                  }),
+                ),
+                h('div', { className: 'dbt-wizard-actions' },
+                  h('button', {
+                    type: 'button',
+                    className: 'dbt-btn dbt-btn-primary',
+                    'data-testid': 'wizard-probe-btn',
+                    disabled: hostBusy || !wizardServerName.trim() || !wizardUrl.trim(),
+                    onClick: handleWizardProbe,
+                  }, state.hostActionPending === 'probe' ? t('wizardProbingBtn') : t('wizardProbeBtn')),
+                  h('button', {
+                    type: 'button',
+                    className: 'dbt-btn',
+                    'data-testid': 'ai-vendor-brief-btn',
+                    onClick: () => connectorStore.toggleVendorBrief(),
+                  }, t('bayVendorBriefBtn')),
+                ),
+                liveProbe
+                  ? h('div', { className: 'dbt-wizard-result', 'data-testid': 'wizard-probe-result' },
+                    !liveProbe.ok
+                      ? h('div', { className: 'dbt-bay-alert is-danger', role: 'alert' }, liveProbe.message ?? t('bayProbeFailed'))
+                      : [
+                        h('div', { key: 'sum', className: 'dbt-proposal-head' },
+                          h('strong', null, `${liveProbe.displayName || liveProbe.serverName || ''}`),
+                          h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+                            h(Badge, { tone: 'success' }, `${(liveProbe.readTools ?? []).length} ${t('wizardReadCountSuffix')}`),
+                            h(Badge, { tone: 'danger' }, `${(liveProbe.blockedWriteTools ?? []).length} ${t('wizardBlockedCountSuffix')}`),
+                          ),
+                        ),
+                        liveProbe.instructionsWarning
+                          ? h('div', { key: 'instr', className: 'dbt-bay-alert', role: 'status' }, liveProbe.instructionsWarning)
+                          : null,
+                        h('div', { key: 'tools', className: 'dbt-proposal-tools' },
+                          h('span', { className: 'dbt-detail-note' }, `${t('bayPropAllow')} ${(liveProbe.readTools ?? []).map((tool) => tool.rawName).join(' · ') || '—'}`),
+                          (liveProbe.blockedWriteTools ?? []).length > 0
+                            ? h('span', { className: 'dbt-danger-text', style: { fontSize: 11.5 } }, `${t('bayPropBlock')} ${(liveProbe.blockedWriteTools ?? []).map((tool) => tool.rawName).join(' · ')}`)
+                            : null,
+                        ),
+                        liveProbe.dryRunAlert
+                          ? h('div', { key: 'alert', className: 'dbt-bay-alert is-danger', role: 'alert' }, liveProbe.dryRunAlert.message)
+                          : null,
+                        (liveProbe.previewRows ?? []).length > 0
+                          ? (() => {
+                            const rows = liveProbe.previewRows ?? []
+                            const cols = Object.keys(rows[0] ?? {}).slice(0, 5)
+                            return h('div', { key: 'prev', className: 'dbt-bay-table-wrap' },
+                              h('table', { className: 'dbt-bay-table' },
+                                h('thead', null, h('tr', null, cols.map((col) => h('th', { key: col }, col)))),
+                                h('tbody', null, rows.slice(0, 3).map((row, idx) => h('tr', { key: idx },
+                                  cols.map((col) => h('td', { key: col }, row[col] ?? '—')),
+                                ))),
+                              ),
+                            )
+                          })()
+                          : null,
+                        h('div', { key: 'commit', className: 'dbt-wizard-actions' },
+                          h('button', {
+                            type: 'button',
+                            className: 'dbt-btn dbt-btn-primary',
+                            'data-testid': 'wizard-commit-btn',
+                            disabled: hostBusy || Boolean(liveProbe.dryRunAlert),
+                            onClick: () => { void connectorStore.commitWizardLive() },
+                          }, state.hostActionPending === 'commit' ? t('wizardCommittingBtn') : t('wizardCommitBtn')),
+                        ),
+                      ],
+                  )
+                  : null,
+                state.aiSecretError
+                  ? h('div', { className: 'dbt-bay-alert is-danger', role: 'alert', 'data-testid': 'ai-secret-error' }, state.aiSecretError)
+                  : null,
+                state.hostActionMessage
+                  ? h('div', { className: 'dbt-sandbox-banner ok', role: 'status', 'data-testid': 'wizard-status-ok' }, state.hostActionMessage)
+                  : null,
+                state.hostActionError && state.hostActionError !== state.aiSecretError
+                  ? h('div', { className: 'dbt-bay-alert is-danger', role: 'alert', 'data-testid': 'wizard-status-err' }, state.hostActionError)
+                  : null,
+              ),
               state.vendorBriefVisible
                 ? h('div', { className: 'dbt-vendor-brief', 'data-testid': 'ai-vendor-brief-box' },
                   h('div', { className: 'dbt-proposal-head' },
@@ -217,28 +254,6 @@ export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h'
                   h('pre', { className: 'dbt-bay-pre' }, vendorBrief),
                 )
                 : null,
-              state.aiSecretError
-                ? h('div', { className: 'dbt-bay-alert is-danger', role: 'alert', 'data-testid': 'ai-secret-error' }, state.aiSecretError)
-                : null,
-              h('div', { className: 'dbt-ai-composer' },
-                h('input', {
-                  type: 'text',
-                  className: 'dbt-input',
-                  'data-testid': 'ai-concierge-input',
-                  'aria-label': t('aiConciergeAria'),
-                  value: aiInput,
-                  placeholder: t('bayAiPlaceholder'),
-                  onChange: (ev: ClientEventLike) => connectorStore.setAdvancedDraft({ aiInput: String(ev?.target?.value ?? '') }),
-                  onKeyDown: (ev: ClientEventLike) => { if (isImeEnter(ev)) handleAiSend() },
-                }),
-                h('button', {
-                  type: 'button',
-                  className: 'dbt-btn dbt-btn-primary',
-                  'data-testid': 'ai-concierge-send',
-                  disabled: !aiInput.trim(),
-                  onClick: handleAiSend,
-                }, t('bayAiSend')),
-              ),
             ),
 
             h('div', { className: 'dbt-ai-side' },
@@ -247,25 +262,53 @@ export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h'
                 h('p', { className: 'dbt-detail-note', style: { margin: '4px 0 0' } },
                   `${t('dockMultiPrefix')} ${connectorStore.getActiveSourceCount() + 1} ${t('dockMultiSuffix')} · ${t('dockProtectedShort')}`),
               ),
-              h('div', { className: 'dbt-bay-card' },
-                h('strong', null, t('bayUndoTitle')),
-                state.undoStack.length === 0
-                  ? h('p', { className: 'dbt-detail-note', style: { margin: '4px 0 0' } }, t('bayUndoEmpty'))
-                  : h('div', { style: { display: 'grid', gap: 6, marginTop: 6 } },
-                    state.undoStack.map((u, idx) => h('div', { key: u.id, className: 'dbt-undo-row' },
-                      h('span', null, u.at ? `${formatUndoLabel(u)} · ${u.at}` : formatUndoLabel(u)),
-                      idx === 0 ? h('button', {
+              h('div', { className: 'dbt-bay-card', 'data-testid': 'wizard-persisted-controls' },
+                h('strong', null, t('wizardPersistedTitle')),
+                h('p', { className: 'dbt-detail-note', style: { margin: '2px 0 6px' } },
+                  state.hostManagedServers.length > 0 || state.hostHistory.canUndo
+                    ? `${state.hostManagedServers.length} ${t('wizardManagedCountSuffix')}${state.hostHistory.lastSavedAt ? ` · ${state.hostHistory.lastSavedAt}` : ''}`
+                    : t('bayUndoEmpty')),
+                (state.hostManagedServers.length > 0 || state.hostHistory.canUndo)
+                  ? h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+                    state.hostManagedServers.length > 0
+                      ? h('button', {
                         type: 'button',
                         className: 'dbt-btn',
-                        'data-testid': 'ai-undo-btn',
-                        onClick: () => connectorStore.undoLastChange(),
-                      }, t('bayUndoBtn')) : null,
-                    )),
-                  ),
+                        'data-testid': 'wizard-sync-btn',
+                        disabled: hostBusy,
+                        onClick: () => { void connectorStore.syncManagedDataLive() },
+                      }, state.hostActionPending === 'sync' ? t('intakeSyncingBtn') : t('intakeSyncNowBtn'))
+                      : null,
+                    state.hostHistory.canUndo
+                      ? h('button', {
+                        type: 'button',
+                        className: 'dbt-btn',
+                        'data-testid': 'wizard-undo-btn',
+                        disabled: hostBusy,
+                        onClick: () => { void connectorStore.undoHostConnectorLive() },
+                      }, state.hostHistory.historyCount > 1 ? `${t('wizardUndoBtn')} (${state.hostHistory.historyCount})` : t('wizardUndoBtn'))
+                      : null,
+                  )
+                  : null,
               ),
             ),
           )
           : h('div', { className: 'dbt-it-shell', 'data-testid': 'bay-it-pane' },
+            state.hostQuarantinedServers.length > 0
+              ? h('div', { className: 'dbt-bay-alert is-danger dbt-quarantine-banner', role: 'alert', 'data-testid': 'bay-quarantine-banner' },
+                h('div', null,
+                  h('strong', null, t('bayQuarantineTitle')),
+                  h('p', { style: { margin: '2px 0 0' } }, `${t('bayQuarantineDesc')} ${state.hostQuarantinedServers.join(', ')}`),
+                ),
+                h('button', {
+                  type: 'button',
+                  className: 'dbt-btn',
+                  'data-testid': 'bay-repin-policy-btn',
+                  disabled: hostBusy,
+                  onClick: () => { void connectorStore.savePolicyLive() },
+                }, t('bayRepinPolicyBtn')),
+              )
+              : null,
             h('div', { className: 'dbt-it-tabs', role: 'tablist' },
               ([
                 ['systems', 'bayTabSystems'],
@@ -309,7 +352,10 @@ export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h'
                         type: 'button',
                         className: 'dbt-btn',
                         'data-testid': 'bay-rpc-sync-btn',
-                        onClick: () => { void connectorStore.syncRemoteRuntime() },
+                        onClick: () => {
+                          void connectorStore.syncRemoteRuntime()
+                          void connectorStore.syncHostConnectorRuntime?.()
+                        },
                       }, t('bayRpcSyncBtn')),
                     ),
                   ),
@@ -464,9 +510,16 @@ export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h'
                   h('div', { className: 'dbt-bay-card' },
                     h('div', { className: 'dbt-proposal-head' },
                       h('strong', null, t('bayMappingHeading')),
-                      h('div', { style: { display: 'flex', gap: 6 } },
+                      h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
                         h('button', { type: 'button', className: `dbt-btn${state.mapping.unit === 'wan' ? ' dbt-btn-primary' : ''}`, onClick: () => connectorStore.setMappingUnit('wan') }, t('bayUnitWan')),
                         h('button', { type: 'button', className: `dbt-btn${state.mapping.unit === 'yuan' ? ' dbt-btn-primary' : ''}`, onClick: () => connectorStore.setMappingUnit('yuan') }, t('bayUnitYuan')),
+                        h('button', {
+                          type: 'button',
+                          className: 'dbt-btn dbt-btn-primary',
+                          'data-testid': 'bay-save-mapping-btn',
+                          disabled: hostBusy || Boolean(dryRun.unitAlert),
+                          onClick: () => { void connectorStore.saveMappingLive() },
+                        }, t('baySaveMappingBtn')),
                       ),
                     ),
                     dryRun.unitAlert
@@ -513,13 +566,20 @@ export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h'
                             conflict.origin === 'remote-cache' ? t('bayConflictSourceRemote') : t('bayConflictSourceWow'))
                           : null,
                       ),
+                      h('div', { style: { display: 'flex', gap: 8, margin: '6px 0 8px', flexWrap: 'wrap' } },
+                        h('button', { type: 'button', className: `dbt-btn${state.conflictPreference === 'prefer-newer-verified' ? ' dbt-btn-primary' : ''}`, onClick: () => connectorStore.setConflictPreference('prefer-newer-verified') }, t('bayPreferRemote')),
+                        h('button', { type: 'button', className: `dbt-btn${state.conflictPreference === 'prefer-local' ? ' dbt-btn-primary' : ''}`, onClick: () => connectorStore.setConflictPreference('prefer-local') }, t('bayPreferLocal')),
+                        h('button', {
+                          type: 'button',
+                          className: 'dbt-btn dbt-btn-primary',
+                          'data-testid': 'bay-save-conflicts-btn',
+                          disabled: hostBusy,
+                          onClick: () => { void connectorStore.saveMappingLive() },
+                        }, t('baySaveConflictsBtn')),
+                      ),
                       conflict
                         ? [
                           h('p', { key: 'note', className: 'dbt-detail-note', style: { margin: '4px 0 8px' } }, conflict.conflictNote),
-                          h('div', { key: 'btns', style: { display: 'flex', gap: 8, marginBottom: 8 } },
-                            h('button', { type: 'button', className: `dbt-btn${state.conflictPreference === 'prefer-newer-verified' ? ' dbt-btn-primary' : ''}`, onClick: () => connectorStore.setConflictPreference('prefer-newer-verified') }, t('bayPreferRemote')),
-                            h('button', { type: 'button', className: `dbt-btn${state.conflictPreference === 'prefer-local' ? ' dbt-btn-primary' : ''}`, onClick: () => connectorStore.setConflictPreference('prefer-local') }, t('bayPreferLocal')),
-                          ),
                           h('pre', { key: 'md', className: 'dbt-bay-pre' }, conflict.compareMarkdown),
                         ]
                         : h('p', { className: 'dbt-detail-note', style: { margin: '4px 0 0' } }, t('bayNoConflict')),
@@ -538,11 +598,23 @@ export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h'
                   )
                   : h('div', { className: 'dbt-bay-grid' },
                     h('div', { className: 'dbt-bay-card' },
-                      h('strong', null, t('bayFirewallHeading')),
+                      h('div', { className: 'dbt-proposal-head' },
+                        h('strong', null, t('bayFirewallHeading')),
+                        h('button', {
+                          type: 'button',
+                          className: 'dbt-btn dbt-btn-primary',
+                          'data-testid': 'bay-save-policy-btn',
+                          disabled: hostBusy,
+                          onClick: () => { void connectorStore.savePolicyLive() },
+                        }, t('baySavePolicyBtn')),
+                      ),
                       h('div', { className: 'dbt-it-list' },
                         fw.toolRows.map((row) => h('div', { key: row.qualified, className: 'dbt-it-row' },
-                          h('span', { className: 'dbt-tabular', style: { fontSize: 12, minWidth: 0, overflowWrap: 'anywhere' } }, row.qualified),
-                          h(Badge, { tone: row.allowed ? 'success' : 'danger' }, row.allowed ? t('bayToolAllowed') : t('bayToolBlocked')),
+                          h('span', { className: 'dbt-tabular', style: { fontSize: 12, minWidth: 0, overflowWrap: 'anywhere' } },
+                            row.qualified,
+                            row.liveHash ? ` · #${row.liveHash.slice(0, 8)}` : ''),
+                          h(Badge, { tone: row.driftDetected ? 'danger' : (row.allowed ? 'success' : 'danger') },
+                            row.driftDetected ? t('bayToolDrift') : (row.allowed ? t('bayToolAllowed') : t('bayToolBlocked'))),
                         )),
                       ),
                     ),

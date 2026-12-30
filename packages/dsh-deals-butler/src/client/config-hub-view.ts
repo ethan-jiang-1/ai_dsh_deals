@@ -4,7 +4,7 @@
  * Consolidates 4 prior tabs into 3 clear boss-facing tabs:
  * 1. Sources & Read Files (`ConnectorIntakeView` inline + `LineageCardView` with raw paths collapsed)
  * 2. Deal Rules (`RulesStudioView` split form + live BigInt preview)
- * 3. Advanced (`ConfigBayView` AI Concierge + IT 4-tab console)
+ * 3. Advanced (`ConfigBayView` Live Read-Only Wizard + IT 4-tab console)
  */
 import type { ClientComponent, ClientSnapshotLike, ReactLike, TranslatorFn, UnknownRecord } from './client-types.ts'
 import type { SessionStore } from './session-store/index.ts'
@@ -49,6 +49,7 @@ export function createConfigHubView(
     useEffect(() => {
       mountedRef.current = true
       deps.connectorStore.ensureRemoteSynced?.()
+      void deps.connectorStore.syncHostConnectorRuntime?.()
       return () => {
         mountedRef.current = false
         if (doneTimerRef.current !== null) {
@@ -87,6 +88,7 @@ export function createConfigHubView(
       }
       setRefreshing(true)
       setRefreshDone(false)
+      void deps.connectorStore.syncHostConnectorRuntime?.()
       void deps.fusionStore.forceRefresh(fetch, snapshotUrl)
         .then(() => {
           if (!mountedRef.current) return

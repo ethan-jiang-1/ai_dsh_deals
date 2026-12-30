@@ -22,36 +22,45 @@ import {
   evaluateSourceFreshnessAndSwr,
 } from './connector-mapping.ts'
 import { parseCsv } from './csv.ts'
-import { stripYamlInlineComment } from './values.ts'
 import { loadHybridIntakeConfig } from './ledger/context.ts'
 import type { EvidenceLocator } from './ledger/contract.ts'
 import { effectiveOpportunityMapping, mappedSourceColumns } from './ledger/io.ts'
 import { inferSourceCodeFromPath, type SourceCode } from './i18n-codes.ts'
 import { parseMoneyToCents } from './money.ts'
+import {
+  MAX_REMOTE_CACHE_FILE_BYTES,
+  MAX_REMOTE_EVIDENCE_BYTES,
+  parseReadOnlyVerified,
+  parseRemoteFrontmatter,
+  REMOTE_CACHE_L0_DIR,
+  REMOTE_CACHE_L0_DOMAIN_BY_FILE,
+  REMOTE_CACHE_L0_META,
+  REMOTE_CACHE_L0_TABLE,
+  REMOTE_CACHE_L1_DIR,
+  sanitizeSourceUri,
+  truncateUtf8Bytes,
+  type RemoteProvenanceHeader,
+} from './remote-cache-core.ts'
+import type { ConflictPreference, RemoteConflictRecord } from './connectors/index.ts'
 import { confineRootDir, isPathInside, realpathInside } from './safe-path.ts'
 import { requiredHeaders } from './table-specs.ts'
 import { createNullProtoDict } from './schema-boundary.ts'
 
-export const REMOTE_CACHE_L0_DIR = '缓存/L0'
-export const REMOTE_CACHE_L1_DIR = '缓存/L1'
-export const REMOTE_CACHE_L0_TABLE = '缓存/L0/商机表.csv'
-export const REMOTE_CACHE_L0_META = '缓存/L0/来源元数据.json'
-export const MAX_REMOTE_CACHE_FILE_BYTES = 2 * 1024 * 1024
-export const MAX_REMOTE_EVIDENCE_BYTES = 32 * 1024
+export {
+  MAX_REMOTE_CACHE_FILE_BYTES,
+  MAX_REMOTE_EVIDENCE_BYTES,
+  parseRemoteFrontmatter,
+  REMOTE_CACHE_L0_DIR,
+  REMOTE_CACHE_L0_META,
+  REMOTE_CACHE_L0_TABLE,
+  REMOTE_CACHE_L1_DIR,
+  truncateUtf8Bytes,
+  type RemoteProvenanceHeader,
+}
 
 const REMOTE_DOC_EXTENSIONS = new Set(['.md', '.markdown', '.txt'])
 const MAX_SCAN_DEPTH = 2
 const MAX_REMOTE_DOCS = 50
-
-export interface RemoteProvenanceHeader {
-  readonly providerLabel: string
-  readonly fetchedAt: string
-  readonly sourceUri?: string
-  readonly cacheTag?: string
-  readonly readOnlyVerified: boolean
-  readonly untrustedExternal: true
-  readonly truncated?: boolean
-}
 
 export interface RemoteCacheSourceSummary {
   readonly id: string
@@ -67,6 +76,7 @@ export interface RemoteCacheConflictItem {
   readonly id: string
   readonly dealId: string
   readonly dealName: string
+  readonly selectedSide?: 'local' | 'remote'
   readonly localSource: {
     readonly label: string
     readonly amountCents: number
@@ -116,67 +126,6 @@ export interface RemoteCacheSnapshot {
   readonly conflicts: readonly RemoteCacheConflictItem[]
   readonly documents: readonly RemoteCacheDocumentItem[]
   readonly skipped: ReadonlyArray<{ readonly file: string; readonly reason: string }>
-}
-
-function parseReadOnlyVerified(value: unknown): boolean {
-  if (value === true) return true
-  if (typeof value === 'string') {
-    const normalized = value.trim().toLowerCase()
-    return normalized === 'true' || normalized === 'yes' || normalized === '是'
-  }
-  return false
-}
-
-function sanitizeSourceUri(value: unknown): string | undefined {
-  if (typeof value !== 'string') return undefined
-  const trimmed = value.trim()
-  if (!/^https?:\/\/[^\s"'<>]+$/i.test(trimmed)) return undefined
-  try {
-    const parsed = new URL(trimmed)
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return undefined
-    return parsed.toString()
-  } catch {
-    return undefined
-  }
-}
-
-/** Deterministic UTF-8 byte truncation that never splits a surrogate pair or multi-byte code point. */
-export function truncateUtf8Bytes(text: string, maxBytes = MAX_REMOTE_EVIDENCE_BYTES): { text: string; truncated: boolean } {
-  const normalized = String(text ?? '').replace(/\r\n?/g, '\n')
-  if (Buffer.byteLength(normalized, 'utf8') <= maxBytes) {
-    return { text: normalized, truncated: false }
-  }
-  let used = 0
-  let end = 0
-  for (let i = 0; i < normalized.length;) {
-    const cp = normalized.codePointAt(i)!
-    const step = cp > 0xffff ? 2 : 1
-    const bytes = cp <= 0x7f ? 1 : cp <= 0x7ff ? 2 : cp <= 0xffff ? 3 : 4
-    if (used + bytes > maxBytes) break
-    used += bytes
-    i += step
-    end = i
-  }
-  return { text: normalized.slice(0, end), truncated: true }
-}
-
-export function parseRemoteFrontmatter(rawText: string): { data: Record<string, string>; body: string } {
-  const normalized = String(rawText ?? '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
-  const lines = normalized.split('\n')
-  if (lines[0]?.trim() !== '---') return { data: {}, body: normalized }
-  const end = lines.findIndex((line, idx) => idx > 0 && line.trim() === '---')
-  if (end === -1) return { data: {}, body: normalized }
-  const data = createNullProtoDict<string>()
-  for (let i = 1; i < end; i += 1) {
-    const line = lines[i].trim()
-    if (line === '' || line.startsWith('#')) continue
-    const colon = line.indexOf(':')
-    if (colon === -1) continue
-    const key = line.slice(0, colon).trim()
-    const value = stripYamlInlineComment(line.slice(colon + 1).trim()).replace(/^(['"])([\s\S]*)\1$/, '$2')
-    if (key !== '') data[key] = value
-  }
-  return { data, body: lines.slice(end + 1).join('\n').trim() }
 }
 
 const MAX_SAFE_BIG = BigInt(Number.MAX_SAFE_INTEGER)
@@ -413,7 +362,13 @@ interface LocalOpportunityLite {
 
 export async function loadRemoteCache(
   rootDir: string,
-  options: { asOf: string; localOpportunities?: readonly LocalOpportunityLite[] },
+  options: {
+    asOf: string
+    localOpportunities?: readonly LocalOpportunityLite[]
+    localModifiedAt?: string
+    conflictPreference?: ConflictPreference
+    precomputedConflicts?: readonly RemoteConflictRecord[]
+  },
 ): Promise<RemoteCacheSnapshot> {
   const skipped: Array<{ file: string; reason: string }> = []
   const sources: RemoteCacheSourceSummary[] = []
@@ -530,6 +485,42 @@ export async function loadRemoteCache(
             state: swr?.state ?? 'fresh',
             file: REMOTE_CACHE_L0_TABLE,
           })
+          const precomputed = options.precomputedConflicts
+          if (Array.isArray(precomputed) && precomputed.length > 0) {
+            for (const c of precomputed) {
+              conflicts.push({
+                id: c.id,
+                dealId: c.dealId,
+                dealName: c.dealName,
+                selectedSide: c.selectedSide,
+                localSource: c.localSource,
+                remoteSource: c.remoteSource,
+                deltaCents: c.deltaCents,
+                conflictNote: c.conflictNote,
+                compareMarkdown: c.compareMarkdown,
+                remoteEvidence: {
+                  kind: 'remote-table',
+                  file: c.remoteFile,
+                  row: c.remoteRowNumber,
+                  locator: `第 ${c.remoteRowNumber} 行`,
+                  locatorMeta: {
+                    kind: 'remote-excerpt',
+                    file: c.remoteFile,
+                    provider: c.provenanceHeader.providerLabel,
+                    remoteKind: 'remote-table',
+                    row: c.remoteRowNumber,
+                    ...(c.provenanceHeader.sourceUri ? { sourceUri: c.provenanceHeader.sourceUri } : {}),
+                    ...(c.provenanceHeader.fetchedAt ? { fetchedAt: c.provenanceHeader.fetchedAt } : {}),
+                  },
+                  sourceCode: 'opportunities',
+                  excerpt: c.remoteExcerpt.length <= 700 ? c.remoteExcerpt : `${c.remoteExcerpt.slice(0, 700)}…`,
+                  verified: true,
+                  provenanceHeader: c.provenanceHeader,
+                },
+              })
+            }
+          }
+          const precomputedDealIds = new Set((precomputed ?? []).map((c) => c.dealId))
           const localById = new Map<string, LocalOpportunityLite>()
           for (const opp of options.localOpportunities ?? []) {
             if (opp && typeof opp.opportunityId === 'string' && opp.opportunityId !== '') {
@@ -577,12 +568,14 @@ export async function loadRemoteCache(
               skipped.push({ file: REMOTE_CACHE_L0_TABLE, reason: `商机 ${id} 远端金额超出安全整数范围，已跳过` })
               continue
             }
+            if (precomputedDealIds.has(id)) continue
             const local = localById.get(id)
             if (!local || typeof local.amountCents !== 'number' || !Number.isSafeInteger(local.amountCents)) continue
             const localCents = BigInt(local.amountCents)
             const localStage = String(local.stage ?? '')
             if (localCents === amountCents && localStage === stage) continue
 
+            const localUpdatedAt = options.localModifiedAt ?? options.asOf
             const arb = arbitrateL0Conflict({
               id: `conflict-remote-${id}`,
               dealId: id,
@@ -591,7 +584,7 @@ export async function loadRemoteCache(
                 label: '本机表格',
                 amountCents: localCents,
                 stage: localStage,
-                updatedAt: options.asOf,
+                updatedAt: localUpdatedAt,
               },
               remoteSource: {
                 label: meta.providerLabel,
@@ -600,7 +593,7 @@ export async function loadRemoteCache(
                 updatedAt: fetchedAt,
                 verified: meta.readOnlyVerified,
               },
-              preference: 'prefer-newer-verified',
+              preference: options.conflictPreference ?? 'prefer-newer-verified',
             })
             if (!isSafeBigInt(arb.deltaCents)) {
               skipped.push({ file: REMOTE_CACHE_L0_TABLE, reason: `商机 ${id} 跨源金额差额超出安全整数范围，已跳过` })
@@ -614,11 +607,12 @@ export async function loadRemoteCache(
               id: arb.id,
               dealId: arb.dealId,
               dealName: arb.dealName,
+              selectedSide: arb.selectedSide,
               localSource: {
                 label: '本机表格',
                 amountCents: Number(localCents),
                 stage: localStage,
-                updatedAt: options.asOf,
+                updatedAt: localUpdatedAt,
               },
               remoteSource: {
                 label: meta.providerLabel,
@@ -645,7 +639,7 @@ export async function loadRemoteCache(
                   ...(fetchedAt ? { fetchedAt } : {}),
                 },
                 sourceCode: 'opportunities',
-                excerpt: excerpt.length <= 500 ? excerpt : `${excerpt.slice(0, 500)}…`,
+                excerpt: excerpt.length <= 700 ? excerpt : `${excerpt.slice(0, 700)}…`,
                 verified: true,
                 provenanceHeader: {
                   providerLabel: meta.providerLabel,
@@ -684,6 +678,7 @@ export interface RemoteEvidenceRequest {
   readonly row?: unknown
   readonly locator?: unknown
   readonly excerpt?: unknown
+  readonly verified?: unknown
   readonly provenanceHeader?: {
     readonly providerLabel?: unknown
     readonly fetchedAt?: unknown
@@ -710,8 +705,8 @@ export async function readRemoteCachedEvidence(rootDir: string, evidence: Remote
   }
 
   if (evidence.kind === 'remote-table') {
-    if (file !== REMOTE_CACHE_L0_TABLE) {
-      return { ok: false, code: 'EVIDENCE_SOURCE_UNAVAILABLE', message: '远端表格证据必须位于 缓存/L0/商机表.csv' }
+    if (!Object.hasOwn(REMOTE_CACHE_L0_DOMAIN_BY_FILE, file)) {
+      return { ok: false, code: 'EVIDENCE_SOURCE_UNAVAILABLE', message: '远端表格证据必须位于 缓存/L0/ 受控表文件内' }
     }
     const readRes = await safeReadContainedFile(rootDir, file, MAX_REMOTE_CACHE_FILE_BYTES)
     if (!readRes.ok) {
@@ -752,20 +747,38 @@ export async function readRemoteCachedEvidence(rootDir: string, evidence: Remote
     if (!readRes.ok) {
       return { ok: false, code: 'EVIDENCE_SOURCE_UNAVAILABLE', message: readRes.reason }
     }
-    const { body } = parseRemoteFrontmatter(readRes.buffer.toString('utf8'))
+    const { data: fm, body } = parseRemoteFrontmatter(readRes.buffer.toString('utf8'))
     const { text, truncated } = truncateUtf8Bytes(body, MAX_REMOTE_EVIDENCE_BYTES)
+    const fmProvider = typeof fm.providerLabel === 'string' && fm.providerLabel.trim() !== '' ? fm.providerLabel.trim() : null
+    const fmFetchedAt = typeof fm.fetchedAt === 'string' && fm.fetchedAt.trim() !== '' ? fm.fetchedAt.trim() : null
+    const fmUri = sanitizeSourceUri(fm.sourceUri)
+    const reqProvider = typeof evidence.provenanceHeader?.providerLabel === 'string' && evidence.provenanceHeader.providerLabel.trim() !== ''
+      ? evidence.provenanceHeader.providerLabel.trim()
+      : null
+    const reqFetchedAt = typeof evidence.provenanceHeader?.fetchedAt === 'string' && evidence.provenanceHeader.fetchedAt.trim() !== ''
+      ? evidence.provenanceHeader.fetchedAt.trim()
+      : null
+    const resolvedProv: RemoteProvenanceHeader = {
+      providerLabel: reqProvider ?? fmProvider ?? baseProv.providerLabel,
+      fetchedAt: reqFetchedAt ?? fmFetchedAt ?? baseProv.fetchedAt,
+      ...(baseProv.sourceUri ? { sourceUri: baseProv.sourceUri } : (fmUri ? { sourceUri: fmUri } : {})),
+      ...(baseProv.cacheTag ? { cacheTag: baseProv.cacheTag } : {}),
+      readOnlyVerified: evidence.provenanceHeader?.readOnlyVerified !== undefined
+        ? parseReadOnlyVerified(evidence.provenanceHeader.readOnlyVerified)
+        : parseReadOnlyVerified(fm.readOnlyVerified),
+      untrustedExternal: true,
+      ...(truncated ? { truncated: true } : {}),
+    }
     return {
       ok: true,
       kind: 'document',
       file,
       locator: evidence.locator ?? '远端缓存原文',
       excerpt: evidence.excerpt ?? '',
-      verified: true,
+      verified: evidence.verified !== false,
       text,
-      provenanceHeader: {
-        ...baseProv,
-        ...(truncated ? { truncated: true } : {}),
-      },
+      ...(truncated ? { truncated: true } : {}),
+      provenanceHeader: resolvedProv,
     }
   }
 

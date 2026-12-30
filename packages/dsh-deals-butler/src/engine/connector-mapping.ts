@@ -158,7 +158,7 @@ function mapStage(stageMap: Record<string, string> | undefined, rawStage: string
 }
 
 /** Exact BigInt decimal parser multiplying by `10^scale` without any floating point. */
-function parseDecimalToScaledBigInt(raw: string, scaleDecimals: number, unit?: AmountUnit): bigint | null {
+export function parseDecimalToScaledBigInt(raw: string, scaleDecimals: number, unit?: AmountUnit): bigint | null {
   let cleaned = String(raw ?? '').trim()
   if (cleaned === '') return null
   // Reject percent signs anywhere in amount strings.
@@ -267,6 +267,8 @@ const NEUTRAL_HEADER_WORDS = new Set([
   'amount', 'amt', 'deal', 'quote', 'est', 'estimated', 'total', 'value', 'price',
   'revenue', 'cny', 'rmb', 'wan', 'yuan', 'contract', 'opportunity', 'opp',
   'budget', 'sales', 'sum', 'net', 'gross',
+  'due', 'paid', 'received', 'receivable', 'direct', 'cost', 'avg', 'funded',
+  'day', 'rate', 'invoice', 'outstanding',
 ])
 
 const FOREIGN_CURRENCY_SYMBOL_RE = /(?:R\$|S\$|HK\$|A\$|C\$|NZ\$|NT\$|US\$|\$|€|£|₩|₹|₫|₱|฿|₽|₪|₴|₸|₺|₦|₲|₡|₵|₭|₮|ƒ)/
@@ -486,7 +488,7 @@ export function autoDraftColumnMapping(
   }
 }
 
-function classifyRawAmountConflict(
+export function classifyRawAmountConflict(
   raw: string,
   unit: AmountUnit,
 ): 'FOREIGN_CURRENCY_UNSUPPORTED' | 'UNSUPPORTED_UNIT_MULTIPLIER' | 'UNIT_MISMATCH_10000X' | null {
@@ -602,7 +604,7 @@ export function dryRunMappingRows(
       severity: 'block',
       message: '检测到 10,000 倍单位错配：表头或量级像是「万元」，当前却选了「元」，已阻断保存。',
     }
-  } else if (mapping.unit === 'wan' && (headerSuggestsYuan || (!headerSuggestsWan && maxRawAbs >= 100_000n))) {
+  } else if (mapping.unit === 'wan' && (headerSuggestsYuan || (!headerSuggestsWan && maxRawAbs >= 100_000n) || maxRawAbs >= 1_000_000n)) {
     unitAlert = {
       code: 'UNIT_MISMATCH_10000X',
       severity: 'block',

@@ -1360,33 +1360,25 @@ export function apply(ctx) {
     const aiPresent = await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-config-bay"] [data-testid="bay-ai-pane"]'))`)
     if (!aiPresent) throw new Error('Tab 4 AI Concierge pane did not open')
 
-    // Secret interception test
+    // Secret interception test on real Live Read-Only Wizard (zero fake yonyou_fin proposal card)
+    const noFakeProposal = await browser.evaluate(`Boolean(
+      document.querySelector('[data-testid="bay-live-wizard"]')
+      && document.querySelector('[data-testid="wizard-persisted-controls"]')
+      && !document.querySelector('[data-testid="ai-proposal-card"]')
+    )`)
+    if (!noFakeProposal) throw new Error('Tab 4 must render real Live Read-Only Wizard without fake yonyou_fin proposal card')
     await browser.evaluate(`(() => {
-      const inp = document.querySelector('[data-testid="ai-concierge-input"]');
+      const inp = document.querySelector('[data-testid="wizard-cred-ref"]');
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-      setter.call(inp, '帮我接财务系统，key 是 sk-live-secret123456');
+      setter.call(inp, 'sk-live-secret123456');
       inp.dispatchEvent(new Event('input', { bubbles: true }));
     })()`)
     await waitForFrames(browser.evaluate, 2)
-    await browser.evaluate(`document.querySelector('[data-testid="ai-concierge-send"]')?.click()`)
+    await browser.evaluate(`document.querySelector('[data-testid="wizard-probe-btn"]')?.click()`)
     await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="ai-secret-error"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'ai-secret-error' })
     const secretBlocked = await browser.evaluate(`Boolean(document.querySelector('[data-testid="ai-secret-error"]'))`)
-    if (!secretBlocked) throw new Error('AI Concierge did not block plaintext secret sk-live-secret123456 locally')
-
-    // V9 Tab 4 clean empty default state -> explicit opt-in demo proposal -> Confirm -> 3-row real snapshot dry-run -> Undo rollback
-    const emptyDefaultOk = await browser.evaluate(`Boolean(document.querySelector('[data-testid="ai-empty-proposal-state"]') && document.querySelector('[data-testid="ai-load-demo-proposal-btn"]'))`)
-    if (!emptyDefaultOk) throw new Error('Tab 4 AI Concierge must render clean empty default state with explicit demo opt-in')
-    await browser.evaluate(`document.querySelector('[data-testid="ai-load-demo-proposal-btn"]')?.click()`)
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="ai-confirm-proposal-btn"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'ai-confirm-proposal-btn' })
-    await browser.evaluate(`document.querySelector('[data-testid="ai-confirm-proposal-btn"]')?.click()`)
-    await waitForDom(browser.evaluate, `document.querySelectorAll('[data-testid="ai-dryrun-rows"] tbody tr').length === 3`, { timeoutMs: 3000, intervalMs: 50, label: '3 dry-run rows' })
-    const dryRunRows = await browser.evaluate<number>(`document.querySelectorAll('[data-testid="ai-dryrun-rows"] tbody tr').length`)
-    if (dryRunRows !== 3) throw new Error(`AI proposal post-apply expected 3 dry-run rows, got ${dryRunRows}`)
+    if (!secretBlocked) throw new Error('Live Wizard did not block plaintext secret sk-live-secret123456 locally')
     await browser.screenshot('16-layer3-ai-concierge.png')
-    await browser.evaluate(`document.querySelector('[data-testid="ai-undo-btn"]')?.click()`)
-    await waitForDom(browser.evaluate, `!document.querySelector('[data-testid="ai-dryrun-rows"]')`, { timeoutMs: 3000, intervalMs: 50, label: 'ai dry-run rolled back' })
-    const afterUndoDryRun = await browser.evaluate(`Boolean(document.querySelector('[data-testid="ai-dryrun-rows"]'))`)
-    if (afterUndoDryRun) throw new Error('AI Concierge Undo did not roll back dry-run verification box')
 
     // Switch to IT Advanced Console and verify all 4 tabs
     await browser.evaluate(`document.querySelector('[data-testid="bay-perspective-it"]')?.click()`)
@@ -1471,10 +1463,17 @@ export function apply(ctx) {
     browser.assertCleanRuntime('session-fusion')
     console.log('v2-page-e2e: ok — session-fusion E2E (v4 toolview CSS, capsule 390px clamp, dark hover contrast, SQLite FTS body search, activity count=1, SmartRouter forceNew + metadata, same-day drift banner, mobile launcher, dark mode WCAG>=4.5 + expanded ToolView + narrow-rail search focus + Issue 02 Layer 1/2 21-term zero-jargon + Layer 3 AI Concierge & IT 4-tab console)')
   } finally {
-    await browser.close()
-    await h.harness.stop()
-    try { rmSync(dataRoot, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 }) } catch {}
-    try { rmSync(seederDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 }) } catch {}
+    const cleanupStep = async (label: string, fn: () => unknown) => {
+      try {
+        await fn()
+      } catch (cleanupErr) {
+        console.warn(`v2-page-e2e cleanup warning (${label}): ${cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr)}`)
+      }
+    }
+    await cleanupStep('browser.close', () => browser.close())
+    await cleanupStep('harness.stop', () => h.harness.stop())
+    await cleanupStep('rmDataRoot', () => rmSync(dataRoot, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 }))
+    await cleanupStep('rmSeederDir', () => rmSync(seederDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 }))
   }
 }
 

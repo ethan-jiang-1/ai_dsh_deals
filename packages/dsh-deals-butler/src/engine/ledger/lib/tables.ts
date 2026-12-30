@@ -13,10 +13,17 @@ import {
   type DataSourceMappingSpec,
   type EntityAliasEntry,
 } from '../../connector-mapping.ts'
+import {
+  loadRemoteL0Table,
+  mergeLocalAndRemoteTable,
+  type ConflictPreference,
+  type RemoteConflictRecord,
+} from '../../connectors/index.ts'
 import { parseCsv } from '../../csv.ts'
 import { sourceCodeFromTableName, type SourceCode } from '../../i18n-codes.ts'
 import { loadRules } from '../../rules.ts'
 import { recordTableRead } from '../../read-audit.ts'
+import { REMOTE_CACHE_L0_FILES, type RemoteProvenanceHeader } from '../../remote-cache-core.ts'
 import { confineRootDir, isPathInside, realpathInside } from '../../safe-path.ts'
 import { createNullProtoDict } from '../../schema-boundary.ts'
 import { TABLE_NAMES, TABLE_SPECS, requiredHeaders, sheetNameOf, xlsxFileOf } from '../../table-specs.ts'
@@ -35,6 +42,7 @@ function formatCentsAsExactYuan(cents: bigint): string {
 
 export interface HybridIntakeConfig {
   readonly mapping: DataSourceMappingSpec | null
+  readonly conflictPreference?: ConflictPreference
   readonly aliases: readonly EntityAliasEntry[]
   readonly l1Caps: { maxDays?: number; maxSegmentsPerDeal?: number; maxBytesPerDeal?: number } | null
   readonly skipped?: { readonly file: string; readonly kind: 'config'; readonly reason: string }
@@ -103,7 +111,10 @@ export async function loadHybridIntakeConfig(rootDir: string): Promise<HybridInt
           ...(typeof rawCaps.maxBytesPerDeal === 'number' ? { maxBytesPerDeal: rawCaps.maxBytesPerDeal } : {}),
         }
       : null
-    return { mapping: parsed.mapping, aliases, l1Caps }
+    const conflictPreference: ConflictPreference = obj.conflictPreference === 'prefer-local'
+      ? 'prefer-local'
+      : 'prefer-newer-verified'
+    return { mapping: parsed.mapping, conflictPreference, aliases, l1Caps }
   } catch (error) {
     return fail(`读取或解析失败：${error instanceof Error ? error.message : String(error)}`)
   }
@@ -113,6 +124,10 @@ export interface TableRowRecord {
   readonly rowNumber: number
   readonly raw: Record<string, string>
   readonly fields: Record<string, string>
+  readonly origin?: 'local' | 'remote' | 'hybrid'
+  readonly sourceFile?: string
+  readonly remoteRowNumber?: number
+  readonly provenanceHeader?: RemoteProvenanceHeader
 }
 
 export interface TableSourceEntry {
@@ -150,6 +165,11 @@ export interface LoadedTable {
   readonly mappingFile?: string
   readonly mappingColumns?: Record<string, string | null>
   readonly unusedSources?: TableSourceEntry[]
+  readonly remoteMerged?: boolean
+  readonly remoteFile?: string
+  readonly remoteProvenanceHeader?: RemoteProvenanceHeader
+  readonly remoteConflicts?: readonly RemoteConflictRecord[]
+  readonly remoteSkipped?: ReadonlyArray<{ readonly file: string; readonly reason: string }>
 }
 
 export interface LoadedContext {
@@ -243,7 +263,18 @@ export async function loadTable(rootDir: string, name: string): Promise<LoadedTa
   } else if (csvInfo.exists && csvInfo.info !== undefined) {
     chosen = { file: csvFile, info: csvInfo.info, format: 'csv' }
   } else {
-    return emptyTable(name, csvFile, 'missing', '文件不存在（也没有同名 .xlsx）')
+    const missingTable = emptyTable(name, csvFile, 'missing', '文件不存在（也没有同名 .xlsx）')
+    if (Object.hasOwn(REMOTE_CACHE_L0_FILES, name)) {
+      const hybrid = name === 'opportunities' ? await loadHybridIntakeConfig(rootDir) : null
+      const remote = await loadRemoteL0Table(rootDir, name, { mapping: hybrid?.mapping ?? null })
+      if (remote !== null) {
+        return mergeLocalAndRemoteTable(missingTable, remote, {
+          conflictPreference: hybrid?.conflictPreference,
+          aliases: hybrid?.aliases,
+        })
+      }
+    }
+    return missingTable
   }
 
   const extra = {
@@ -396,7 +427,7 @@ export async function loadTable(rootDir: string, name: string): Promise<LoadedTa
 
   const bytes = buffer.length
   const sha256 = createHash('sha256').update(buffer).digest('hex')
-  return {
+  const localLoaded: LoadedTable = {
     name,
     file: chosen.file,
     status: 'read',
@@ -418,6 +449,17 @@ export async function loadTable(rootDir: string, name: string): Promise<LoadedTa
     } : {}),
     ...(unusedSources.length > 0 ? { unusedSources } : {}),
   }
+  if (Object.hasOwn(REMOTE_CACHE_L0_FILES, name)) {
+    const hybridCfg = hybridForOpp ?? (name === 'opportunities' ? await loadHybridIntakeConfig(rootDir) : null)
+    const remote = await loadRemoteL0Table(rootDir, name, { mapping: hybridCfg?.mapping ?? null })
+    if (remote !== null) {
+      return mergeLocalAndRemoteTable(localLoaded, remote, {
+        conflictPreference: hybridCfg?.conflictPreference,
+        aliases: hybridCfg?.aliases,
+      })
+    }
+  }
+  return localLoaded
 }
 
 function sourceOfTable(table: LoadedTable): TableSourceEntry {

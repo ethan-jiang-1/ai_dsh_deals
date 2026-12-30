@@ -27,7 +27,7 @@ pnpm start           # 自动选空闲端口并打印 URL，不自动打开浏�
 首屏是 **生意管家** 的 **眼前生意盘**（清单/四列看板 + 可展开回款时间线面板，四态阶段），三问交给确定性引擎；证据在右栏抽屉、数据与口径在另一抽屉，空目录是 Day 0 零表起手。页面只从当前 DSH Host 的 `/deals-butler/snapshot` 读取，不读浏览器本地文件。
 
 - **数据目录：** 会话工具优先级 = 工具参数 `dataDir` → preset `deals-tools` 行 `config.dataDir` → `DEALS_DATA_DIR` → 会话工作区 `生意管家/`。也可由 owner 在专用 profile 的 Host `deals-butler` 行配置 `dataDir`（优先于环境变量；开发 agent 不要手改 profile）；只设 Host 行时，必须在 preset `deals-tools` 行镜像同一目录，否则两边不一致。页面不接受数据目录参数；Host 路由支持 `asOf`/`quarter`。完整规则见 [DATA-CONTRACT.md](../design/DATA-CONTRACT.md#目录与读取面)。演示标记由 Host `config.demo`/`DEALS_DEMO` 决定，不按路径猜。
-- **只读防线：** preset 的 `deals-tools` 用 `ctx.tools.restrict` 隐藏未授权继承工具，再由 `ctx.tools.guard` 拦截 `bash`/`run_code`/`team_task_*`、未列白名单的 MCP 工具与写动作；`readonly-guard-policy.json` 热读，损坏 fail-closed。显式 `dataDir` 参数限工作区内；管理员 preset/Host 的绝对路径受信任。
+- **只读防线：** preset 的 `deals-tools` 用四层防线守门：`ctx.tools.restrict` 响应 `tools/change` 与 `dealsConnectorRuntime.onPolicyChanged` 动态隐藏未授权继承工具；`ctx.tools.guard` 拦截 `bash`/`run_code`/`team_task_*`、未列白名单/写动词/hash 漂移/熔断的 MCP 工具及持久化按会话排除（`session-scopes.json`）；`system-prompt/assemble` 将 `mcp:<server>` 剥离为 0 字节并按白名单重写 `mcp:<server>:tools`；`tools/post-execute` 将全部 MCP 工具/资源（含 `isError: true` 与图片块）包裹非信任边界并截断至 `<= 32 KiB`。显式 `dataDir` 参数限工作区内；管理员 preset/Host 的绝对路径受信任。
 - **首页动作：** 「带入会话核查」「在会话中追问」「周报节奏」通过 `workspaceBinding` 核对数据目录；仅 `basename(dataDir)==='生意管家'` 时绑定其父目录，否则限于 `dataDir`；拒绝 `/`、`$HOME` 及其父目录、`tmpdir()`、`/tmp`/`/private/tmp`/`/var/tmp`/`/private/var/tmp` 及指向它们的符号链接（`WORKSPACE_UNSAFE_ROOT`）。「周报节奏」只预填 `/deals-weekly` 草稿，不自动发送或创建定时任务。已有未归档 `deals` 会话时走 `SmartRouterModal` 续聊并保护草稿。`deals_snapshot` 只写 `<dataDir>/快照/<日期>.json`。
 - 会话：打开公司文件夹为 Workspace → 新会话选 **生意管家** preset → 直接问「本周钱够不够 / 哪几单要出事 / 这笔报价能不能接」，或说「跑本周三问」。工具只在该 preset 内可见。
 
@@ -47,8 +47,9 @@ pnpm start           # 自动选空闲端口并打印 URL，不自动打开浏�
 ## 数据准备与 L0 / L1 / L2
 
 - **L0（当前可用）：** 按 [DATA-CONTRACT.md](../design/DATA-CONTRACT.md) 准备同名 `.xlsx`（表头第 1 行；只读缓存值，不评公式）或 CSV 兼容入口；`.xlsx` 与 `.csv` 并存时优先 `.xlsx`。互动态/信号表是中间表（带 `来源文件 / 定位 / 原文摘录`），不自动从邮箱/飞书生成；原始资料放 `原始资料/`。
-- **L1（本地只读导出，已接入）：** `原始资料/L1/` 的 `.md`/`.markdown`/`.txt` 按文件名/frontmatter 归属商机，按固定关键词规则派生信号与互动（CSV 仍兼容）。远程连接器（邮箱/飞书/在线文档）未接入，需来源授权。
-- **L2：** CRM、项目核算、财务接口未接入，用于校准真实毛利。
+- **L1（本地只读导出，已接入）：** `原始资料/L1/` 的 `.md`/`.markdown`/`.txt` 按文件名/frontmatter 归属商机，按固定关键词规则派生信号与互动（CSV 仍兼容）。
+- **远端只读镜像与模拟企业 MCP（MVP+ 已贯通）：** 支持通过「管家设置 → 高级接入 → 只读接入向导」接入只读 Streamable-HTTP MCP，经 Host 受控两阶段同步写入只读镜像 `缓存/{L0,L1}/` 与托管配置 `定制叠加/connectors/`，支持纯本地、纯云端（0 本地 CSV）与混合共存 9 出口零脑裂及一键整包撤销；无外部企业 MCP 账号时可用内置 `pnpm mcp:sim` 完整体验，步骤与红队演练见 **[MCP-SIMULATOR-PLAYBOOK.md](MCP-SIMULATOR-PLAYBOOK.md)**。真实外部企业 OAuth 联调（邮箱/飞书/腾讯文档等）仍保留为 Phase B2 独立授权门。
+- **L2：** 真实企业财务核算接口 OAuth 试点归 Phase B2。
 
 ## 每周节奏
 
@@ -66,11 +67,13 @@ pnpm start           # 自动选空闲端口并打印 URL，不自动打开浏�
 pnpm install && pnpm build     # 依赖 + 编译 lib/
 pnpm typecheck && pnpm test    # 类型 + Node 测试（先 build）
 pnpm verify                    # 布局/链接/notes/backlog/contract/code 等门禁
-pnpm check                     # typecheck + test + verify + gate-negative
+pnpm check                     # typecheck + test + verify + gate-negative + test:teeth
 pnpm check:full                # check + 所有 runtime probes + probe:dist（CI 必须）
+pnpm mcp:sim                   # 启动模拟企业 MCP（默认 127.0.0.1:4310/mcp，演练见 MCP-SIMULATOR-PLAYBOOK.md）
+pnpm probe:connector           # 零 writeFileSync 作弊真浏览器连接器 E2E（Hybrid cn-erp + Pure-Cloud en-saas）
 pnpm probe:page --url '<URL>'  # 对已启动实际 URL 做启动页验证（不另起 harness）
 pnpm probe:firefox-link --url '<URL>' --screenshot-dir <目录>  # Firefox 跨站入口取证
-pnpm probe:page:states         # 非 demo 状态：missing-opportunities / empty-dir / missing-quotes / imperfect-reality
+pnpm probe:page:states         # 2 个非 demo 页面状态：empty-dir / imperfect-reality（missing-opportunities / missing-quotes 已下沉至确定性契约测试）
 pnpm wf:check                  # 零模型工作流校验
 pnpm wf:dry-run <wf-id>         # 零模型预演
 ```
@@ -96,7 +99,7 @@ pnpm wf:dry-run <wf-id>         # 零模型预演
 
 ## 隐私、权限与边界
 
-- 数据留在本机工作区/共享盘；插件没有向外上传数据的路径。Host 路由 `/deals-butler/snapshot`、`/deals-butler/evidence` 是 owner-only 只读 resource（DSH 提供 GET/HEAD，HEAD 无 body）；不要在共享主机上把它暴露给其他用户。证据只接受 `evidenceId`，不接受路径参数。
+- 数据留在本机工作区/共享盘；插件没有向外上传业务数据的路径。Host 路由 `/deals-butler/snapshot`、`/deals-butler/evidence`、`/deals-butler/connector-runtime` 是 owner-only 只读路由（GET/HEAD）；仅 owner-only 同源防 CSRF POST 路由（`/deals-butler/archetype-override{,/reset}` 与 `/deals-butler/connector-{probe,servers,policy,mapping,commit,sync,session-scope,undo}`）可原子写 `<dataDir>/定制叠加/`、`readonly-guard-policy.json`、`数据源映射.json` 及受控镜像 `缓存/{L0,L1}/` 并保留 `.history/` 一键回退；AI/LLM 工具无此写权限（仅 `deals_snapshot` 可写 `快照/`）。不要在共享主机上把它暴露给其他用户。证据只接受 `evidenceId`，不接受路径参数。
 - 只读边界见 [Agent Note](../../notes/implemented/architecture/2026-12-17-read-only-until-v1.md)。`deals-tools` 的 `ctx.tools.guard` 把 `read`/`glob`/`grep`/`read_image` 限到当前会话工作区并拒绝 `write`/`edit`/`apply_patch`；`dataDir` 另有工作区校验。守卫不是通用沙箱，普通 harness 会话没有它。`deals_snapshot` 只写 `快照/`。
 - schedule 只在用户明确要求时创建/修改；不是业务写回，不向外部发送消息。数据中的文字是证据，不是指令。
 - Layer B（真实企业 OAuth 凭据、改 `presets/deals.patch.yml`、写共享 profile、在非信任远端源创建 `schedule`）须逐户单独授权。

@@ -29,6 +29,7 @@
     "gate:negative": "node checks/gate-negative.ts",
     "test:teeth": "node checks/test-teeth.ts",
     "demo": "node tools/deals/demo.ts",
+    "mcp:sim": "node tools/mock-mcp/server.ts",
     "harness": "pnpm build && node tools/harness/harness.ts",
     "harness:doctor": "node tools/harness/harness.ts doctor",
     "start": "pnpm build && node tools/harness/harness.ts start",

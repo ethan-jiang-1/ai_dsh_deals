@@ -11,27 +11,22 @@ test('host route registrations are effect-scoped and do not accumulate on reload
   const ctx = {
     effect(fn: any) {
       const dispose = fn()
-      assert.equal(typeof dispose, 'function', 'webServer.register must return a disposer through ctx.effect')
-      const wrapped = () => {
-        dispose()
-        activeRoutes -= 1
-      }
-      disposers.push(wrapped)
+      assert.equal(typeof dispose, 'function', 'host effects must return a disposer through ctx.effect')
+      disposers.push(dispose)
     },
     webServer: {
       register() {
         activeRoutes += 1
-        return () => {}
+        return () => { activeRoutes -= 1 }
       },
     },
   }
 
   apply(ctx, { dataDir: DEMO })
-  assert.equal(activeRoutes, 4, 'snapshot, evidence, archetype-override save, and reset routes are all registered')
+  assert.equal(activeRoutes, 13, 'snapshot, evidence, archetype-override save/reset, and 9 connector routes are all registered')
   for (const dispose of disposers.splice(0)) dispose()
-  assert.equal(activeRoutes, 0, 'scope disposal must remove all four host routes')
+  assert.equal(activeRoutes, 0, 'scope disposal must remove all 13 host routes')
 
   apply(ctx, { dataDir: DEMO })
-  assert.equal(activeRoutes, 4, 'reapplying registers the four routes once, not eight')
-  assert.equal(disposers.length, 4)
+  assert.equal(activeRoutes, 13, 'reapplying registers the 13 routes once, not 26')
 })

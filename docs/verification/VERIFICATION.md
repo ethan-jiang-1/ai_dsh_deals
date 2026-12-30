@@ -2,6 +2,8 @@
 
 > 本文件是按日期追加的历史验证日志；较早段落只代表当时 commit，不覆盖后续结果。**当前机器可读状态只看 [current-verification.json](current-verification.json)**：它绑定当前源码 digest，`pnpm verify` 会拒绝过期记录。最新日期条目提供上下文；计数以复跑命令输出为准。检查逻辑见 [checks/verify.ts](../../checks/verify.ts) 与各测试文件。
 
+**2026-12-30 连接器 MVP+：模拟企业 MCP 实证、托管同步持久化与 9 出口混合账本闭环** 落地并归档 [issue](../../_backlog/_archived/settled_issues/2026-12-30-connector-mvp-plus-sim-mcp-and-hybrid-ledger.md)（持久决定见 [架构 Note](../../notes/implemented/architecture/2026-12-30-connector-mvp-plus-sim-mcp-hybrid-ledger.md)；共享研究 [connector-data-intake-and-hybrid-ledger](../../_backlog/research/connector-data-intake-and-hybrid-ledger/README.md) 仍由 Phase B2 消费）。新增零依赖标准 MCP `2025-03-26` Streamable-HTTP 模拟企业服务端 `tools/mock-mcp/server.ts`（`pnpm mcp:sim`，双异构 `cn-erp` + 2 页分页 `en-saas`、6 写陷阱计数 `writeAttemptCount`、6 对抗模式 + SSE `notifications/tools/list_changed`）；抽出零依赖叶模块 `src/engine/remote-cache-core.ts` 与独立深模块 `src/engine/connectors/`，单源复用 `connector-mapping.ts`（`classifyAmountHeader`/`classifyRawAmountConflict`/`parseDecimalToScaledBigInt`）阻断全部 L0 域表头/单元格 10,000× 错配与外币、`quotes.dayRate` 锁元、零静默丢行、防 CSV 公式/Frontmatter 注入、SWR 分域保留与 `.history/` 单事务整包撤销，贯通 `dealBoard`/`DealBriefDrawer`/`scan`/`overview`/`health`/`quote`/`snapshot`/`evidence-view`/`ledgerSignature` 全部 9 出口（纯云端 0 CSV 与混合共存零脑裂，默认 `prefer-newer-verified` 并列披露冲突）；Host 经授权新增 owner-only 同源防 CSRF 托管路由复用 `ctx.mcpManager.register()`（`toolLoading: 'eager'`）与 `creds.resolve()`、`redirect: 'error'` 与 4 MiB 流式探测截断；`deals-tools` 落地四层活体防线（动态 `tools.restrict` 防重入 + 异常退 `{ allow: [] }`、`agent/disposed` 不删持久化 `session-scopes.json`、`system-prompt/assemble` 0 字节指令清洗、`tools/post-execute` 保留下游 `block`/`additionalContexts` + 剥图片块 + `<= 32 KiB` 截断 + Rug-Pull 整服熔断）；V10 界面彻底清除 `yonyou_fin` 假模板并升级 Tab 3 视角 A 为真实只读向导、双端对齐 32 KiB 截断提示、严格隔离单会话 `+` 排除态（零改 `presets/deals.patch.yml`）。两轮独立 Fresh-Context `Spec ∥ Standards` 双轴审查（`0cedd8c9`/`62e2bcb7` → `b843d4bd`/`02f256aa`）终审一致 `PASS`（0 未修 P0/P1/P2）。实测（`loadavg 8.23 9.03 10.97 → 7.21 10.72 11.56`）：`pnpm check:full` exit 0（`3:32.22`，`sourceDigest: 86dfde498e47a90852e97944462dd8a9f22e0ded8ad4f8f0afdc6c580d7450be`、`tests 1423/1423`、`209` test files、`verify ok`、`gate-negative 114/114`、`test-teeth 25/25`、9 运行时探针 `interaction-invariants 22/22 23.3s`、`build-dist 208`、`dist-smoke` 全绿），`pnpm probe:connector` exit 0（`32.44s`，零 `writeFileSync` 作弊：`hybrid(cn-erp): reads=10, writes=0, rugPullQuarantined+repinned=ok, sessionScope=ok, undo=ok | pure-cloud(en-saas, 0 local CSVs): reads=9, writes=0, deals=[OPP-1101,SF-CLOUD-3001,SF-CLOUD-3002], 1-click-undo=DATA_EMPTY`）。未验证边界：真实外部企业 OAuth 联调（Phase B2）、真实远端 LLM 多轮会话直接调用模拟 MCP 工具与抗注入实测、人工浏览器视觉验收。
+
 **2026-12-30 审计 GAP 收口：overlay 原子回滚、schedule 代码级确认、行为评测校准与文档口径对齐**：`override-store.ts` 的 `applyFileBatchAtomically` 在任一 rename/unlink 失败时按 `priorFiles` 逆序恢复已触碰文件，成功回滚后清理失败保存留下的 history 快照；新增失败注入测试覆盖 save 与 undo（红：第二次 rename 失败后 economics 已变为 1900；绿：三文件回到 1800、history 不增）。`registerTools` 新增 `tools/pre-execute`（`prepend: true`）对 `schedule_create`/`schedule_edit` 每次返回 `ask`，未获用户确认不得落 next；保留 `ctx.on` 的 receiver 绑定，规则表与 `OP-03` 合同行同步。行为评测校准了 S9 honest degraded live workflow、qualified accept / quoted completion premise、8% floor 情景、F6 特批拒绝与 F7 工具回传百分比等误杀，并新增 grader calibration 单测；真模型 Release 多次运行仍未达 `pass^3`（最好 73/81、22/27），故 `behavior-eval-current.json` 保持 `unverified`，不冒充 verified。修复 README/AGENTS/checks 的 `pnpm check`、`check:full` 与 client-contracts 规则数滞后。实测（本机 load 极高，使用 `DEALS_TEST_WORKERS=4`、`DEALS_TEST_WALL_BUDGET_MS=1200000`、`DEALS_TEST_SINGLE_BUDGET_MS=300000`、临时 `npm_config_cache`；CI 仍为 180s wall budget）`pnpm check:full` exit 0：`sourceDigest: adbc04fc65e4095a7a695fb7708dfe6b41e8d91eb337467627efd8bef447517d`、`tests 1399/1399`（202 test files）、`verify ok`、`gate-negative 114/114`、`test-teeth 25/25`、9 项 runtime 探针、`build-dist 197`、`dist-smoke` 全绿；`node checks/verify.ts` 与 `tsc -p tsconfig.json` 复跑通过。未验证边界：真实远端 LLM 的 behavior-eval Release/pass^3 仍为 `unverified`；不写全局 profile。
 
 **2026-12-30 ConfigHub Y 轴顶对齐锁定、顶栏右对齐与切 Tab 回顶修复**（V10 跟进修复）：为 `.dbt-hub-inner`、`.dbt-hub-body`、`.dbt-hub-inline-pane` 补齐 `align-content: start; grid-auto-rows: max-content;`，为 `.dbt-hub-context-strip` 补齐 `flex: 0 0 auto;`，消除短 Tab（「高级接入」及其 IT 子视图）均摊拉伸行高造成的 Tab 栏下沉与内容间大块留白；将 `.dbt-studio-topbar` 改为 `display: flex; align-items: center; justify-content: space-between; gap: 12px 16px; flex-wrap: wrap;`（`.dbt-studio-topbar-left` 加 `min-width: 0; flex: 1 1 280px;`）使 `重新读取` 按钮在桌面端同行右对齐；在 `ConfigHubView` 挂载 `rootRef` 并将 `activeTab` 提至提前返回前，配合 `useEffect` 在切 Tab 时重置 `scrollTop = 0`。新增 [config-hub.client.test.ts](../../tests/client/config-hub.client.test.ts) CSS 契约与 `scrollTop = 0` 行为单测（零新增显式 `any`）及 [interaction-invariants.ts](../../probes/browser/interaction-invariants.ts) 真实 Chromium 几何与回顶断言（RED → GREEN）。实测 `pnpm check:full && pnpm verify` exit 0（`sourceDigest: fd4c8aa3c8420f61c387264465ed303810549b1688f0cecf178f5b6107eb27ba`、`tests 1395/1395`、`verify ok`、`gate-negative 114/114`、`test-teeth 25/25`、全部运行时与浏览器探针及 `dist-smoke` 全绿），并经 `pnpm harness setup` → `pnpm start` → `pnpm probe:page` 验证实时 URL 首屏直落与 `/deals-butler/snapshot` 200（无控制台异常）。未验证边界：人工浏览器视觉观感复核与真实远端 LLM 会话；零改 `presets/deals.patch.yml`、`cordis.patch.yml` 与 `probes/e2e/charters.ts`。
@@ -293,7 +295,7 @@
 - **周节奏：** `deals-weekly` skill 与 [OPERATIONS.md](../operations/OPERATIONS.md#每周节奏) 写清专用会话 `this_session`、时间与用户明确要求才创建；`pnpm probe:schedule` 只验证 Host schedule service，不证明真实模型会正确调用 `schedule_create`，也没有替老板创建真实任务。
 - **验收指标：** V0.1 不自动记录点击/采纳、不落本地账本、不做仪表盘；纸面/JSON 模板与只读 `tools/governance/metrics.ts` 见 [ACCEPTANCE-METRICS.md](../operations/ACCEPTANCE-METRICS.md)。真实纸面试验、自动信号与 M3/M4 指标未做。
 - **回放：** 以 [EVIDENCE.md](../design/EVIDENCE.md) 的收窄口径为准：会话内模型可见上下文可重建、来源清单 + 周快照；provider 未返回的 CoT、首页计算、Trajectory live-only 原始值不在会话日志，日志不是防篡改存证。
-- **发布包：** `_dist/README.md`（运行 `pnpm build:dist` 后生成）是发布暂存说明；包内容按 `package.json` 的 `files` 复制，另有 npm 风格 `dsh-deals-butler-0.1.0.tgz`（`package/` 根），附 `SHA256SUMS`（含 TGZ）；私有仓、无 LICENSE、未对外发布。`probe:dist` 在 clean profile 安装 staged TGZ、启动 Web 并用 `--url` 真页面探针验证，详见顶部“当前验证”。
+- **发布包：** `_dist/README.md`（运行 `pnpm build:dist` 后生成）是发布暂存说明；包内容按 `package.json` 的 `files` 复制，另有 npm 风格 `dsh-deals-butler-0.1.0.tgz`（`package/` 根），附 `SHA256SUMS`（含 TGZ）；本仓按 [MIT License](../../LICENSE) 开源，当前仅本地暂存、暂未发布至公共 npm registry。`probe:dist` 在 clean profile 安装 staged TGZ、启动 Web 并用 `--url` 真页面探针验证，详见顶部“当前验证”。
 
 ## 页面截图
 
@@ -333,9 +335,10 @@ pnpm probe:page
 pnpm probe:page:states
 pnpm probe:page --url '<本次 start 打印的 URL>'
 PAGE_SMOKE_SCREENSHOT_DIR=_backlog/_archived/research/ux-ui-v1-prototype/screenshots pnpm probe:page
+pnpm probe:connector
 pnpm probe:schedule
 node tools/deals/demo.ts --asOf 2026-12-17
-pnpm metrics -- --input <records.json>
+pnpm metrics --input <records.json>
 pnpm build:dist
 ```
 
@@ -349,7 +352,7 @@ pnpm build:dist
 
 另外在 Plugin Manager 中核对本 bundle 的标题、描述、图标和中英文显示；这属于渲染面，不能由 locale/icon 字段检查替代。
 
-1. **入口与基本框架**：启动后首屏直接是「生意管家」（不点侧栏）；侧栏也有入口；首屏标题「本周三问」、日期/季度/读取时间、只读标记、数据与口径、重新读取按钮可见；控制台没有 slot 注册或渲染错误。
+1. **入口与基本框架**：启动后首屏直接是「生意管家」（不点侧栏）；侧栏也有「眼前生意」与「管家设置」入口；首屏标题「眼前生意盘」、日期/季度/读取时间、只读标记、重新读取按钮可见；控制台没有 slot 注册或渲染错误。
 2. **演示与数据与口径**：演示 harness 中显示演示横幅；「数据与口径」抽屉显示 asOf、季度、读取时间、完整数据目录、已读/跳过、规则与警告、假设、未读到/待核实；首屏不显示完整数据目录路径。
 3. **三问简报**：钱够不够、哪单要出事、这笔报价能不能接三个答案先在首屏；展开后能看到缺口候选/周环比/回款、风险与待核实、报价指标/成本/敏感性/历史/必须谈的条款；证据按钮打开抽屉，抽屉显示来源种类、文件/定位、摘录、核对状态与推断原因；已交付的「打开原文」按钮应能原地打开原文并在关闭后归还焦点；不要出现「采纳」等未兑现按钮。
 4. **商机表缺失**：用缺少 `销售/商机表.csv` 的临时数据目录重启；风险区应写「无法判断/未读到」并说明缺哪份表，不能出现「已读材料中未发现已证实的风险」；待核实与未知仍可见。

@@ -4,10 +4,10 @@
 
 | 目录 | 覆盖 |
 |---|---|
-| [engine/](engine/) | CSV/xlsx、金额/基点、M1/M2/M5、证据降级、周快照、原文读取 |
-| [tools/](tools/) | `deals_*` 工具注册、输出可渲染、参数边界、harness profile 保护与数据默认值；缺陷卡 CLI 的取号/索引/来源/复现文件 |
-| [host/](host/) | Host 只读路由、owner 校验、数据目录解析 |
-| [client/](client/) | client 模块的 slot 注册、本地化键、纯 view-model 与 ReactDOMServer 组件渲染（空态/风险排序/刷新失败） |
+| [engine/](engine/) | CSV/xlsx、金额/基点、M1/M2/M5、证据降级、周快照、原文读取、混合账本映射与 `connectors/` 同步/回滚/9 出口一致 |
+| [tools/](tools/) | `deals_*` 工具注册、输出可渲染、参数边界、harness profile 保护与数据默认值；`mock-mcp` 协议与 `deals-tools` 连接器四层活体防线；缺陷卡 CLI 的取号/索引/来源（`--repro-file` 已退役） |
+| [host/](host/) | Host 只读路由、owner 校验、数据目录解析、同源启动入口与 `connector-{runtime,routes}` 托管/防 CSRF/撤销闭环 |
+| [client/](client/) | client 模块的 slot 注册、本地化键、纯 view-model、连接器向导/冲突/会话隔离状态机与 ReactDOMServer 组件渲染（空态/风险排序/刷新失败） |
 | [checks/](checks/) | 门禁正反例：backlog issue/bug 形状与 evidence/审查、Agent Note 格式、开发宪章路由、被跟踪文件卫生、模块说明符扫描 |
 | [probes/](probes/) | 页面探针参数/脱敏/访问失败诊断的纯函数合同，以及 `deals-run` skill 与运行手册的 URL 验证要求 |
 | [helpers/](helpers/) | 测试夹具与公共运行时（如内存 xlsx 工作簿、有状态 React hook `client-hooks.ts`、受控 `knownBug()` `xfail.ts`；不由测试运行器直接执行） |

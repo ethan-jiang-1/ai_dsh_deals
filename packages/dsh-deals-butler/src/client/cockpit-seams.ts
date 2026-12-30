@@ -120,8 +120,9 @@ export interface InputMenuItem {
   description?: string
   badge?: string
   checked?: boolean
+  isCheckedForSession?: (sessionId?: string) => boolean
   disabled?: boolean
-  onSelect: () => void
+  onSelect: (sessionId?: string) => void
 }
 
 export interface InputMenuSection {
@@ -200,6 +201,7 @@ export interface CockpitSeamExtensions {
   settingsDataSourcesEntry?: SettingsDataSourcesEntrySpec | null
   onOpenCommonIntake?: (() => void) | null
   onOpenConfigBay?: (() => void) | null
+  onSessionViewed?: ((sessionId: string) => void) | null
 }
 
 export interface SandboxScenarioPreset {

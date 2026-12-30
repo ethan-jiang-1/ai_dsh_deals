@@ -1812,6 +1812,19 @@ window.__ModuleLoader__.load({
         const t = ctx.locale?.bind?.(NS) ?? ((k: string) => k)
         connectorStore.bindContext(ctx)
         connectorStore.bindTranslator(t)
+        ctx.effect?.(() => {
+          connectorStore.setOnHostLedgerMutated(() => {
+            if (typeof fetch === 'function') {
+              void fusionStore.forceRefresh(fetch, SNAPSHOT_URL)
+            }
+          })
+          if (typeof fetch === 'function') {
+            void connectorStore.syncHostConnectorRuntime()
+          }
+          return () => {
+            connectorStore.setOnHostLedgerMutated(null)
+          }
+        }, 'deals-butler: connector host runtime sync')
         ctx.effect?.(() => fusionStore.subscribe(() => connectorStore.syncWithShell()), 'deals-butler: connector shell sync')
         ctx.effect?.(() => {
           if (typeof document === 'undefined') return () => {}

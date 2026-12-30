@@ -114,13 +114,32 @@ export function createEvidenceWorkbench(React: ReactLike, ui: UiPrimitives, evid
         ? 'originalSnapshot'
         : 'originalDocument'
     const row = result.row
+    const prov = result.provenanceHeader && typeof result.provenanceHeader === 'object'
+      ? result.provenanceHeader
+      : null
+    const provProvider = typeof prov?.providerLabel === 'string' && prov.providerLabel.trim() !== ''
+      ? prov.providerLabel.trim()
+      : null
+    const provFetchedAt = typeof prov?.fetchedAt === 'string' && prov.fetchedAt.trim() !== ''
+      ? prov.fetchedAt.trim()
+      : null
+    const provReadOnly = prov?.readOnlyVerified === true
+    const provUntrusted = prov?.untrustedExternal === true
     return h('div', { className: 'dbt-original' },
+      prov ? h('div', { className: 'dbt-ev-provenance', 'data-testid': 'original-provenance-header' },
+        h('div', { className: 'dbt-ev-prov-row' },
+          provProvider ? h('strong', null, provProvider) : null,
+          provReadOnly ? h(Badge, { tone: 'success' }, t('evProvReadOnly')) : null,
+          provFetchedAt ? h('span', { className: 'dbt-muted' }, `${t('evProvFetchedAt')} ${provFetchedAt}`) : null,
+        ),
+        provUntrusted ? h('span', { className: 'dbt-ev-untrusted' }, t('evProvUntrusted')) : null,
+      ) : null,
       h('div', { className: 'dbt-original-status' },
         h('span', { className: 'dbt-evidence-type' }, t(kindKey)),
         verified ? null : h('span', { className: 'dbt-original-error' }, t('originalSourceChanged')),
       ),
       !verified && result.reason ? h('p', { className: 'dbt-original-note' }, result.reason) : null,
-      result.truncated ? h('p', { className: 'dbt-original-note' }, t('originalTruncated')) : null,
+      (result.truncated || prov?.truncated === true) ? h('p', { className: 'dbt-original-note' }, prov ? t('evidenceTruncatedNote') : t('originalTruncated')) : null,
       row && Array.isArray(row.headers) && Array.isArray(row.values)
         ? h('div', { className: 'dbt-original-table-wrap' },
           h('table', { className: 'dbt-original-table' },

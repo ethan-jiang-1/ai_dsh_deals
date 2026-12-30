@@ -13,7 +13,7 @@
 | [page-states.ts](../../probes/browser/page-states.ts) + [page-inspect.ts](../../probes/browser/page-inspect.ts) | `check:runtime` · Browser | 2 个非 demo 真页面状态（`empty-dir`、`imperfect-reality`），单次模板 setup + `cloneReusableProfile()` 隔离（零 welcome 串味） | 真数据读取→页面状态；`missing-opportunities` / `missing-quotes` 已下沉到快照 oracle + SSR 渲染 | `check:runtime` 总链 `2m08.92s`（2026-12-28） |
 | [v2-page-e2e.ts](../../probes/browser/v2-page-e2e.ts) | `check:runtime` · Browser | 2 套件：demo / session-fusion（单次模板 setup + `cloneReusableProfile()` 隔离 seeder 与 welcome 态）；暗色对比度、焦点、窄屏、FTS 搜索、会话融合（`empty-dir` 新会话与 `shared` 标准预设新会话已收编 `interaction-invariants.ts`） | 真 DOM/CSS/焦点/滚动/浏览器语义；纯文本/投影断言可继续下沉 | `check:runtime` 总链 `2m08.92s`（2026-12-28） |
 | [interaction-invariants.ts](../../probes/browser/interaction-invariants.ts) | `check:runtime` · Browser | 第 5 支柱：7 条确定性物理不变量 × 9 类表面（含全部 5 个右栏子表面、`empty-dir` 首页+新会话零泄露、`shared` 五面零劫持+标准预设新会话）× 4 视口 × 真亮暗双主题 `body[data-ds-dark-theme]` | 真 CDP 点击/滚轮/视口/裁切/`color(srgb)` 对比度与 React #300/#321/`chain` 槽位实跑；已捕获 7 个真运行态缺陷 | `60.4s`（2026-12-28 吸收 coldstart/shared 后） |
-| [connector-live-e2e.ts](../../probes/browser/connector-live-e2e.ts) | opt-in · Browser | 真 UI + 本地 Mock MCP + 真 DSH RPC（复用 `cdp-driver.ts`） | 真 RPC/协议/挂载 + 真页面 | —（不在 `check:runtime`） |
+| [connector-live-e2e.ts](../../probes/browser/connector-live-e2e.ts) | opt-in · Browser | 零 `writeFileSync` 作弊真浏览器双通道（Hybrid `cn-erp` + Pure-Cloud 0 CSV `en-saas` 2 页分页）：真实 `tools/mock-mcp/server.ts` + Host `/deals-butler/connector-*` 探测/注册/同步 + SSE Rug-Pull 熔断重钉 + 单会话 `+` 排除 + 刷新持久 + 单事务一键撤销且 `writeAttemptCount === 0`（复用 `cdp-driver.ts`） | 真 Streamable-HTTP MCP 协议 + 真 DSH `mcpManager.register()` + 真浏览器 DOM/刷新/撤销闭环 | `32.44s`（2026-12-30 基线；不在 `check:runtime`） |
 | [schedule-smoke.ts](../../probes/dsh/schedule-smoke.ts) | `check:runtime` · DSH | Host schedule service 的三任务语义 | 真 Host service + 真 DSH 会话 | 23s（2026-12-25 基线） |
 | [ledger-quick-refresh.ts](../../probes/browser/ledger-quick-refresh.ts) | `check:runtime` · Browser | 账本 dock 的重新读取入口（BUG-132，复用 `cdp-driver.ts`） | 真页面点击入口；状态转移可继续下沉（候选） | 29s（2026-12-25 基线） |
 | [dist-smoke.ts](../../probes/dsh/dist-smoke.ts) | `probe:dist` · DSH | clean-profile TGZ 安装 + 页面 | 真打包/安装/启动 | —（`check:full` 的 `probe:dist`） |
@@ -26,7 +26,7 @@
 1. `page-states` 的 `missing-opportunities` / `missing-quotes` 文案 → **已下沉** 2026-12-25：`tests/engine/page-state-data-oracle.contract.test.ts` + `tests/client/view-render.client.test.ts` 的 SSR 渲染（周环比 reason）。`page-states` 4 → 2 fixtures。
 2. `ledger-quick-refresh` 的刷新状态转移（client store → HomeView 同源快照）→ 候选；现在仍用真实点击保底。
 3. `v2` 的 58 年不可解、alert/starter copy、零黑话字典类断言 → 候选（`quote-core` / 字典单测）；CSS 对比度、焦点、窄屏、真实 FTS 留下。
-4. `connector-live-e2e` 的 Tab 1 21 词零黑话 → 候选（字典单测）；真实 `saveServer`/`mcpManager.probe`/防火墙留下。
+4. `connector-live-e2e` 的 Tab 1 零黑话与 EN 零中文 → 已同步有 `tests/client/connector-mvp-plus-ui.client.test.ts` 单测守卫；真实 `tools/mock-mcp/server.ts` + Host `connector-*` 探测/同步/SSE Rug-Pull 熔断重钉/单会话排除/Pure-Cloud 2 页分页/单事务撤销必须留在真浏览器探针。
 5. `page-smoke` 的纯文案断言 → 候选（`tests/client/view-render.client.test.ts`）；首屏旅程、证据原文、网络 200 留下。
 
 ## 边界

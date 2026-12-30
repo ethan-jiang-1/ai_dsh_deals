@@ -39,6 +39,8 @@ import {
 } from '../engine/workflow-audit-core.ts'
 import { buildArchetypeProjection } from '../engine/policy/loader.ts'
 import { mutateCompanyOverlay } from '../engine/policy/store.ts'
+import { createDealsConnectorRuntime, type ConnectorRuntimeHostCtx } from './connector-runtime.ts'
+import { registerConnectorRoutes } from './connector-routes.ts'
 
 const HOME_PATH = '/deals-butler/snapshot'
 const EVIDENCE_PATH = '/deals-butler/evidence'
@@ -145,14 +147,15 @@ interface HostContextLike {
   }
   readonly sessionProjections?: ProjectionServiceLike
   readonly actionCards?: ActionCardServiceLike
-  readonly provide?: (serviceName: string, value: DealsArchetypeRegistry) => unknown
+  readonly provide?: (serviceName: string, value: unknown) => unknown
   readonly reflect?: {
-    readonly provide?: (serviceName: string, value: DealsArchetypeRegistry) => () => void
+    readonly provide?: (serviceName: string, value: unknown) => () => void
   }
+  readonly get?: (serviceName: string) => unknown
   on?: (
-    event: 'webserver/request',
-    listener: (request: IncomingMessage, response: ServerResponse, next: () => Promise<void>) => Promise<void>,
-    options?: { readonly prepend?: boolean },
+    event: string,
+    listener: (...args: never[]) => unknown,
+    options?: { readonly prepend?: boolean; readonly global?: boolean },
   ) => unknown
   effect?: (fn: () => unknown, label?: string) => unknown
   inject?: (services: string[], callback: (ctx: HostContextLike) => unknown) => unknown
@@ -434,13 +437,22 @@ export function apply(ctx: HostContextLike, config: HostPluginConfig = {}) {
   } else if (typeof ctx.reflect?.provide === 'function') {
     registerEffect(() => ctx.reflect!.provide!('dealsArchetypes', archetypeRegistry), 'deals-butler: dealsArchetypes service')
   }
+  const connectorRuntime = createDealsConnectorRuntime(
+    ctx as ConnectorRuntimeHostCtx,
+    () => resolveDataDir(config),
+  )
+  if (typeof ctx.provide === 'function') {
+    ctx.provide('dealsConnectorRuntime', connectorRuntime)
+  } else if (typeof ctx.reflect?.provide === 'function') {
+    registerEffect(() => ctx.reflect!.provide!('dealsConnectorRuntime', connectorRuntime), 'deals-butler: dealsConnectorRuntime service')
+  }
   if (typeof ctx.on === 'function') {
     // The launch URL is handed out in chat as well as opened directly. A
     // cross-site click would be refused by DSH's Host/Origin fence after the
     // token exchange's 303; answer that one request shape with a same-origin
     // refresh so the normal token flow runs with same-origin browser markers.
     // This listener runs before the token plugin's `webserver/request` hook.
-    ctx.on('webserver/request', async (request, response, next) => {
+    ctx.on('webserver/request', (async (request: IncomingMessage, response: ServerResponse, next: () => Promise<void>) => {
       if (!shouldBootstrapSameOriginEntry(request)) {
         await next()
         return
@@ -452,7 +464,7 @@ export function apply(ctx: HostContextLike, config: HostPluginConfig = {}) {
         'x-content-type-options': 'nosniff',
       })
       response.end(buildEntryBootstrapHtml(new URL(request.url ?? '/', 'http://dsh.invalid')))
-    }, { prepend: true })
+    }) as (...args: never[]) => unknown, { prepend: true })
   }
 
   registerEffect(() => ctx.webServer.register({
@@ -516,7 +528,7 @@ export function apply(ctx: HostContextLike, config: HostPluginConfig = {}) {
           || sections.some((section) =>
             (section?.sources?.read ?? []).some((source) =>
               (source.kind === 'table' && !String(source.file ?? '').startsWith('财务/应收对账.'))
-              || (source.kind === 'document' && source.origin === 'l1')))
+              || (source.kind === 'document' && (source.origin === 'l1' || source.origin === 'remote-l1'))))
         if (!hasReadableData) {
           const skippedEntries = sections
             .flatMap((section) => (Array.isArray(section?.sources?.skipped) ? section.sources.skipped : []))
@@ -753,6 +765,19 @@ export function apply(ctx: HostContextLike, config: HostPluginConfig = {}) {
     EXPECTED_RESET_INTENT,
     (dataDir, body) => mutateCompanyOverlay(dataDir, { action: 'reset', payload: body }, { registry: archetypeRegistry }),
   )
+
+  registerConnectorRoutes({
+    registerEffect,
+    registerRoute: (route) => ctx.webServer.register(route),
+    resolveDataDir: () => resolveDataDir(config),
+    computeSignature: (dataDir, asOf) => computeHostLedgerSignature(dataDir, asOf, undefined, archetypeRegistry),
+    checkSameOriginPost,
+    readBoundedJsonBody,
+    jsonResponse,
+    sendNodeJson,
+    reportWarning: (message) => reportHostWarning(ctx, message),
+    runtime: connectorRuntime,
+  })
 
   if (typeof ctx.inject !== 'function') {
     reportProjectionFailure(ctx, 'sessionProjections', 'registration', new Error('ctx.inject is unavailable; dealsMatter/dealsCanvas projections were not registered'))

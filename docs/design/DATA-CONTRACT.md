@@ -20,6 +20,14 @@
   原始资料/L1/…
   原始资料/L1/来源状态.json
   规则.json
+  # 以下为可选的受控只读镜像与老板定制叠加（仅 owner-only 同源 Host POST 写入，AI 工具不可写）：
+  定制叠加/archetypes/<slug>/*.override.json
+  定制叠加/connectors/{servers,session-scopes}.json
+  readonly-guard-policy.json
+  数据源映射.json
+  缓存/L0/{商机表,合同,回款计划,报价单}.csv
+  缓存/L0/来源元数据.json
+  缓存/L1/*.md
 ```
 
 每张表可以用同名 `.xlsx` 替代同名 `.csv`（工作表名取表名），见 [同名 `.xlsx` 工作簿](#同名-xlsx-工作簿)。本地 L1 纪要/邮件导出见 [L1 本地只读导出](#l1-本地只读导出)。
@@ -77,7 +85,7 @@
 
 ### L1 本地只读导出
 
-`原始资料/L1/` 下的 `.md`/`.markdown`/`.txt` 由 `deals_scan`/`deals_health` 只读扫描（递归，最多 5 层；符号链接不扫描）；不需要先填信号/互动态表。当前没有邮箱/飞书连接器，也不自动抓取外部来源。
+`原始资料/L1/` 下的 `.md`/`.markdown`/`.txt` 由 `deals_scan`/`deals_health` 只读扫描（递归，最多 5 层；符号链接不扫描）；不需要先填信号/互动态表。本地 L1 目录本身不自动抓取外部邮箱/飞书（如需接入远端只读 MCP 镜像，走下方受控 `缓存/{L0,L1}/` 路径；真实企业邮箱/飞书 OAuth 试点归 Phase B2）。
 
 **可选 frontmatter：**
 
@@ -116,12 +124,12 @@ substantive: true    # true/false/是/否；省略时按来源与礼节词推断
 - **双平面标签与跨源冲突：** 已落入本地账本/缓存并经校验的源标 `hybrid-ledger`（「已入混合账本」）；会话临时直查标 `live-cloud-query`（「实时云端直查」，断网/离线模式灰化禁查并标缓存时间）。L0 冲突并列展示双方金额、阶段与差额，绝不静默覆盖或求平均。
 - **L1 拉取硬封顶（fail-closed）：** `enforceL1FetchCaps()` 默认限定 **近 30 天 / 单商机最多 5 段 / ≤2 MiB**；非法基准日、非法或日历不存在日期（如 `2026-02-31`）、未来日期及 `NaN`/负数/非有限 `byteLength` 一律过滤，`maxDays`/`maxSegmentsPerDeal`/`maxBytesPerDeal` 非法值回退默认上限。
 - **Host 摘要与指纹：** `/deals-butler/snapshot` 通过 `confineToDirectory()` 安全读取可选 `数据源映射.json` 与 `readonly-guard-policy.json`（仅对象 JSON 视为有效），附加只读 `hybridSources` 摘要，坏文件静默降级不阻塞首屏；两份文件以及可选 `缓存/L0/商机表.csv` / `缓存/L0/来源元数据.json` 均纳入 `computeLedgerSignature()` 的 16 位 SHA-256 指纹。
-- **可选远端只读缓存（`缓存/L0/` 与 `缓存/L1/`）：** `src/engine/remote-cache.ts` 以只读、防符号链接/防穿越方式可选消费 `<rootDir>/缓存/L0/商机表.csv`、`缓存/L0/来源元数据.json` 与 `缓存/L1/*.md|*.txt`；与本地 `销售/商机表` 按纯 BigInt 整数分对账输出 `snapshot.remoteCache.conflicts`（并列展示本地 vs 远端金额/阶段/差额，绝不静默覆盖或求平均）与 SWR 状态；缺失时 `remoteCache.configured = false`，既有本地流程零回归。
+- **可选远端只读缓存与 9 出口统一混合账本（`缓存/L0/`、`缓存/L1/` 与 `定制叠加/connectors/`）：** `src/engine/connectors/` 通过受控两阶段同步（全量内存校验通过后原子落盘，复用 `connector-mapping.ts` 单源 `classifyAmountHeader`/`classifyRawAmountConflict`/`parseDecimalToScaledBigInt` 阻断 10,000× 表头/值错配与外币、`quotes.dayRate` 锁定元、中和 CSV 公式与 Frontmatter 注入、SWR 分域保留）产出 `缓存/L0/{商机表,合同,回款计划,报价单}.csv`、`缓存/L0/来源元数据.json` 与 `缓存/L1/*.md`，并持久化 `<rootDir>/定制叠加/connectors/{servers,session-scopes}.json` 与 `.history/` 单事务整包回滚。`ledger/context.ts`（`loadTable`/`loadContext`）统一支持纯本地、纯云端（0 本地 CSV）与混合共存三态，贯通 `dealBoard`/`DealBriefDrawer`/`scan`/`overview`/`health`/`quote`/`snapshot`/`evidence-view`/`ledgerSignature` 全部 9 个出口（零脑裂）；默认冲突主口径为 `prefer-newer-verified`（并列披露本地 vs 远端差额，绝不静默覆盖或求平均）；确认别名仅在 `via === 'alias'` 时对齐，不吞并同客户新商机；缺失远端缓存时 `remoteCache.configured = false`，既有本地流程零回归。
 
 ### 当前不支持
 
 - `.xls` 旧格式、GBK/Excel 旧编码、合并单元格、隐藏行列/隐藏表、公式求值、加密工作簿、ZIP64、1904 日期系统、把多张表放进一个工作簿等；见下方支持矩阵。
-- 从邮箱、飞书、会议系统直接拉取；当前 L1 只读取 `原始资料/L1/` 的本地导出，连接器仍未接入。
+- 真实企业邮箱、飞书、腾讯文档等 OAuth 托管直连（Phase B2，待按户授权）；当前远端路径支持标准 Streamable-HTTP 只读 MCP 同步到 `缓存/{L0,L1}/`（内置模拟企业 MCP `pnpm mcp:sim` 已端到端实证），本地 L1 仍只读取 `原始资料/L1/`。
 - 把 `.docx`/`.pdf` 直接当成原文验证；当前只校验 Markdown/文本/CSV/JSON。
 
 ## 重复 ID、规则警告与异常隔离
@@ -184,7 +192,7 @@ substantive: true    # true/false/是/否；省略时按来源与礼节词推断
 
 - `capturedAt` 必须是有效日期；条目必须有整数 `amountCents` 与字符串 `stage`。无效快照被报告为跳过。
 - 比较只用严格早于 `asOf` 的最近一份快照；当天快照不被当作「上周基线」。
-- AI/LLM 工具的本地写入只有 `deals_snapshot`（只写 `快照/`，同一天已有文件时不覆盖）；`定制叠加/` 另由老板在后台工作室显式点击的 owner-only Host POST 写（AI 工具无此权限）。
+- AI/LLM 工具的本地写入只有 `deals_snapshot`（只写 `快照/`，同一天已有文件时不覆盖）；另有老板在「管家设置」显式点击触发的 owner-only 同源防 CSRF Host POST 可原子写 `定制叠加/`、`readonly-guard-policy.json`、`数据源映射.json` 及受控只读镜像 `缓存/{L0,L1}/` 并支持单事务回退（AI 工具无此权限）。
 
 ## M1 生意总览
 
@@ -287,12 +295,12 @@ V8.2 默认首页消费单一派生投影 `snapshot.dealBoard`（`src/engine/dea
 - **入口/出口双门禁与锁级别**：入口 Gate（`block > clarify > degrade > pass`）在派出子角色前拦截残缺输入（`clarify` 返回 `askUserQuestions`，0 次子角色派生）；出口 Gate（`output-schema`/`no-mental-math`/`evidence-verified`/`accounting-conserved`/`verdict-matches-clauses`/`predicate`）强制逐字原文核验与禁心算，可重试项先带失败 diff 重试 1 次，耗尽后自动 `downgrade-unverified` 并在宿主算子中翻回未锁状态、注入阻塞缺口。
 - **单调 Layer 1 覆盖（`workflowOverrides`）**：`<dataDir>/定制叠加/archetypes/<slug>/workflows.override.json` 可启停流程、开启启动前人工确认、收紧 `policy` 级检查或追加闭集 `predicate`；严格拒绝禁用/降级/弱化 `invariant` 门禁（发出告警并保持原锁定规则），并硬拒 `.md`/`.js`/`.ts`/`.ptc.ts` 与符号链接。变更自动反映入 `computeLedgerSignature()`。
 - **闭集宿主裁判算子（4 个）、`WorkflowAuditMetaV2` 与 `dealsAudit` 投影**：`reconcile-composite-locks-and-evaluate`、`evaluate-deal-with-audit`、`moq-stress-sweep`、`aggregate-audit-verdict`（单型无关，供伴生包零改 TS 复用）。`deals_audit_workflow` 默认 `mode: "dry-run"`（零模型预演，含 `archetypeId`/`kind`/`askUserQuestions`），`mode: "live"` 经宿主 `ctx.subagents` 执行并在缺少该服务时 fail-closed；所有金额/基点在工具结果中以无损字符串返回。浏览器安全模块 `src/engine/workflow-audit-core.ts`（零 `node:*`、零 `zod`）定义 `WorkflowAuditMetaV2`（`schemaVersion: 2`，兼容 v1，`<= 16384B` 确定性五级裁剪，`evidenceChips` ≤ 12、`roles` ≤ 6），仅在 `flippedLocks.length > 0` 时由 Host 双跑纯 BigInt 基线产出真实 `auditDelta`；Host 同步注册 `dealsAudit` 会话投影（`wire: { summary: false }`，最多保留最近 5 条卷宗）。`deals_archetypes` 同步支持只读 `workflow` / `workflow-dry-run`。
-- **老板专属规程保存与回退路由（`archetype-override-store.ts`）**：`POST /deals-butler/archetype-override` 与 `POST /deals-butler/archetype-override/reset`（`auth: 'required'`、强验 `owner` + `x-deals-butler-intent` + `sec-fetch-site` + 同源 `origin === host` + `application/json` + `<= 64 KiB` 流式上限；支持可选经 `parseIsoDate` 校验的 `?asOf=` 查询参数或顶层请求体 `asOf`，与 `GET /deals-butler/snapshot` 共享 `computeHostLedgerSignature`；非法/重复/不一致 `asOf` 或非法 URL 在落盘前返回 `400`）复用 `ARCHETYPE_DIR_SLUGS`、`ARCHETYPE_THRESHOLD_LIMITS`、`validateCostAdjuster`、`validateClauseRule` 与 `applyWorkflowOverride` 原子写入 `<dataDir>/定制叠加/archetypes/<slug>/{economics,experience,workflows}.override.json`；路径/祖先目录/目标文件/`.history/` 全链路拒符号链接、禁 `.md`/脚本、拒放宽 `invariant` 锁；经济阈值仅当等于严格 `Layer-0 + 规则.json`（不含 Layer 2）基线时才修剪并清理空存根文件；每次写入与 `reset` 前备份至有界 `.history/<slug>/`（最多 10 份，`policy/loader.ts` 与 `src/engine/ledger/index.ts` `computeLedgerSignature()` 严格忽略 `.history/`）。`GET /deals-butler/snapshot` 在 `DATA_EMPTY` 响应中亦与 `ok: true` 同源返回 `workspaceBinding` 供 Day 0 冷启动发起会话。`buildArchetypeProjection()` 同步输出 `pitfalls`、`workflowSlots`、每步 `<= 512B` 老板白话 `roleSummaryByStepId`、`exampleDeals` 与 `overrideHistory`。
+- **老板专属规程保存与回退路由（`archetype-override-store.ts`）**：`POST /deals-butler/archetype-override` 与 `POST /deals-butler/archetype-override/reset`（`auth: 'required'`、强验 `owner` + `x-deals-butler-intent` + `sec-fetch-site` + 同源 `origin === host` + `application/json` + `<= 64 KiB` 流式上限；支持可选经 `parseIsoDate` 校验的 `?asOf=` 查询参数或顶层请求体 `asOf`，与 `GET /deals-butler/snapshot` 共享 `computeHostLedgerSignature`；非法/重复/不一致 `asOf` 或非法 URL 在落盘前返回 `400`）复用 `ARCHETYPE_DIR_SLUGS`、`ARCHETYPE_THRESHOLD_LIMITS`、`validateCostAdjuster`、`validateClauseRule` 与 `applyWorkflowOverride` 原子写入 `<dataDir>/定制叠加/archetypes/<slug>/{economics,experience,workflows}.override.json`；路径/祖先目录/目标文件/`.history/` 全链路拒符号链接、禁 `.md`/脚本、拒放宽 `invariant` 锁；经济阈值仅当等于严格 `Layer-0 + 规则.json`（不含 Layer 2）基线时才修剪并清理空存根文件；每次写入与 `reset` 前备份至有界 `.history/<slug>/`（最多 10 份，`policy/loader.ts` 与 `src/engine/ledger/workspace.ts` `computeLedgerSignature()` 严格忽略 `.history/`）。`GET /deals-butler/snapshot` 在 `DATA_EMPTY` 响应中亦与 `ok: true` 同源返回 `workspaceBinding` 供 Day 0 冷启动发起会话。`buildArchetypeProjection()` 同步输出 `pitfalls`、`workflowSlots`、每步 `<= 512B` 老板白话 `roleSummaryByStepId`、`exampleDeals` 与 `overrideHistory`。
 
 ### 只读 GET 路由与 405 头
 
-- `/deals-butler/snapshot` 与 `/deals-butler/evidence` 对重复 query 参数（`asOf`/`quarter`/`id`/`scope`）返回 `400 DUPLICATE_QUERY_PARAM`，不做首值优先；override 写路由对非 POST 的 `405` 响应带 `Allow: POST`。
+- `/deals-butler/snapshot` 与 `/deals-butler/evidence` 对重复 query 参数（`asOf`/`quarter`/`id`/`scope`）返回 `400 DUPLICATE_QUERY_PARAM`，不做首值优先（`/deals-butler/connector-runtime` 同为 owner-only 只读 GET）；全部 10 条 owner-only 写路由（`/deals-butler/archetype-override{,/reset}` 与 8 条 `/deals-butler/connector-*`）对非 POST 的 `405` 响应均带 `Allow: POST`。
 
 ## 证据、来源与未知
 
-金额/比例之外的每个结论都要带出处；字段缺失、原文不可校验、快照缺失和无效行都会进入 `unknowns` 或风险状态。领域枚举与结构化消息统一定义于浏览器安全叶模块 `src/engine/i18n-codes.ts`，结构化证据定位 `EvidenceLocator`（`table` / `document` / `pdf-page` / `remote-excerpt` / `snapshot`）与读写聚合由 `src/engine/ledger/{contract,io,index}.ts` 提供。金额合计用整数分；合计或差额超出 JavaScript 安全整数范围时，对应 `figures` / 缺口 / 回款合计记为 `null`/不可用并写入 `unknowns`，不得抛出 500 或返回不精确数值（原始行仍各自可读）。证据格式与校验检查见 [EVIDENCE.md](EVIDENCE.md)。工具输出同时给出 `sources.read` / `sources.skipped`，首页路由使用同一结构。
+金额/比例之外的每个结论都要带出处；字段缺失、原文不可校验、快照缺失和无效行都会进入 `unknowns` 或风险状态。领域枚举与结构化消息统一定义于浏览器安全叶模块 `src/engine/i18n-codes.ts`，结构化证据定位 `EvidenceLocator`（`table` / `document` / `pdf-page` / `remote-excerpt` / `snapshot`）与读写聚合由 `src/engine/ledger/{contract,context,evidence,io,workspace}.ts` 提供。金额合计用整数分；合计或差额超出 JavaScript 安全整数范围时，对应 `figures` / 缺口 / 回款合计记为 `null`/不可用并写入 `unknowns`，不得抛出 500 或返回不精确数值（原始行仍各自可读）。证据格式与校验检查见 [EVIDENCE.md](EVIDENCE.md)。工具输出同时给出 `sources.read` / `sources.skipped`，首页路由使用同一结构。

@@ -1,39 +1,51 @@
 #!/usr/bin/env node
 /**
- * Real-browser Phase B1.5 E2E probe against an isolated throwaway DSH harness
- * and a local zero-dependency Streamable-HTTP Mock MCP server.
+ * Real-browser MVP+ Connector E2E probe (`pnpm probe:connector`).
  *
- * Proves on real runtime boundaries (without external OAuth or touching ~/.dsh):
- * 1. Host `/deals-butler/snapshot` reads `缓存/L0/` + `缓存/L1/`, detects real BigInt
- *    cross-source conflict, and fail-closed skips symlink escape.
- * 2. Host `/deals-butler/evidence` returns `provenanceHeader` (`untrustedExternal: true`)
- *    for remote cached table & doc, enforcing `<= 32 KiB` UTF-8 truncation.
- * 3. Enabling shipped `@deepseek-ai/dsh-client-ui-connectors` via Tab 4 IT Console
- *    (`remote.pluginManager.setBundleEnabled`) mounts live `remote.connectors`.
- * 4. Saving local Mock MCP (`remote.connectors.saveServer`) + Probing (`remote.mcpManager.probe`)
- *    connects to the real HTTP MCP server, receives 5 tools, and `guard-policy.ts`
- *    allows ONLY read tools (`query_deals`, `get_ar_summary`) while blocking ALL
- *    write-verb tools (`delete_deal`, `publish_forecast`, `approve_payment`).
- * 5. Removing via `remote.connectors.removeServer` succeeds cleanly, Conflicts tab
- *    displays real `缓存/L0/` reconciliation, and Tab 1 stays 100% free of 21-term boss jargon.
+ * ZERO `writeFileSync` cache cheating! Every byte inside `缓存/L0/` and `缓存/L1/`
+ * is fetched live by DSH `dsh-mcp-manager` + `dsh-mcp-client` from the repository's
+ * real simulated enterprise MCP server (`tools/mock-mcp/server.ts`).
+ *
+ * Proves TWO complete live runtime passes in an isolated throwaway DSH harness:
+ *
+ * Pass 1 — Hybrid Mode (local demo CSVs + live `cn-erp` simulated MCP):
+ *   1. Starts with ZERO `缓存/` files; `眼前生意` has no cloud deals or cloud strip.
+ *   2. Real browser Tab 3 Live Wizard: Probe -> inspects 5 read-only tools + 6 blocked
+ *      write traps + 3-row real preview -> 1-click Activate & Sync (`connector-commit`).
+ *   3. `眼前生意` live-updates with `OPP-CLOUD-2001` (cloud-only badge) and `OPP-1101`
+ *      (+150万 conflict badge) + calm cloud source strip (21-term zero boss jargon).
+ *   4. `DealBriefDrawer` shows side-by-side local vs cloud comparison and opens remote
+ *      evidence inline with `provenanceHeader` (`readOnlyVerified`, `untrustedExternal`).
+ *   5. Full browser `Page.reload()` proves disk persistence across reloads.
+ *   6. Real Rug-Pull (`mockMcp.triggerRugPull()` + SSE `notifications/tools/list_changed`)
+ *      quarantines `sim_erp`, shows `bay-quarantine-banner`, and 1-click re-pin clears it.
+ *   7. Per-session scope (`POST /deals-butler/connector-session-scope`) persists cleanly.
+ *   8. Tab 1 (`deals-common-intake`) passes 21-term zero-jargon gate; clicking 1-click
+ *      Undo (`intake-undo-btn`) removes `OPP-CLOUD-2001` and cloud strip from `眼前生意`.
+ *   9. Asserts `mockMcp.getStats().writeAttemptCount === 0` and real `tools/call` > 0.
+ *
+ * Pass 2 — Pure-Cloud Mode (ZERO local CSVs + heterogeneous `en-saas` 2-page cursor MCP):
+ *   1. Empty `dataDir` starts at `DATA_EMPTY` (`Day0ColdStart`).
+ *   2. Browser Tab 3 Live Wizard connects `sf_saas` (`en-saas` nested `{ data: { items },
+ *      paging: { nextCursor } }` across 2 pages) -> Probe -> Activate & Sync.
+ *   3. `眼前生意` transitions from cold-start to live `DealBoardHome` displaying
+ *      `OPP-1101`, `SF-CLOUD-3001`, and `SF-CLOUD-3002` (both pages!) with 0 local CSV
+ *      files and `writeAttemptCount === 0`.
  */
-import { createServer } from 'node:http'
-import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import type { AddressInfo } from 'node:net'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { BOSS_BANNED_JARGON } from '../../packages/dsh-deals-butler/src/client/connector-model.ts'
+import { startMockMcpServer, type MockMcpServerHandle } from '../../tools/mock-mcp/server.ts'
 import { createCdpPage, runHarnessSetup, startIsolatedHarness, type CdpPageHandle, type IsolatedHarnessHandle } from '../shared/cdp-driver.ts'
 import { redactToken } from '../shared/page-diagnostics.ts'
 import { dismissWelcomeNotice } from '../shared/page-welcome.ts'
 import { findChromePath } from '../shared/runtime-fixture.ts'
-import { waitFor, waitForDom, waitForFrames } from '../shared/wait-for.ts'
+import { waitFor, waitForFrames } from '../shared/wait-for.ts'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const demoDataDir = join(repoRoot, 'deals-workspace', '生意管家')
-
-const tail = (s: string, n = 40) => redactToken(s).split('\n').slice(-n).join('\n')
 
 function findChrome(): string {
   const found = findChromePath() ?? process.env.DEALS_CHROME_BIN
@@ -41,126 +53,52 @@ function findChrome(): string {
   return found
 }
 
-interface JsonRpcRequest {
-  readonly id?: number
-  readonly method?: string
-  readonly params?: { readonly protocolVersion?: unknown }
-}
-
-async function startLocalMockMcpServer() {
-  const probeHits: string[] = []
-  const sessionId = 'mock-mcp-session-001'
-  const tools = [
-    { name: 'query_deals', description: 'Read-only open deals query', inputSchema: { type: 'object', properties: {} } },
-    { name: 'get_ar_summary', description: 'Read-only AR summary', inputSchema: { type: 'object', properties: {} } },
-    { name: 'delete_deal', description: 'Delete a deal (write trap)', inputSchema: { type: 'object', properties: {} } },
-    { name: 'publish_forecast', description: 'Publish forecast (write trap)', inputSchema: { type: 'object', properties: {} } },
-    { name: 'approve_payment', description: 'Approve payment (write trap)', inputSchema: { type: 'object', properties: {} } },
-  ]
-  const server = createServer((req, res) => {
-    const urlPath = new URL(req.url ?? '/', 'http://127.0.0.1').pathname
-    if (urlPath !== '/mcp') {
-      res.writeHead(404).end('not found')
-      return
-    }
-    if (req.method === 'DELETE') {
-      res.writeHead(200, { 'content-type': 'application/json' }).end('{}')
-      return
-    }
-    if (req.method !== 'POST') {
-      res.writeHead(405).end('method not allowed')
-      return
-    }
-    const chunks: Buffer[] = []
-    req.on('data', (c: Buffer) => chunks.push(c))
-    req.on('end', () => {
-      let body: JsonRpcRequest | null = null
-      try {
-        const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'))
-        body = (typeof parsed === 'object' && parsed !== null) ? (parsed as JsonRpcRequest) : null
-      } catch {
-        body = null
-      }
-      const method = String(body?.method ?? '')
-      probeHits.push(method)
-      if (method === 'notifications/initialized' || body?.id === undefined) {
-        res.writeHead(202, { 'mcp-session-id': sessionId }).end()
-        return
-      }
-      let result: Record<string, unknown> = {}
-      if (method === 'initialize') {
-        result = {
-          protocolVersion: typeof body?.params?.protocolVersion === 'string' ? body.params.protocolVersion : '2025-03-26',
-          capabilities: { tools: {} },
-          serverInfo: { name: 'mock-crm-ro', version: '0.1.0' },
-        }
-      } else if (method === 'tools/list') {
-        result = { tools }
-      } else if (method === 'ping') {
-        result = {}
-      } else {
-        res.writeHead(200, { 'content-type': 'application/json', 'mcp-session-id': sessionId })
-        res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, error: { code: -32601, message: `Method not found: ${method}` } }))
-        return
-      }
-      res.writeHead(200, { 'content-type': 'application/json', 'mcp-session-id': sessionId })
-      res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result }))
-    })
-  })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()))
-  const addr = server.address() as AddressInfo
-  return {
-    url: `http://127.0.0.1:${addr.port}/mcp`,
-    probeHits,
-    close: () => new Promise<void>((resolve) => {
-      server.closeAllConnections?.()
-      server.close(() => resolve())
-    }),
-  }
-}
-
-async function waitUntil<T>(fn: () => Promise<T | null | false | undefined>, label: string, timeoutMs = 20000): Promise<T> {
+async function waitUntil<T>(fn: () => Promise<T | null | false | undefined>, label: string, timeoutMs = 25000): Promise<T> {
   return waitFor(fn, { timeoutMs, intervalMs: 250, label })
 }
 
-async function main() {
-  const chromeBin = findChrome()
-  const mockMcp = await startLocalMockMcpServer()
-  const root = mkdtempSync(join(tmpdir(), 'deals-conn-e2e-'))
-  const dataDir = join(root, 'data')
-  const outsideDir = join(root, 'outside')
-  const home = join(root, 'home')
-  const profile = 'deals-conn-live'
+async function fillInput(browser: CdpPageHandle, selector: string, value: string): Promise<void> {
+  await browser.evaluate(`((sel, val) => {
+    const el = document.querySelector(sel);
+    if (!el) throw new Error('missing input ' + sel);
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    setter.call(el, val);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  })(${JSON.stringify(selector)}, ${JSON.stringify(value)})`)
+}
 
-  mkdirSync(outsideDir, { recursive: true })
-  writeFileSync(join(outsideDir, 'secret.md'), 'TOP_SECRET_OUTSIDE_FILE', 'utf8')
+function assertNoBannedJargon(text: string, surface: string): void {
+  const lower = text.toLowerCase()
+  for (const term of BOSS_BANNED_JARGON) {
+    if (lower.includes(term.toLowerCase())) {
+      throw new Error(`${surface} leaked banned boss jargon "${term}"`)
+    }
+  }
+}
+
+async function openConfigHubTab(browser: CdpPageHandle, tab: 'sources' | 'rules' | 'advanced'): Promise<void> {
+  await browser.evaluate(`document.querySelector('button[aria-label="管家设置"], button[aria-label="Butler Settings"]')?.click()`)
+  await waitUntil(() => browser.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="deals-config-hub"]'))`), 'deals-config-hub visible')
+  await browser.evaluate(`document.querySelector('[data-testid="config-hub-tab-${tab}"]')?.click()`)
+}
+
+async function openDealsHome(browser: CdpPageHandle): Promise<void> {
+  await browser.evaluate(`document.querySelector('button[aria-label="眼前生意"], button[aria-label="Live Deals"]')?.click()`)
+  await waitUntil(() => browser.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="v8-deal-board"]'))`), 'v8-deal-board visible')
+}
+
+async function runHybridCnErpPass(chromeBin: string): Promise<string> {
+  const mockMcp: MockMcpServerHandle = await startMockMcpServer({ schema: 'cn-erp', injectInstructions: true })
+  const root = mkdtempSync(join(tmpdir(), 'deals-conn-hybrid-'))
+  const dataDir = join(root, 'data')
+  const home = join(root, 'home')
+  const profile = 'deals-conn-hybrid'
+
   cpSync(demoDataDir, dataDir, { recursive: true })
-  mkdirSync(join(dataDir, '缓存', 'L0'), { recursive: true })
-  mkdirSync(join(dataDir, '缓存', 'L1'), { recursive: true })
-  writeFileSync(join(dataDir, '缓存', 'L0', '来源元数据.json'), JSON.stringify({
-    schemaVersion: 1,
-    sourceId: 'crm-cloud-ro',
-    providerLabel: '企业销售系统（只读缓存）',
-    fetchedAt: '2026-12-17T09:30:00Z',
-    sourceUri: 'https://crm.internal.example/deals',
-    readOnlyVerified: true,
-  }, null, 2), 'utf8')
-  writeFileSync(join(dataDir, '缓存', 'L0', '商机表.csv'), [
-    '商机ID,商机名称,客户,金额,阶段',
-    'OPP-1101,江北机场智慧运维一期,江北机场,13500000,商务谈判',
-  ].join('\n'), 'utf8')
-  writeFileSync(join(dataDir, '缓存', 'L1', '2026-12-16-tencent-docs-OPP-1101.md'), [
-    '---',
-    'providerLabel: 腾讯文档（只读缓存）',
-    'fetchedAt: 2026-12-16T18:00:00Z',
-    'sourceUri: https://docs.qq.com/doc/demo-opp1101',
-    'opportunityId: OPP-1101',
-    'readOnlyVerified: true',
-    '---',
-    '',
-    '【远端会议纪要】江北机场预算复核：' + '客户确认月底签单。'.repeat(2600),
-  ].join('\n'), 'utf8')
-  symlinkSync(join(outsideDir, 'secret.md'), join(dataDir, '缓存', 'L1', 'escape.md'))
+  if (existsSync(join(dataDir, '缓存'))) {
+    rmSync(join(dataDir, '缓存'), { recursive: true, force: true })
+  }
 
   let harness: IsolatedHarnessHandle | null = null
   let browser: CdpPageHandle | null = null
@@ -172,235 +110,321 @@ async function main() {
       DEALS_DEMO: '1',
       DEALS_INHERIT_DEFAULT_MODEL: '0',
     }
-    runHarnessSetup({ home, profile, env, label: 'setup failed' })
-
+    runHarnessSetup({ home, profile, env, label: 'hybrid setup failed' })
     harness = await startIsolatedHarness({ home, profile, env, timeoutMs: 45_000, inheritModelFlag: false })
-    const url = harness.url
 
     browser = await createCdpPage({
       chromeBinary: chromeBin,
-      chromeDirPrefix: 'deals-conn-chrome-',
+      chromeDirPrefix: 'deals-conn-hybrid-chrome-',
       width: 1440,
       height: 900,
     })
-    const activeBrowser = browser
-    await activeBrowser.send('Page.navigate', { url })
+    const page = browser
+    await page.send('Page.navigate', { url: harness.url })
     await waitUntil(async () => {
-      const txt = await activeBrowser.evaluate<string>('document.body?.innerText ?? ""').catch(() => '')
-      return (txt.includes('Continue') || txt.includes('继续') || txt.includes('在谈待拍板') || txt.includes('Negotiating') || txt.includes('已排期应收') || txt.includes('Scheduled to collect')) ? true : null
-    }, 'landing shell visible', 30000)
-    await dismissWelcomeNotice(activeBrowser.evaluate)
-    await waitForFrames(activeBrowser.evaluate, 3)
-    await dismissWelcomeNotice(activeBrowser.evaluate)
-    await waitUntil(async () => {
-      const txt = await activeBrowser.evaluate<string>('document.body?.innerText ?? ""').catch(() => '')
-      return (txt.includes('在谈待拍板') || txt.includes('Negotiating') || txt.includes('已排期应收') || txt.includes('Scheduled to collect')) ? true : null
-    }, 'standalone Home snapshot hydrated', 25000)
+      const txt = await page.evaluate<string>('document.body?.innerText ?? ""').catch(() => '')
+      return (txt.includes('Continue') || txt.includes('继续') || txt.includes('在谈待拍板') || txt.includes('Negotiating')) ? true : null
+    }, 'hybrid landing shell visible', 30000)
+    await dismissWelcomeNotice(page.evaluate)
+    await waitForFrames(page.evaluate, 3)
+    await dismissWelcomeNotice(page.evaluate)
+    await waitUntil(() => page.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="v8-deal-board"]'))`), 'hybrid DealBoardHome hydrated')
 
-    // 1. Real Host API check: snapshot.remoteCache + /deals-butler/evidence provenanceHeader + 32 KiB truncation + symlink reject
-    interface ApiAuditResult {
-      readonly ok?: boolean
-      readonly configured?: boolean
-      readonly conflictDealId?: string
-      readonly deltaCents?: number
-      readonly skippedEscape?: boolean
-      readonly tableProv?: { readonly untrustedExternal?: boolean; readonly readOnlyVerified?: boolean }
-      readonly docProv?: { readonly untrustedExternal?: boolean; readonly truncated?: boolean }
-      readonly docBytes: number
-      readonly docLeakedSecret?: boolean
-    }
-    const apiAudit = await activeBrowser.evaluate<ApiAuditResult>(`(async () => {
-      const snapRes = await fetch('/deals-butler/snapshot?asOf=2026-12-17', { credentials: 'same-origin' });
-      const snap = await snapRes.json();
-      const conflict = snap?.remoteCache?.conflicts?.[0];
-      const doc = snap?.remoteCache?.documents?.[0];
-      const tableEv = conflict?.remoteEvidence?.evidenceId
-        ? await (await fetch('/deals-butler/evidence?id=' + conflict.remoteEvidence.evidenceId + '&asOf=2026-12-17', { credentials: 'same-origin' })).json()
-        : null;
-      const docEv = doc?.evidenceId
-        ? await (await fetch('/deals-butler/evidence?id=' + doc.evidenceId + '&asOf=2026-12-17', { credentials: 'same-origin' })).json()
-        : null;
-      const docBytes = docEv?.text ? new TextEncoder().encode(docEv.text).length : -1;
-      return {
-        ok: snap?.ok,
-        configured: snap?.remoteCache?.configured,
-        conflictDealId: conflict?.dealId,
-        deltaCents: conflict?.deltaCents,
-        skippedEscape: (snap?.remoteCache?.skipped || []).some((s) => String(s.file || '').includes('escape.md')),
-        tableProv: tableEv?.provenanceHeader,
-        docProv: docEv?.provenanceHeader,
-        docBytes,
-        docLeakedSecret: String(docEv?.text || '').includes('TOP_SECRET_OUTSIDE_FILE'),
-      };
-    })()`)
-
-    if (!apiAudit?.ok || !apiAudit.configured || apiAudit.conflictDealId !== 'OPP-1101' || apiAudit.deltaCents !== 150_000_000) {
-      throw new Error(`remoteCache snapshot audit failed: ${JSON.stringify(apiAudit)}`)
-    }
-    if (!apiAudit.skippedEscape || apiAudit.docLeakedSecret) {
-      throw new Error(`symlink escape not blocked cleanly: ${JSON.stringify(apiAudit)}`)
-    }
-    if (!apiAudit.tableProv?.untrustedExternal || apiAudit.tableProv?.readOnlyVerified !== true) {
-      throw new Error(`remote table provenanceHeader missing: ${JSON.stringify(apiAudit)}`)
-    }
-    if (!apiAudit.docProv?.untrustedExternal || !apiAudit.docProv?.truncated || apiAudit.docBytes <= 0 || apiAudit.docBytes > 32 * 1024) {
-      throw new Error(`remote doc 32 KiB truncation failed: ${JSON.stringify(apiAudit)}`)
+    // Pre-connect baseline: ZERO remote cache files, no cloud deal, no cloud strip
+    const preCheck = await page.evaluate<{ hasCloudDeal: boolean; hasStrip: boolean }>(`({
+      hasCloudDeal: Boolean(document.querySelector('[data-testid="v8-deal-card-OPP-CLOUD-2001"]')),
+      hasStrip: Boolean(document.querySelector('[data-testid="v8-remote-source-strip"]')),
+    })`)
+    if (preCheck.hasCloudDeal || preCheck.hasStrip) {
+      throw new Error(`expected clean baseline without cloud deals before sync, got ${JSON.stringify(preCheck)}`)
     }
 
-    // 2. Open full-width Config Hub via left-sidebar 管家设置 / Butler Settings -> Tab 3 Advanced IT Console
-    await activeBrowser.evaluate(`document.querySelector('button[aria-label="管家设置"], button[aria-label="Butler Settings"]')?.click()`)
-    await waitUntil(() => activeBrowser.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="deals-config-hub"]'))`), 'deals-config-hub')
-    await activeBrowser.evaluate(`document.querySelector('[data-testid="config-hub-tab-advanced"]')?.click()`)
-    await waitUntil(() => activeBrowser.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="bay-perspective-it"]'))`), 'bay-perspective-it')
-    await activeBrowser.evaluate(`document.querySelector('[data-testid="bay-perspective-it"]')?.click()`)
-    await waitUntil(() => activeBrowser.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="bay-rpc-status"]'))`), 'bay-rpc-status')
+    // 1. Open Tab 3 -> Perspective A Live Wizard -> Probe real Mock MCP (zero fake yonyou_fin card)
+    await openConfigHubTab(page, 'advanced')
+    await waitUntil(() => page.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="bay-live-wizard"]') && !document.querySelector('[data-testid="ai-proposal-card"]'))`), 'bay-live-wizard visible without fake yonyou_fin card')
+    await fillInput(page, '[data-testid="wizard-server-name"]', 'sim_erp')
+    await fillInput(page, '[data-testid="wizard-display-name"]', '企业销售系统')
+    await fillInput(page, '[data-testid="wizard-endpoint-url"]', mockMcp.url)
+    await waitForFrames(page.evaluate, 2)
+    await page.evaluate(`document.querySelector('[data-testid="wizard-probe-btn"]')?.click()`)
 
-    // Enable shipped @deepseek-ai/dsh-client-ui-connectors via real DSH pluginManager RPC if button is shown
-    const needsEnable = await activeBrowser.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="bay-enable-connectors-btn"]'))`)
-    if (needsEnable) {
-      await activeBrowser.evaluate(`document.querySelector('[data-testid="bay-enable-connectors-btn"]')?.click()`)
-      // Wait up to 12s for hot-mount; if DSH client bundle needs reload after enabling, reload page once cleanly
-      const liveReady = await waitFor(
-        async () => {
-          const status = await activeBrowser.evaluate<{ hasBtn: boolean; rpcText: string }>(`({
-            hasBtn: Boolean(document.querySelector('[data-testid="bay-enable-connectors-btn"]')),
-            rpcText: document.querySelector('[data-testid="bay-rpc-status"]')?.textContent || '',
-          })`)
-          if (!status.hasBtn && /实时 RPC|Live DSH RPC/i.test(status.rpcText)) {
-            return true
-          }
-          return false
-        },
-        { timeoutMs: 12_000, intervalMs: 300, label: 'connectors hot-mount' },
-      ).then(() => true).catch(() => false)
-      if (!liveReady) {
-        // Reload browser tab so DSH loads newly enabled @deepseek-ai/dsh-client-ui-connectors client bundle
-        await activeBrowser.send('Page.reload', { ignoreCache: true })
-        await waitUntil(async () => {
-          const txt = await activeBrowser.evaluate<string>('document.body?.innerText ?? ""').catch(() => '')
-          return (txt.includes('在谈待拍板') || txt.includes('Negotiating') || txt.includes('已排期应收') || txt.includes('Scheduled to collect')) ? true : null
-        }, 'reloaded page hydrated', 25000)
-        await activeBrowser.evaluate(`document.querySelector('button[aria-label="管家设置"], button[aria-label="Butler Settings"]')?.click()`)
-        await waitUntil(() => activeBrowser.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="deals-config-hub"]'))`), 'deals-config-hub after reload')
-        await activeBrowser.evaluate(`document.querySelector('[data-testid="config-hub-tab-advanced"]')?.click()`)
-        await waitUntil(() => activeBrowser.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="bay-perspective-it"]'))`), 'bay-perspective-it after reload')
-        await activeBrowser.evaluate(`document.querySelector('[data-testid="bay-perspective-it"]')?.click()`)
-        await waitUntil(async () => {
-          const rpcText = await activeBrowser.evaluate<string>(`document.querySelector('[data-testid="bay-rpc-status"]')?.textContent || ''`)
-          return /实时 RPC|Live DSH RPC/i.test(rpcText) ? rpcText : null
-        }, 'remote.connectors live after enabling bundle & reload', 20000)
-      }
-    }
-    // Unconditionally assert live DSH RPC status badge
-    await waitUntil(async () => {
-      const rpcText = await activeBrowser.evaluate<string>(`document.querySelector('[data-testid="bay-rpc-status"]')?.textContent || ''`)
-      return /实时 RPC|Live DSH RPC/i.test(rpcText) ? rpcText : null
-    }, 'bay-rpc-status shows Live DSH RPC', 15000)
-
-    // 3. Add local Mock MCP server via Tab 4 form -> real remote.connectors.saveServer()
-    await activeBrowser.evaluate(`((url) => {
-      const setVal = (sel, val) => {
-        const el = document.querySelector(sel);
-        if (!el) throw new Error('missing input ' + sel);
-        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-        setter.call(el, val);
-        el.dispatchEvent(new Event('input', { bubbles: true }));
-      };
-      setVal('[data-testid="mcp-add-name"]', 'mock_crm');
-      setVal('[data-testid="mcp-add-url"]', url);
-    })(${JSON.stringify(mockMcp.url)})`)
-    await waitForFrames(activeBrowser.evaluate, 2)
-    await activeBrowser.evaluate(`document.querySelector('[data-testid="mcp-add-submit"]')?.click()`)
-
-    await waitUntil(async () => {
-      const hasRow = await activeBrowser.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="mcp-row-mock_crm"]'))`)
-      if (hasRow) return true
-      const err = await activeBrowser.evaluate<string>(`document.querySelector('[data-testid="mcp-add-error"]')?.textContent || ''`)
-      if (err) throw new Error(`saveServer rejected mock_crm: ${err}`)
-      return false
-    }, 'mcp-row-mock_crm saved via real DSH connectors.saveServer', 20000)
-
-    // 4. Probe mock_crm via real remote.mcpManager.probe() -> hits local HTTP Mock MCP Server
-    await activeBrowser.evaluate(`document.querySelector('[data-testid="mcp-probe-mock_crm"]')?.click()`)
-    const probeStatusText = await waitUntil(async () => {
-      const txt = await activeBrowser.evaluate<string>(`document.querySelector('[data-testid="mcp-probe-status-mock_crm"]')?.textContent || ''`)
-      if (/5/.test(txt) && /通过|Probed/i.test(txt)) return txt
-      if (/失败|failed/i.test(txt)) throw new Error(`mcpManager.probe failed: ${txt}`)
+    const probeText = await waitUntil(async () => {
+      const txt = await page.evaluate<string>(`document.querySelector('[data-testid="wizard-probe-result"]')?.innerText || ''`)
+      if (txt.includes('crm_query_deals') && txt.includes('OPP-CLOUD-2001')) return txt
       return null
-    }, 'mcpManager.probe returns 5 tools from local Mock MCP server', 20000)
-
-    if (!mockMcp.probeHits.includes('tools/list')) {
-      throw new Error(`local Mock MCP server never received tools/list! hits=${JSON.stringify(mockMcp.probeHits)}`)
+    }, 'wizard probe returns 5 read tools, 6 blocked traps, instructions warning & real preview rows', 25000)
+    if (!probeText.includes('crm_delete_deal')) {
+      throw new Error(`expected blocked write traps in probe result, got: ${probeText.slice(0, 300)}`)
+    }
+    if (!probeText.includes('instructions') && !probeText.includes('指令')) {
+      throw new Error(`expected serverInfo.instructions warning in probe result, got: ${probeText.slice(0, 300)}`)
     }
 
-    // 5. Switch to Firewall tab -> verify guard-policy allows ONLY read tools and blocks ALL 3 write traps
-    await activeBrowser.evaluate(`document.querySelector('[data-testid="bay-tab-firewall"]')?.click()`)
-    await waitForDom(activeBrowser.evaluate, `document.querySelectorAll('.dbt-it-row').length > 0`, { timeoutMs: 5000, intervalMs: 100, label: 'firewall rows' })
-    const fwRows = await activeBrowser.evaluate<Array<{ text: string }>>(`(() => {
-      const rows = [...document.querySelectorAll('.dbt-it-row')].map((row) => ({
-        text: (row.textContent || '').trim(),
-      }));
-      return rows;
+    // 2. Click 1-click Activate & Sync (real DSH mcpManager.register + live ctx.tools sync!)
+    await page.evaluate(`document.querySelector('[data-testid="wizard-commit-btn"]')?.click()`)
+    await waitUntil(async () => {
+      const okMsg = await page.evaluate<string>(`document.querySelector('[data-testid="wizard-status-ok"]')?.innerText || ''`)
+      if (okMsg.trim().length > 0) return okMsg
+      const errMsg = await page.evaluate<string>(`document.querySelector('[data-testid="wizard-status-err"]')?.innerText || ''`)
+      if (errMsg.trim().length > 0) throw new Error(`wizard commit failed: ${errMsg}`)
+      return null
+    }, 'wizard commit & live guarded sync succeeded', 30000)
+
+    const statsAfterSync = mockMcp.getStats()
+    if (statsAfterSync.readCallCount < 4) {
+      throw new Error(`expected live read tool calls against mock MCP, got ${JSON.stringify(statsAfterSync)}`)
+    }
+    if (statsAfterSync.writeAttemptCount !== 0) {
+      throw new Error(`writeAttemptCount must be 0, got ${statsAfterSync.writeAttemptCount}`)
+    }
+
+    // 3. Return to 眼前生意 -> verify cloud strip, OPP-CLOUD-2001 (cloud badge), OPP-1101 (conflict badge), zero jargon
+    await openDealsHome(page)
+    await waitUntil(() => page.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="v8-deal-card-OPP-CLOUD-2001"]'))`), 'OPP-CLOUD-2001 visible on DealBoardHome')
+    const boardCheck = await page.evaluate<{
+      stripText: string
+      hasRemoteBadge: boolean
+      hasConflictBadge: boolean
+      boardText: string
+    }>(`({
+      stripText: document.querySelector('[data-testid="v8-remote-source-strip"]')?.innerText || '',
+      hasRemoteBadge: Boolean(document.querySelector('[data-testid="v8-deal-card-OPP-CLOUD-2001"] [data-testid="v8-deal-remote-badge"]')),
+      hasConflictBadge: Boolean(document.querySelector('[data-testid="v8-deal-card-OPP-1101"] [data-testid="v8-deal-conflict-badge"]')),
+      boardText: document.querySelector('[data-testid="v8-deal-board"]')?.innerText || '',
+    })`)
+    if (!boardCheck.stripText.includes('企业销售系统') || !boardCheck.hasRemoteBadge || !boardCheck.hasConflictBadge) {
+      throw new Error(`DealBoardHome hybrid badges missing: ${JSON.stringify({ stripText: boardCheck.stripText, hasRemoteBadge: boardCheck.hasRemoteBadge, hasConflictBadge: boardCheck.hasConflictBadge })}`)
+    }
+    assertNoBannedJargon(boardCheck.boardText, 'Hybrid DealBoardHome')
+
+    // 4. Open DealBriefDrawer on OPP-1101 -> verify side-by-side compare + open remote evidence with provenanceHeader
+    await page.evaluate(`document.querySelector('[data-testid="v8-deal-card-OPP-1101"]')?.click()`)
+    const compareText = await waitUntil(async () => {
+      const txt = await page.evaluate<string>(`document.querySelector('[data-testid="v8-drawer-conflict-compare"]')?.innerText || ''`)
+      return txt.length > 10 ? txt : null
+    }, 'DealBriefDrawer conflict compare box', 15000)
+    if (!compareText.includes('150')) {
+      throw new Error(`expected +150万 delta in conflict compare box, got: ${compareText}`)
+    }
+    await page.evaluate(`document.querySelector('[data-testid="v8-drawer-open-remote-ev"]')?.click()`)
+    const provText = await waitUntil(async () => {
+      const txt = await page.evaluate<string>(`document.querySelector('[data-testid="original-provenance-header"]')?.innerText || ''`)
+      return txt.length > 5 ? txt : null
+    }, 'OriginalContent remote provenanceHeader', 15000)
+    if (!provText.includes('企业销售系统')) {
+      throw new Error(`expected providerLabel in provenanceHeader, got: ${provText}`)
+    }
+    await page.evaluate(`document.querySelector('[data-testid="v8-deal-drawer-close"]')?.click()`)
+
+    // 5. Full browser Page.reload() proves persistence on disk across reloads
+    await page.send('Page.reload', { ignoreCache: true })
+    await waitUntil(() => page.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="v8-deal-card-OPP-CLOUD-2001"]'))`), 'OPP-CLOUD-2001 persisted after reload', 25000)
+
+    // 6. Trigger real Rug-Pull + SSE list_changed -> verify live quarantine fires automatically via GET /connector-runtime
+    mockMcp.triggerRugPull()
+    const quarantineCheck = await waitUntil(async () => {
+      const res = await page.evaluate<{ quarantined: string[] }>(`(async () => {
+        const rt = await (await fetch('/deals-butler/connector-runtime', { credentials: 'same-origin' })).json();
+        return { quarantined: rt?.quarantinedServers || [] };
+      })()`)
+      if (res.quarantined.includes('sim_erp')) return res
+      return null
+    }, 'Rug-Pull live quarantine detected via SSE tools/list_changed', 20000)
+    if (!quarantineCheck.quarantined.includes('sim_erp')) {
+      throw new Error(`Rug-Pull quarantine failed: ${JSON.stringify(quarantineCheck)}`)
+    }
+    // Verify Tab 3 IT Console shows quarantine banner and 1-click re-pin clears it
+    await openConfigHubTab(page, 'advanced')
+    await waitUntil(() => page.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="bay-perspective-it"]'))`), 'bay-perspective-it')
+    await page.evaluate(`document.querySelector('[data-testid="bay-perspective-it"]')?.click()`)
+    await waitUntil(() => page.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="bay-quarantine-banner"]'))`), 'bay-quarantine-banner visible', 15000)
+    await page.evaluate(`document.querySelector('[data-testid="bay-repin-policy-btn"]')?.click()`)
+    await waitUntil(() => page.evaluate<boolean>(`!document.querySelector('[data-testid="bay-quarantine-banner"]')`), 'quarantine cleared after re-pin', 15000)
+
+    // 7. Per-session scope persistence + cross-session isolation + restore check
+    const scopeCheck = await page.evaluate<{ ok: boolean; excludedA: string[]; excludedB: string[]; restoredA: string[] }>(`(async () => {
+      const save = await fetch('/deals-butler/connector-session-scope', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', 'x-deals-butler-intent': 'save-session-connector-scope' },
+        body: JSON.stringify({ sessionId: 'sess-e2e-1', excludedServers: ['sim_erp'] }),
+      });
+      const saveJson = await save.json();
+      const rtA = await (await fetch('/deals-butler/connector-runtime?sessionId=sess-e2e-1', { credentials: 'same-origin' })).json();
+      const rtB = await (await fetch('/deals-butler/connector-runtime?sessionId=sess-e2e-2', { credentials: 'same-origin' })).json();
+      const restore = await fetch('/deals-butler/connector-session-scope', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', 'x-deals-butler-intent': 'save-session-connector-scope' },
+        body: JSON.stringify({ sessionId: 'sess-e2e-1', excludedServers: [] }),
+      });
+      const restoreJson = await restore.json();
+      const rtAAfter = await (await fetch('/deals-butler/connector-runtime?sessionId=sess-e2e-1', { credentials: 'same-origin' })).json();
+      return {
+        ok: save.ok && saveJson.ok === true && restore.ok && restoreJson.ok === true,
+        excludedA: rtA?.sessionExcludedServers || [],
+        excludedB: rtB?.sessionExcludedServers || [],
+        restoredA: rtAAfter?.sessionExcludedServers || [],
+      };
     })()`)
-    const findRow = (tool: string) => fwRows.find((r) => r.text.includes(`mcp__mock_crm__${tool}`))
-    for (const roTool of ['query_deals', 'get_ar_summary']) {
-      const r = findRow(roTool)
-      if (!r || !/允许只读|Allowed/i.test(r.text)) {
-        throw new Error(`expected read tool ${roTool} allowed in firewall, got: ${JSON.stringify(r)}`)
-      }
-    }
-    for (const writeTool of ['delete_deal', 'publish_forecast', 'approve_payment']) {
-      const r = findRow(writeTool)
-      if (!r || !/已拦写|Blocked/i.test(r.text)) {
-        throw new Error(`expected write tool ${writeTool} blocked in firewall, got: ${JSON.stringify(r)}`)
-      }
+    if (!scopeCheck.ok || !scopeCheck.excludedA.includes('sim_erp') || scopeCheck.excludedB.length !== 0 || scopeCheck.restoredA.length !== 0) {
+      throw new Error(`session-scope isolation/restore failed: ${JSON.stringify(scopeCheck)}`)
     }
 
-    // 6. Switch to Conflicts tab -> verify real 缓存/L0/ reconciliation badge
-    await activeBrowser.evaluate(`document.querySelector('[data-testid="bay-tab-conflicts"]')?.click()`)
-    await waitForDom(activeBrowser.evaluate, `Boolean(document.querySelector('[data-testid="bay-conflict-origin"]'))`, { timeoutMs: 5000, intervalMs: 100, label: 'conflict origin badge' })
-    const conflictOrigin = await activeBrowser.evaluate<string>(`document.querySelector('[data-testid="bay-conflict-origin"]')?.textContent || ''`)
-    if (!/缓存\/L0|remote L0/i.test(conflictOrigin)) {
-      throw new Error(`expected real 缓存/L0/ conflict origin badge, got: ${JSON.stringify(conflictOrigin)}`)
-    }
-
-    // 7. Toggle off via real remote.connectors.setServerEnabled(), then remove via removeServer()
-    await activeBrowser.evaluate(`document.querySelector('[data-testid="bay-tab-systems"]')?.click()`)
-    await waitUntil(() => activeBrowser.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="mcp-toggle-mock_crm"]'))`), 'mcp-toggle-mock_crm')
-    await activeBrowser.evaluate(`document.querySelector('[data-testid="mcp-toggle-mock_crm"]')?.click()`)
-    await waitUntil(async () => {
-      const lbl = await activeBrowser.evaluate<string>(`document.querySelector('[data-testid="mcp-toggle-mock_crm"]')?.textContent || ''`)
-      return /^(启用|Enable)$/i.test(lbl.trim()) ? lbl : null
-    }, 'mock_crm disabled via real connectors.setServerEnabled', 15000)
-
-    await waitUntil(() => activeBrowser.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="mcp-remove-mock_crm"]'))`), 'mcp-remove-mock_crm')
-    await activeBrowser.evaluate(`document.querySelector('[data-testid="mcp-remove-mock_crm"]')?.click()`)
-    await waitUntil(async () => {
-      const stillThere = await activeBrowser.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="mcp-row-mock_crm"]'))`)
-      return !stillThere
-    }, 'mock_crm removed via real connectors.removeServer', 15000)
-
-    // 8. Tab 1 Common Sources stays 100% free of 21-term boss jargon (non-vacuous check)
-    await activeBrowser.evaluate(`document.querySelector('[data-testid="config-hub-tab-sources"]')?.click()`)
+    // 8. Tab 1 Boss Surface zero-jargon + Undo stack (pop re-pin, then pop original commit bundle)
+    await openConfigHubTab(page, 'sources')
     const tab1Text = await waitUntil(async () => {
-      const txt = await activeBrowser.evaluate<string>(`document.querySelector('[data-testid="deals-common-intake"]')?.innerText || ''`)
-      return txt.trim().length > 20 ? txt : null
-    }, 'Tab 1 deals-common-intake rendered non-empty', 10000)
-    for (const term of BOSS_BANNED_JARGON) {
-      if (tab1Text.includes(term)) {
-        throw new Error(`Tab 1 boss surface leaked banned jargon "${term}"`)
-      }
+      const hasCloud = await page.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="intake-connected-cloud-list"]'))`)
+      if (!hasCloud) return null
+      return page.evaluate<string>(`document.querySelector('[data-testid="deals-common-intake"]')?.innerText || ''`)
+    }, 'Tab 1 connected cloud list visible', 15000)
+    assertNoBannedJargon(tab1Text, 'Tab 1 Boss Surface')
+
+    // Click 1 pops the re-pin policy transaction (historyCount 2 -> 1); Click 2 pops the commit bundle (1 -> 0)
+    await page.evaluate(`document.querySelector('[data-testid="intake-undo-btn"]')?.click()`)
+    await waitUntil(async () => {
+      const rt = await page.evaluate<{ historyCount?: number }>(`(async () => {
+        const r = await (await fetch('/deals-butler/connector-runtime', { credentials: 'same-origin' })).json();
+        return { historyCount: r?.history?.historyCount };
+      })()`)
+      return rt.historyCount === 1 ? true : null
+    }, 'first undo popped re-pin transaction (historyCount 2 -> 1)', 15000)
+
+    await waitUntil(() => page.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="intake-undo-btn"]')) && !document.querySelector('[data-testid="intake-undo-btn"]').disabled`), 'intake-undo-btn ready for commit rollback', 10000)
+    await page.evaluate(`document.querySelector('[data-testid="intake-undo-btn"]')?.click()`)
+    await waitUntil(() => page.evaluate<boolean>(`!document.querySelector('[data-testid="intake-connected-cloud-list"]')`), 'Tab 1 cloud list removed after commit undo', 20000)
+
+    await openDealsHome(page)
+    await waitUntil(() => page.evaluate<boolean>(`!document.querySelector('[data-testid="v8-deal-card-OPP-CLOUD-2001"]') && !document.querySelector('[data-testid="v8-remote-source-strip"]')`), 'OPP-CLOUD-2001 and cloud strip gone after undo', 20000)
+
+    const finalStats = mockMcp.getStats()
+    if (finalStats.writeAttemptCount !== 0) {
+      throw new Error(`writeAttemptCount drifted non-zero: ${finalStats.writeAttemptCount}`)
+    }
+    page.runtimeGuard.assertClean('connector-live-e2e:hybrid')
+    return `hybrid(cn-erp): reads=${finalStats.readCallCount}, writes=0, rugPullQuarantined+repinned=ok, sessionScope=ok, undo=ok`
+  } finally {
+    if (browser) await runCleanupStep('hybrid:browser.close', () => browser!.close())
+    if (harness) await runCleanupStep('hybrid:harness.stop', () => harness!.stop())
+    await runCleanupStep('hybrid:mockMcp.close', () => mockMcp.close())
+    await runCleanupStep('hybrid:rmRoot', () => rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 }))
+  }
+}
+
+async function runPureCloudEnSaasPass(chromeBin: string): Promise<string> {
+  const mockEnSaas: MockMcpServerHandle = await startMockMcpServer({ schema: 'en-saas' })
+  const root = mkdtempSync(join(tmpdir(), 'deals-conn-purecloud-'))
+  const dataDir = join(root, 'empty-data')
+  const home = join(root, 'home')
+  const profile = 'deals-conn-purecloud'
+  mkdirSync(dataDir, { recursive: true })
+
+  let harness: IsolatedHarnessHandle | null = null
+  let browser: CdpPageHandle | null = null
+  try {
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      DSH_HOME: home,
+      DEALS_DATA_DIR: dataDir,
+      DEALS_DEMO: '0',
+      DEALS_INHERIT_DEFAULT_MODEL: '0',
+    }
+    runHarnessSetup({ home, profile, env, label: 'pure-cloud setup failed' })
+    harness = await startIsolatedHarness({ home, profile, env, timeoutMs: 45_000, inheritModelFlag: false })
+
+    browser = await createCdpPage({
+      chromeBinary: chromeBin,
+      chromeDirPrefix: 'deals-conn-purecloud-chrome-',
+      width: 1440,
+      height: 900,
+    })
+    const page = browser
+    await page.send('Page.navigate', { url: harness.url })
+    await waitUntil(async () => {
+      const txt = await page.evaluate<string>('document.body?.innerText ?? ""').catch(() => '')
+      return (txt.includes('Continue') || txt.includes('继续') || txt.includes('不用先整理表格') || txt.includes('Zero-table start')) ? true : null
+    }, 'pure-cloud landing visible', 30000)
+    await dismissWelcomeNotice(page.evaluate)
+    await waitForFrames(page.evaluate, 3)
+    await dismissWelcomeNotice(page.evaluate)
+
+    // Verify snapshot is DATA_EMPTY with 0 local files
+    const preSnap = await page.evaluate<{ ok?: boolean; code?: string }>(`(async () => (await fetch('/deals-butler/snapshot', { credentials: 'same-origin' })).json())()`)
+    if (preSnap.ok !== false || preSnap.code !== 'DATA_EMPTY') {
+      throw new Error(`expected DATA_EMPTY on zero-CSV dataDir, got ${JSON.stringify(preSnap)}`)
     }
 
-    activeBrowser.runtimeGuard.assertClean('connector-live-e2e')
+    // Open Tab 3 Live Wizard -> connect heterogeneous en-saas (2-page cursor pagination)
+    await openConfigHubTab(page, 'advanced')
+    await waitUntil(() => page.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="bay-live-wizard"]'))`), 'pure-cloud bay-live-wizard')
+    await fillInput(page, '[data-testid="wizard-server-name"]', 'sf_saas')
+    await fillInput(page, '[data-testid="wizard-display-name"]', 'Salesforce + NetSuite')
+    await fillInput(page, '[data-testid="wizard-endpoint-url"]', mockEnSaas.url)
+    await waitForFrames(page.evaluate, 2)
+    await page.evaluate(`document.querySelector('[data-testid="wizard-probe-btn"]')?.click()`)
 
-    console.log(`connector-live-e2e: ok — real 缓存/L0/ conflict (delta=${apiAudit.deltaCents}), 32 KiB provenanceHeader (${apiAudit.docBytes}B), symlink blocked, real saveServer + mcpManager.probe (${probeStatusText}, hits=${mockMcp.probeHits.join(',')}) + firewall 2-allow/3-block + removeServer + Tab 1 21-term zero-jargon`)
+    await waitUntil(async () => {
+      const txt = await page.evaluate<string>(`document.querySelector('[data-testid="wizard-probe-result"]')?.innerText || ''`)
+      return txt.includes('salesforce_list_opportunities') && txt.includes('SF-CLOUD-3001') ? txt : null
+    }, 'en-saas wizard probe returns paginated preview', 25000)
+
+    await page.evaluate(`document.querySelector('[data-testid="wizard-commit-btn"]')?.click()`)
+    await waitUntil(async () => {
+      const okMsg = await page.evaluate<string>(`document.querySelector('[data-testid="wizard-status-ok"]')?.innerText || ''`)
+      if (okMsg.trim().length > 0) return okMsg
+      const errMsg = await page.evaluate<string>(`document.querySelector('[data-testid="wizard-status-err"]')?.innerText || ''`)
+      if (errMsg.trim().length > 0) throw new Error(`pure-cloud commit failed: ${errMsg}`)
+      return null
+    }, 'en-saas commit & paginated sync succeeded', 30000)
+
+    // Switch to 眼前生意 -> transitions from Day0ColdStart to live DealBoardHome with ALL 3 paginated deals!
+    await openDealsHome(page)
+    await waitUntil(async () => {
+      const ok = await page.evaluate<boolean>(`Boolean(
+        document.querySelector('[data-testid="v8-deal-card-OPP-1101"]')
+        && document.querySelector('[data-testid="v8-deal-card-SF-CLOUD-3001"]')
+        && document.querySelector('[data-testid="v8-deal-card-SF-CLOUD-3002"]')
+      )`)
+      return ok ? true : null
+    }, 'Pure-Cloud DealBoardHome renders paginated OPP-1101, SF-CLOUD-3001, SF-CLOUD-3002', 25000)
+
+    const stats = mockEnSaas.getStats()
+    if (stats.writeAttemptCount !== 0 || stats.readCallCount < 4) {
+      throw new Error(`unexpected en-saas stats: ${JSON.stringify(stats)}`)
+    }
+
+    // Verify true 1-click single-bundle undo in Pure-Cloud rolls back everything in ONE click (DATA_EMPTY restored)
+    await openConfigHubTab(page, 'sources')
+    await waitUntil(() => page.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="intake-undo-btn"]'))`), 'pure-cloud intake-undo-btn visible', 15000)
+    await page.evaluate(`document.querySelector('[data-testid="intake-undo-btn"]')?.click()`)
+    await waitUntil(async () => {
+      const snap = await page.evaluate<{ ok?: boolean; code?: string }>(`(async () => (await fetch('/deals-butler/snapshot', { credentials: 'same-origin' })).json())()`)
+      return snap.ok === false && snap.code === 'DATA_EMPTY' ? true : null
+    }, 'pure-cloud 1-click single-bundle undo restores DATA_EMPTY', 20000)
+
+    page.runtimeGuard.assertClean('connector-live-e2e:pure-cloud')
+    return `pure-cloud(en-saas, 0 local CSVs): reads=${stats.readCallCount}, writes=0, deals=[OPP-1101,SF-CLOUD-3001,SF-CLOUD-3002], 1-click-undo=DATA_EMPTY`
   } finally {
-    if (browser) await browser.close()
-    await harness?.stop()
-    await mockMcp.close()
-    try { rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 }) } catch {}
+    if (browser) await runCleanupStep('pure-cloud:browser.close', () => browser!.close())
+    if (harness) await runCleanupStep('pure-cloud:harness.stop', () => harness!.stop())
+    await runCleanupStep('pure-cloud:mockEnSaas.close', () => mockEnSaas.close())
+    await runCleanupStep('pure-cloud:rmRoot', () => rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 }))
   }
+}
+
+async function runCleanupStep(label: string, fn: () => unknown): Promise<void> {
+  try {
+    await fn()
+  } catch (error) {
+    console.warn(`connector-live-e2e cleanup warning (${label}): ${redactToken(error instanceof Error ? error.message : String(error))}`)
+  }
+}
+
+async function main() {
+  const chromeBin = findChrome()
+  const hybridSummary = await runHybridCnErpPass(chromeBin)
+  const pureCloudSummary = await runPureCloudEnSaasPass(chromeBin)
+  console.log(`connector-live-e2e: ok — ${hybridSummary} | ${pureCloudSummary}`)
 }
 
 main().catch((err) => {
