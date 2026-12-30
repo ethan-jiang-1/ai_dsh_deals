@@ -7,8 +7,9 @@
  *   官方/自定义 MCP 连接、L0 字段与 10,000× 单位映射、实体别名与跨源冲突、实时
  *   `guard-policy.ts` 防火墙与 6 项红队检测 + YAML/JSON 导出）。
  */
-import type { ClientEventLike, ReactLike, TranslatorFn, UnknownRecord } from './client-types.ts'
+import type { ClientEventLike, ReactLike, RenderFactorySlotFn, TranslatorFn, UnknownRecord } from './client-types.ts'
 import type { ConnectorOverlayState, ConnectorOverlayStore, HostSnapshotLike } from './connector-model.ts'
+import { safeRenderConnectorAccountSlot } from './connector-oauth-flow.ts'
 import type { UiPrimitives } from './helpers.ts'
 import {
   buildFirewallEvaluation,
@@ -20,13 +21,14 @@ import { copyTextWithFeedback, isImeEnter } from './interaction-primitives.ts'
 
 export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h' | 'Badge'>, connectorStore: ConnectorOverlayStore) {
   const { h, Badge } = ui
-  const { useState } = React
+  const { useEffect, useState } = React
 
   return function ConfigBayView(props: {
     readonly t?: TranslatorFn
     readonly state: ConnectorOverlayState
     readonly snapshot?: HostSnapshotLike | null
     readonly inline?: boolean
+    readonly renderFactorySlot?: RenderFactorySlotFn
   }) {
     // Unconditional top-level hook for Rules of Hooks invariance. The form
     // drafts live in connectorStore.advancedDraft, so a Hub tab switch that
@@ -34,8 +36,13 @@ export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h'
     const [copiedBrief, setCopiedBrief] = useState<'idle' | 'ok' | 'err'>('idle')
     const [copiedFirewall, setCopiedFirewall] = useState<'idle' | 'ok' | 'err'>('idle')
     const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
+    const [revokeOAuthGrant, setRevokeOAuthGrant] = useState(false)
+    const [wizardOAuthClientId, setWizardOAuthClientId] = useState('')
+    const [wizardOAuthScope, setWizardOAuthScope] = useState('')
+    const [copiedCallback, setCopiedCallback] = useState<'idle' | 'ok' | 'err'>('idle')
 
     const t: TranslatorFn = typeof props?.t === 'function' ? (props.t as TranslatorFn) : (k: string) => k
+    const renderFactorySlot = typeof props?.renderFactorySlot === 'function' ? props.renderFactorySlot : undefined
     const trOr = (key: string, fallback: string) => {
       const val = t(key)
       return val && val !== key ? val : fallback
@@ -48,9 +55,9 @@ export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h'
     const mcpName = draft.mcpName ?? ''
     const mcpUrl = draft.mcpUrl ?? ''
     const mcpCred = draft.mcpCred ?? ''
-    const wizardServerName = draft.wizardServerName ?? 'sim_erp'
+    const wizardServerName = draft.wizardServerName ?? ''
     const wizardDisplayName = draft.wizardDisplayName ?? ''
-    const wizardUrl = draft.wizardUrl ?? 'http://127.0.0.1:4310/mcp'
+    const wizardUrl = draft.wizardUrl ?? ''
     const wizardCredRef = draft.wizardCredRef ?? ''
     const liveProbe = state.liveProbeResult
     const hostBusy = Boolean(state.hostActionPending)
@@ -59,6 +66,51 @@ export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h'
     const conflict = buildRealConflict(snapshot, state.conflictPreference)
     const fw = buildFirewallEvaluation(state)
     const vendorBrief = buildVendorReadonlyBrief(isEn ? 'en' : 'zh')
+    const wizardCommitBtnLabel = state.oauthWizard ? t('wizardOAuthCommitBtn') : t('wizardCommitBtn')
+    const stagedServerName = state.oauthWizard && (state.oauthWizard.step === 'staged' || state.oauthWizard.step === 'inspected')
+      ? state.oauthWizard.serverName
+      : null
+    const isStagedWaiting = state.oauthWizard?.step === 'staged'
+    const stagedServer = stagedServerName
+      ? state.hostManagedServers.find((s) => s.serverName === stagedServerName)
+      : undefined
+    const stagedHasTools = stagedServerName
+      ? state.hostLiveTools.some((tool) => tool.serverName === stagedServerName)
+      : false
+    const stagedAuthorized = Boolean(
+      state.oauthWizard?.step === 'inspected'
+      || (stagedServer
+        && (stagedServer.status === 'connected' || stagedServer.authorizationPhase === 'connected' || stagedHasTools)),
+    )
+    const oauthFlowActive = Boolean(state.oauthWizard) || Boolean(liveProbe?.ok && liveProbe.authRequired && liveProbe.authMode === 'oauth')
+    const oauthActiveStep: 1 | 2 | 3 = state.oauthWizard?.step === 'inspected' || (liveProbe?.ok && !liveProbe.authRequired && Boolean(state.oauthWizard))
+      ? 3
+      : (state.oauthWizard?.step === 'staged' ? 2 : 1)
+    const commitSucceeded = state.hostActionStatus?.kind === 'ok' && state.hostActionStatus.action === 'commit'
+    const probeOAuthKey = liveProbe?.ok && liveProbe.authRequired ? (liveProbe.suggestedCredentialKey ?? '') : ''
+    const probeOAuthScopes = liveProbe?.ok && liveProbe.authRequired ? (liveProbe.oauthDiscovery?.scopes?.join(' ') ?? '') : ''
+    const dcrSupported = liveProbe?.oauthDiscovery?.dcrSupported !== false
+    const callbackPath = liveProbe?.suggestedCallbackPath ?? ''
+    const callbackUrl = callbackPath
+      ? `${typeof window !== 'undefined' && window.location?.origin ? window.location.origin : ''}${callbackPath}`
+      : ''
+    const oauthStageMissingClientId = Boolean(liveProbe?.ok && liveProbe.authRequired && liveProbe.authMode === 'oauth' && !dcrSupported && wizardOAuthClientId.trim() === '')
+
+    useEffect(() => {
+      setWizardOAuthClientId('')
+      setWizardOAuthScope(probeOAuthScopes)
+      setCopiedCallback('idle')
+    }, [probeOAuthKey, probeOAuthScopes])
+
+    useEffect(() => {
+      if (!isStagedWaiting || !stagedServerName || stagedAuthorized || hostBusy || typeof setInterval !== 'function') return
+      const handle = setInterval(() => {
+        void connectorStore.syncHostConnectorRuntime?.()
+      }, 1500)
+      return () => {
+        clearInterval(handle)
+      }
+    }, [isStagedWaiting, stagedServerName, stagedAuthorized, hostBusy])
 
     const handleWizardProbe = () => {
       if (!wizardServerName.trim() || !wizardUrl.trim() || hostBusy) return
@@ -129,51 +181,75 @@ export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h'
                 ),
                 h('p', { className: 'dbt-detail-note', style: { margin: '0 0 6px' } }, t('wizardSubtitle')),
                 h('div', { className: 'dbt-wizard-form' },
-                  h('input', {
-                    type: 'text',
-                    className: 'dbt-input',
-                    'data-testid': 'wizard-server-name',
-                    'aria-label': t('mcpNameAria'),
-                    placeholder: 'sim_erp',
-                    value: wizardServerName,
-                    onChange: (ev: ClientEventLike) => connectorStore.setAdvancedDraft({ wizardServerName: String(ev?.target?.value ?? '') }),
-                    onKeyDown: (ev: ClientEventLike) => { if (isImeEnter(ev)) handleWizardProbe() },
-                  }),
-                  h('input', {
-                    type: 'text',
-                    className: 'dbt-input',
-                    'data-testid': 'wizard-display-name',
-                    'aria-label': t('wizardDisplayAria'),
-                    placeholder: t('wizardDisplayPlaceholder'),
-                    value: wizardDisplayName,
-                    onChange: (ev: ClientEventLike) => connectorStore.setAdvancedDraft({ wizardDisplayName: String(ev?.target?.value ?? '') }),
-                    onKeyDown: (ev: ClientEventLike) => { if (isImeEnter(ev)) handleWizardProbe() },
-                  }),
-                  h('input', {
-                    type: 'text',
-                    className: 'dbt-input',
-                    'data-testid': 'wizard-endpoint-url',
-                    'aria-label': t('mcpUrlAria'),
-                    placeholder: 'http://127.0.0.1:4310/mcp',
-                    value: wizardUrl,
-                    onChange: (ev: ClientEventLike) => connectorStore.setAdvancedDraft({ wizardUrl: String(ev?.target?.value ?? '') }),
-                    onKeyDown: (ev: ClientEventLike) => { if (isImeEnter(ev)) handleWizardProbe() },
-                  }),
-                  h('input', {
-                    type: 'text',
-                    className: 'dbt-input',
-                    'data-testid': 'wizard-cred-ref',
-                    'aria-label': t('mcpCredAria'),
-                    placeholder: t('wizardCredPlaceholder'),
-                    value: wizardCredRef,
-                    onChange: (ev: ClientEventLike) => connectorStore.setAdvancedDraft({ wizardCredRef: String(ev?.target?.value ?? '') }),
-                    onKeyDown: (ev: ClientEventLike) => { if (isImeEnter(ev)) handleWizardProbe() },
-                  }),
+                  h('label', { className: 'dbt-wizard-field' },
+                    h('span', { className: 'dbt-wizard-field-label' }, t('wizardFieldServerLabel')),
+                    h('input', {
+                      type: 'text',
+                      className: 'dbt-input',
+                      'data-testid': 'wizard-server-name',
+                      'aria-label': t('wizardFieldServerLabel'),
+                      placeholder: t('wizardFieldServerPlaceholder'),
+                      value: wizardServerName,
+                      onChange: (ev: ClientEventLike) => connectorStore.setAdvancedDraft({ wizardServerName: String(ev?.target?.value ?? '') }),
+                      onKeyDown: (ev: ClientEventLike) => { if (isImeEnter(ev)) handleWizardProbe() },
+                    }),
+                  ),
+                  h('label', { className: 'dbt-wizard-field' },
+                    h('span', { className: 'dbt-wizard-field-label' }, t('wizardFieldDisplayLabel')),
+                    h('input', {
+                      type: 'text',
+                      className: 'dbt-input',
+                      'data-testid': 'wizard-display-name',
+                      'aria-label': t('wizardFieldDisplayLabel'),
+                      placeholder: t('wizardDisplayPlaceholder'),
+                      value: wizardDisplayName,
+                      onChange: (ev: ClientEventLike) => connectorStore.setAdvancedDraft({ wizardDisplayName: String(ev?.target?.value ?? '') }),
+                      onKeyDown: (ev: ClientEventLike) => { if (isImeEnter(ev)) handleWizardProbe() },
+                    }),
+                  ),
+                  h('label', { className: 'dbt-wizard-field' },
+                    h('span', { className: 'dbt-wizard-field-label' }, t('wizardFieldUrlLabel')),
+                    h('input', {
+                      type: 'text',
+                      className: 'dbt-input',
+                      'data-testid': 'wizard-endpoint-url',
+                      'aria-label': t('wizardFieldUrlLabel'),
+                      placeholder: t('wizardFieldUrlPlaceholder'),
+                      value: wizardUrl,
+                      onChange: (ev: ClientEventLike) => connectorStore.setAdvancedDraft({ wizardUrl: String(ev?.target?.value ?? '') }),
+                      onKeyDown: (ev: ClientEventLike) => { if (isImeEnter(ev)) handleWizardProbe() },
+                    }),
+                  ),
+                  h('label', { className: 'dbt-wizard-field' },
+                    h('span', { className: 'dbt-wizard-field-label' }, t('wizardFieldCredLabel')),
+                    h('input', {
+                      type: 'text',
+                      className: 'dbt-input',
+                      'data-testid': 'wizard-cred-ref',
+                      'aria-label': t('wizardFieldCredLabel'),
+                      placeholder: t('wizardCredPlaceholder'),
+                      value: wizardCredRef,
+                      onChange: (ev: ClientEventLike) => connectorStore.setAdvancedDraft({ wizardCredRef: String(ev?.target?.value ?? '') }),
+                      onKeyDown: (ev: ClientEventLike) => { if (isImeEnter(ev)) handleWizardProbe() },
+                    }),
+                  ),
                 ),
+                oauthFlowActive
+                  ? h('ol', { className: 'dbt-wizard-stepper', 'data-testid': 'wizard-oauth-stepper' },
+                    ([
+                      [1, t('wizardStep1Label')],
+                      [2, t('wizardStep2Label')],
+                      [3, t('wizardStep3Label')],
+                    ] as const).map(([stepNum, label]) => h('li', {
+                      key: stepNum,
+                      className: `dbt-wizard-step${oauthActiveStep === stepNum ? ' is-current' : ''}${oauthActiveStep > stepNum ? ' is-done' : ''}`,
+                    }, label)),
+                  )
+                  : null,
                 h('div', { className: 'dbt-wizard-actions' },
                   h('button', {
                     type: 'button',
-                    className: 'dbt-btn dbt-btn-primary',
+                    className: state.oauthWizard ? 'dbt-btn' : 'dbt-btn dbt-btn-primary',
                     'data-testid': 'wizard-probe-btn',
                     disabled: hostBusy || !wizardServerName.trim() || !wizardUrl.trim(),
                     onClick: handleWizardProbe,
@@ -185,11 +261,115 @@ export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h'
                     onClick: () => connectorStore.toggleVendorBrief(),
                   }, t('bayVendorBriefBtn')),
                 ),
-                liveProbe
+                liveProbe && !commitSucceeded && !(state.oauthWizard?.step === 'staged' && liveProbe.ok && liveProbe.authRequired)
                   ? h('div', { className: 'dbt-wizard-result', 'data-testid': 'wizard-probe-result' },
                     !liveProbe.ok
                       ? h('div', { className: 'dbt-bay-alert is-danger', role: 'alert' }, liveProbe.message ?? t('bayProbeFailed'))
-                      : [
+                      : (liveProbe.authRequired && liveProbe.authMode === 'oauth'
+                        ? (() => {
+                          const configFields = h('div', {
+                            key: 'oauth-cfg-fields',
+                            className: 'dbt-wizard-oauth-config',
+                            ...(!dcrSupported ? { 'data-testid': 'wizard-oauth-prereg-box' } : {}),
+                          },
+                            !dcrSupported
+                              ? h('p', { className: 'dbt-detail-note', style: { margin: 0 } }, t('wizardOAuthNoDcrHint'))
+                              : null,
+                            callbackUrl
+                              ? h('div', { className: 'dbt-wizard-oauth-field' },
+                                h('label', { className: 'dbt-wizard-oauth-label', htmlFor: 'wizard-oauth-callback-uri' }, t('wizardOAuthCallbackLabel')),
+                                h('div', { className: 'dbt-wizard-oauth-copy-row' },
+                                  h('input', {
+                                    id: 'wizard-oauth-callback-uri',
+                                    className: 'dbt-input dbt-wizard-oauth-mono',
+                                    type: 'text',
+                                    readOnly: true,
+                                    value: callbackUrl,
+                                    'data-testid': 'wizard-oauth-callback-uri',
+                                  }),
+                                  h('button', {
+                                    type: 'button',
+                                    className: 'dbt-btn',
+                                    'data-testid': 'wizard-oauth-copy-callback-btn',
+                                    onClick: () => {
+                                      void copyTextWithFeedback(callbackUrl).then((res) => {
+                                        setCopiedCallback(res.ok ? 'ok' : 'err')
+                                      })
+                                    },
+                                  }, copiedCallback === 'ok' ? t('studioCopied') : (copiedCallback === 'err' ? t('copyFailed') : t('wizardOAuthCopyCallbackBtn'))),
+                                ),
+                              )
+                              : null,
+                            h('div', { className: 'dbt-wizard-oauth-field' },
+                              h('label', { className: 'dbt-wizard-oauth-label', htmlFor: 'wizard-oauth-client-id' },
+                                dcrSupported ? t('wizardOAuthClientIdOptionalLabel') : t('wizardOAuthClientIdRequiredLabel')),
+                              h('input', {
+                                id: 'wizard-oauth-client-id',
+                                className: 'dbt-input',
+                                type: 'text',
+                                value: wizardOAuthClientId,
+                                placeholder: t('wizardOAuthClientIdPlaceholder'),
+                                'data-testid': 'wizard-oauth-client-id',
+                                onChange: (e: ClientEventLike) => setWizardOAuthClientId(e.target?.value ?? ''),
+                              }),
+                            ),
+                            h('div', { className: 'dbt-wizard-oauth-field' },
+                              h('label', { className: 'dbt-wizard-oauth-label', htmlFor: 'wizard-oauth-scope' }, t('wizardOAuthScopeOverrideLabel')),
+                              h('input', {
+                                id: 'wizard-oauth-scope',
+                                className: 'dbt-input',
+                                type: 'text',
+                                value: wizardOAuthScope,
+                                placeholder: t('wizardOAuthScopePlaceholder'),
+                                'data-testid': 'wizard-oauth-scope',
+                                onChange: (e: ClientEventLike) => setWizardOAuthScope(e.target?.value ?? ''),
+                              }),
+                            ),
+                          )
+                          return [
+                            h('div', { key: 'oauth-head', className: 'dbt-proposal-head' },
+                              h('strong', null, `${liveProbe.displayName || liveProbe.serverName || ''}`),
+                              h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+                                h(Badge, { tone: 'warn' }, t('wizardOAuthRequiredBadge')),
+                                liveProbe.oauthDiscovery?.discoveryKind === 'oidc'
+                                  ? h(Badge, { tone: 'neutral' }, t('wizardOAuthOidcBadge'))
+                                  : null,
+                                liveProbe.oauthDiscovery?.prmFallbackUsed
+                                  ? h(Badge, { tone: 'neutral' }, t('wizardOAuthPrmFallbackBadge'))
+                                  : null,
+                              ),
+                            ),
+                            h('p', { key: 'oauth-desc', className: 'dbt-detail-note', style: { margin: '4px 0' } }, t('wizardOAuthDiscoveryDesc')),
+                            liveProbe.oauthDiscovery?.scopes?.length
+                              ? h('p', { key: 'oauth-scopes', className: 'dbt-detail-note' }, `${t('wizardOAuthScopesLabel')} ${liveProbe.oauthDiscovery.scopes.join(', ')}`)
+                              : null,
+                            dcrSupported
+                              ? h('details', {
+                                key: 'oauth-adv',
+                                className: 'dbt-wizard-oauth-details',
+                                'data-testid': 'wizard-oauth-advanced-details',
+                              },
+                                h('summary', null, t('wizardOAuthAdvancedSummary')),
+                                configFields,
+                              )
+                              : configFields,
+                            h('div', { key: 'oauth-actions', className: 'dbt-wizard-actions' },
+                              h('button', {
+                                type: 'button',
+                                className: 'dbt-btn dbt-btn-primary',
+                                'data-testid': 'wizard-oauth-stage-btn',
+                                disabled: hostBusy || oauthStageMissingClientId,
+                                onClick: () => {
+                                  void connectorStore.stageOAuthWizardLive({
+                                    clientId: wizardOAuthClientId.trim(),
+                                    scope: wizardOAuthScope.trim(),
+                                  })
+                                },
+                              }, state.hostActionPending === 'oauth-stage' ? t('wizardOAuthStagingBtn') : t('wizardOAuthStageBtn')),
+                            ),
+                          ]
+                        })()
+                        : [
                         h('div', { key: 'sum', className: 'dbt-proposal-head' },
                           h('strong', null, `${liveProbe.displayName || liveProbe.serverName || ''}`),
                           h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
@@ -197,6 +377,12 @@ export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h'
                             h(Badge, { tone: 'danger' }, `${(liveProbe.blockedWriteTools ?? []).length} ${t('wizardBlockedCountSuffix')}`),
                           ),
                         ),
+                        liveProbe.toolLoading === 'on-demand'
+                          ? h('div', { key: 'ondemand', className: 'dbt-bay-alert', role: 'status', 'data-testid': 'wizard-ondemand-notice' }, t('wizardOnDemandNotice'))
+                          : null,
+                        liveProbe.toolLoading !== 'on-demand' && (liveProbe.readTools ?? []).length === 0
+                          ? h('div', { key: 'emptytools', className: 'dbt-bay-alert', role: 'status', 'data-testid': 'wizard-empty-tools-notice' }, t('wizardEmptyToolsNotice'))
+                          : null,
                         liveProbe.instructionsWarning
                           ? h('div', { key: 'instr', className: 'dbt-bay-alert', role: 'status' }, liveProbe.instructionsWarning)
                           : null,
@@ -228,18 +414,53 @@ export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h'
                             type: 'button',
                             className: 'dbt-btn dbt-btn-primary',
                             'data-testid': 'wizard-commit-btn',
-                            disabled: hostBusy || Boolean(liveProbe.dryRunAlert),
+                            disabled: hostBusy || Boolean(liveProbe.dryRunAlert) || liveProbe.toolLoading === 'on-demand' || (liveProbe.readTools ?? []).length === 0,
                             onClick: () => { void connectorStore.commitWizardLive() },
-                          }, state.hostActionPending === 'commit' ? t('wizardCommittingBtn') : t('wizardCommitBtn')),
+                          }, state.hostActionPending === 'commit' ? t('wizardCommittingBtn') : wizardCommitBtnLabel),
                         ),
-                      ],
+                      ]),
+                  )
+                  : null,
+                state.oauthWizard && (state.oauthWizard.step === 'staged' || state.oauthWizard.step === 'inspected')
+                  ? h('div', { className: 'dbt-wizard-result', 'data-testid': 'wizard-oauth-account-slot' },
+                    h('div', { className: 'dbt-proposal-head' },
+                      h('strong', null, t('wizardOAuthAuthorizeStepTitle')),
+                      h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
+                        h(Badge, { tone: stagedAuthorized ? 'success' : 'warn' }, stagedAuthorized ? t('wizardOAuthReadyBadge') : t('wizardOAuthWaitingBadge')),
+                        h(Badge, { tone: 'neutral' }, state.oauthWizard.serverName),
+                      ),
+                    ),
+                    h('p', { className: 'dbt-detail-note', style: { margin: 0 } },
+                      stagedAuthorized ? t('wizardOAuthReadyHint') : t('wizardOAuthWaitingHint')),
+                    h('div', { className: 'dbt-oauth-slot-frame' },
+                      safeRenderConnectorAccountSlot(renderFactorySlot, state.oauthWizard.accountKey, 'section'),
+                    ),
+                    h('div', { className: 'dbt-wizard-actions' },
+                      h('button', {
+                        type: 'button',
+                        className: stagedAuthorized && state.oauthWizard.step === 'staged' ? 'dbt-btn dbt-btn-primary' : 'dbt-btn',
+                        'data-testid': 'wizard-inspect-live-btn',
+                        disabled: hostBusy,
+                        onClick: () => { void connectorStore.inspectLiveWizardServer({ serverName: state.oauthWizard!.serverName, displayName: state.oauthWizard!.displayName }) },
+                      }, state.hostActionPending === 'inspect-live' ? t('wizardInspectingBtn') : t('wizardInspectLiveBtn')),
+                    ),
                   )
                   : null,
                 state.aiSecretError
                   ? h('div', { className: 'dbt-bay-alert is-danger', role: 'alert', 'data-testid': 'ai-secret-error' }, state.aiSecretError)
                   : null,
                 state.hostActionMessage
-                  ? h('div', { className: 'dbt-sandbox-banner ok', role: 'status', 'data-testid': 'wizard-status-ok' }, state.hostActionMessage)
+                  ? h('div', { className: 'dbt-sandbox-banner ok', role: 'status', 'data-testid': 'wizard-status-ok', style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' } },
+                    h('span', null, state.hostActionMessage),
+                    commitSucceeded
+                      ? h('button', {
+                        type: 'button',
+                        className: 'dbt-btn dbt-btn-primary',
+                        'data-testid': 'wizard-go-home-btn',
+                        onClick: () => connectorStore.returnFromConfigHub('deals', true),
+                      }, t('wizardGoHomeBtn'))
+                      : null,
+                  )
                   : null,
                 state.hostActionError && state.hostActionError !== state.aiSecretError
                   ? h('div', { className: 'dbt-bay-alert is-danger', role: 'alert', 'data-testid': 'wizard-status-err' }, state.hostActionError)
@@ -280,13 +501,31 @@ export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h'
                       }, state.hostActionPending === 'sync' ? t('intakeSyncingBtn') : t('intakeSyncNowBtn'))
                       : null,
                     state.hostHistory.canUndo
-                      ? h('button', {
-                        type: 'button',
-                        className: 'dbt-btn',
-                        'data-testid': 'wizard-undo-btn',
-                        disabled: hostBusy,
-                        onClick: () => { void connectorStore.undoHostConnectorLive() },
-                      }, state.hostHistory.historyCount > 1 ? `${t('wizardUndoBtn')} (${state.hostHistory.historyCount})` : t('wizardUndoBtn'))
+                      ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6, width: '100%' } },
+                        state.hostManagedServers.some((s) => s.authMode === 'oauth')
+                          ? h('label', { className: 'dbt-detail-note', style: { display: 'flex', alignItems: 'center', gap: 6 } },
+                            h('input', {
+                              type: 'checkbox',
+                              checked: revokeOAuthGrant,
+                              'data-testid': 'wizard-undo-revoke-oauth',
+                              onChange: (ev: ClientEventLike) => setRevokeOAuthGrant(Boolean(ev?.target?.checked)),
+                            }),
+                            t('wizardUndoRevokeOAuthLabel'),
+                          )
+                          : null,
+                        h('button', {
+                          type: 'button',
+                          className: 'dbt-btn',
+                          style: { alignSelf: 'flex-start' },
+                          'data-testid': 'wizard-undo-btn',
+                          disabled: hostBusy,
+                          onClick: () => {
+                            void connectorStore.undoHostConnectorLive({ revokeOAuthGrant }).then((res) => {
+                              if (res?.ok) setRevokeOAuthGrant(false)
+                            })
+                          },
+                        }, state.hostHistory.historyCount > 1 ? `${t('wizardUndoBtn')} (${state.hostHistory.historyCount})` : t('wizardUndoBtn')),
+                      )
                       : null,
                   )
                   : null,
@@ -433,57 +672,75 @@ export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h'
                           : (isConnecting
                             ? t('bayBundleConnecting')
                             : (isConnected ? t('bayBundleEnabled') : t('bayBundleDisabled')))
-                        return h('div', { key: srv.id, className: 'dbt-it-row', 'data-testid': `mcp-row-${srv.serverName}` },
-                          h('div', null,
-                            h('strong', { className: 'dbt-tabular' }, srv.serverName),
-                            h('div', { className: 'dbt-detail-note' }, `${srv.transport}${srv.url ? ` · ${srv.url}` : ''}`),
-                            srv.error ? h('div', { className: 'dbt-detail-note dbt-danger-text', 'data-testid': `mcp-error-${srv.serverName}` }, srv.error) : null,
-                            pr ? h('div', { className: 'dbt-detail-note', 'data-testid': `mcp-probe-status-${srv.serverName}` },
-                              pr.status === 'running'
-                                ? t('bayProbing')
-                                : (pr.status === 'passed'
-                                  ? `${t('bayProbePassed')} · ${Number(pr.tools ?? 0)} ${t('bayProbeToolsUnit')}`
-                                  : `${t('bayProbeFailed')}：${pr.message ?? ''}`),
-                            ) : null,
-                          ),
-                          h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
-                            h(Badge, { tone: statusTone }, statusLabel),
-                            h('button', {
-                              type: 'button',
-                              className: 'dbt-btn',
-                              'data-testid': `mcp-probe-${srv.serverName}`,
-                              onClick: () => { void connectorStore.probeCustomMcp(srv.serverName) },
-                            }, t('bayProbeBtn')),
-                            h('button', {
-                              type: 'button',
-                              className: 'dbt-btn',
-                              'data-testid': `mcp-toggle-${srv.serverName}`,
-                              onClick: () => { void connectorStore.setCustomMcpEnabledLive(srv.id, !isConfiguredEnabled) },
-                            }, isConfiguredEnabled ? t('bayDisableBtn') : t('bayEnableBtn')),
-                            !srv.inherited ? (confirmDeleteId === srv.id
-                              ? h('span', { className: 'dbt-confirm-row' },
-                                h('button', {
-                                  type: 'button',
-                                  className: 'dbt-btn dbt-btn-primary',
-                                  'data-testid': `mcp-remove-confirm-${srv.serverName}`,
-                                  onClick: () => {
-                                    setConfirmDeleteId(null)
-                                    void connectorStore.removeCustomMcpLive(srv.id)
-                                  },
-                                }, t('confirmDeleteBtn')),
-                                h('button', {
-                                  type: 'button',
-                                  className: 'dbt-btn',
-                                  onClick: () => setConfirmDeleteId(null),
-                                }, t('cancelDeleteBtn')),
-                              )
-                              : h('button', {
+                        const managedMeta = state.hostManagedServers.find((m) => m.serverName === srv.serverName)
+                        const isAdopted = Boolean(managedMeta?.adopted || managedMeta?.managed === false)
+                        const canToggle = !isAdopted
+                        const canRemove = !isAdopted && !srv.inherited
+                        const authLabel = managedMeta?.authMode === 'oauth'
+                          ? t('bayBadgeAuthOAuth')
+                          : (managedMeta?.authMode === 'bearer-ref' || srv.credentialRef ? t('bayBadgeAuthBearer') : t('bayBadgeAuthNone'))
+                        return h('div', { key: srv.id, className: 'dbt-it-row-wrap', 'data-testid': `mcp-row-${srv.serverName}` },
+                          h('div', { className: 'dbt-it-row-main' },
+                            h('div', { style: { minWidth: 0 } },
+                              h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
+                                h('strong', { className: 'dbt-tabular' }, srv.serverName),
+                                h(Badge, { tone: isAdopted || srv.inherited ? 'neutral' : 'success' }, isAdopted || srv.inherited ? t('bayBadgeAdopted') : t('bayBadgeManaged')),
+                                h(Badge, { tone: 'neutral' }, authLabel),
+                                managedMeta?.toolLoading === 'on-demand' ? h(Badge, { tone: 'warn' }, t('bayBadgeOnDemand')) : null,
+                              ),
+                              h('div', { className: 'dbt-detail-note', style: { overflowWrap: 'anywhere' } }, `${srv.transport}${srv.url ? ` · ${srv.url}` : ''}`),
+                              srv.error ? h('div', { className: 'dbt-detail-note dbt-danger-text', 'data-testid': `mcp-error-${srv.serverName}` }, srv.error) : null,
+                              pr ? h('div', { className: 'dbt-detail-note', 'data-testid': `mcp-probe-status-${srv.serverName}` },
+                                pr.status === 'running'
+                                  ? t('bayProbing')
+                                  : (pr.status === 'passed'
+                                    ? `${t('bayProbePassed')} · ${Number(pr.tools ?? 0)} ${t('bayProbeToolsUnit')}`
+                                    : `${t('bayProbeFailed')}：${pr.message ?? ''}`),
+                              ) : null,
+                            ),
+                            h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
+                              h(Badge, { tone: statusTone }, statusLabel),
+                              h('button', {
                                 type: 'button',
                                 className: 'dbt-btn',
-                                'data-testid': `mcp-remove-${srv.serverName}`,
-                                onClick: () => setConfirmDeleteId(srv.id),
-                              }, t('bayRemoveBtn'))) : null,
+                                'data-testid': `mcp-probe-${srv.serverName}`,
+                                onClick: () => { void connectorStore.probeCustomMcp(srv.serverName) },
+                              }, t('bayProbeBtn')),
+                              canToggle ? h('button', {
+                                type: 'button',
+                                className: 'dbt-btn',
+                                'data-testid': `mcp-toggle-${srv.serverName}`,
+                                onClick: () => { void connectorStore.setCustomMcpEnabledLive(srv.id, !isConfiguredEnabled) },
+                              }, isConfiguredEnabled ? t('bayDisableBtn') : t('bayEnableBtn')) : null,
+                              canRemove ? (confirmDeleteId === srv.id
+                                ? h('span', { className: 'dbt-confirm-row' },
+                                  h('button', {
+                                    type: 'button',
+                                    className: 'dbt-btn dbt-btn-primary',
+                                    'data-testid': `mcp-remove-confirm-${srv.serverName}`,
+                                    onClick: () => {
+                                      setConfirmDeleteId(null)
+                                      void connectorStore.removeCustomMcpLive(srv.id)
+                                    },
+                                  }, t('confirmDeleteBtn')),
+                                  h('button', {
+                                    type: 'button',
+                                    className: 'dbt-btn',
+                                    onClick: () => setConfirmDeleteId(null),
+                                  }, t('cancelDeleteBtn')),
+                                )
+                                : h('button', {
+                                  type: 'button',
+                                  className: 'dbt-btn',
+                                  'data-testid': `mcp-remove-${srv.serverName}`,
+                                  onClick: () => setConfirmDeleteId(srv.id),
+                                }, t('bayRemoveBtn'))) : null,
+                            ),
                           ),
+                          managedMeta?.accountKey
+                            ? h('div', { className: 'dbt-it-row-account', 'data-testid': `bay-oauth-account-${srv.serverName}` },
+                              safeRenderConnectorAccountSlot(renderFactorySlot, managedMeta.accountKey, 'section'))
+                            : null,
                         )
                       }),
                     ),
@@ -503,6 +760,7 @@ export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h'
                     }, t('bayAddMcpBtn')),
                   ),
                   state.addFormError ? h('div', { className: 'dbt-bay-alert is-danger', role: 'alert', 'data-testid': 'mcp-add-error' }, state.addFormError) : null,
+                  h('p', { className: 'dbt-detail-note', style: { margin: '6px 0 0' } }, t('bayCustomOAuthHint')),
                 ),
               )
               : state.configTab === 'mapping'

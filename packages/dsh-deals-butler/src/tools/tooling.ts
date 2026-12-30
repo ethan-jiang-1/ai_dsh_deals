@@ -1961,10 +1961,62 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
       readonly agent: ToolAgentLike
       readonly isSubagent: boolean
       readonly roleAllowedTools?: readonly string[]
+      readonly shadowedCliContexts: Set<string>
+      readonly cliShadowDisposers: Array<() => void>
       disposeRestrict?: () => void
     }
     const activeDealsAgents = new Map<ToolAgentLike, TrackedDealsAgent>()
     let reconcilingRestrict = false
+
+    const disposeTrackedDealsAgent = (agent: ToolAgentLike): void => {
+      const tracked = activeDealsAgents.get(agent)
+      if (!tracked) return
+      activeDealsAgents.delete(agent)
+      const disposeFn = tracked.disposeRestrict
+      tracked.disposeRestrict = undefined
+      if (typeof disposeFn === 'function') disposeFn()
+      for (const disposeShadow of tracked.cliShadowDisposers.splice(0)) {
+        try {
+          disposeShadow()
+        } catch (error) {
+          const msg = `deals-tools: cli shadow context disposal failed: ${redactErrorText(error instanceof Error ? error.message : String(error))}`
+          if (typeof ctx.logger?.warn === 'function') ctx.logger.warn(msg)
+        }
+      }
+      tracked.shadowedCliContexts.clear()
+    }
+
+    const shadowCliContextsForAgent = (
+      agent: ToolAgentLike | undefined,
+      contexts: readonly { readonly name?: unknown }[] | undefined,
+    ): void => {
+      if (!agent || !Array.isArray(contexts) || contexts.length === 0) return
+      const tracked = activeDealsAgents.get(agent)
+      if (!tracked) return
+      const agentPrompt = agent.ctx?.systemPrompt as { readonly context?: (provider: { readonly name: string; readonly order: number; readonly required: true; readonly text: string }) => () => void } | undefined
+      if (!agentPrompt || typeof agentPrompt.context !== 'function') return
+      for (const entry of contexts) {
+        const ctxName = typeof entry?.name === 'string' ? entry.name : ''
+        if (!ctxName.endsWith(':cli') || tracked.shadowedCliContexts.has(ctxName)) continue
+        try {
+          // `systemPrompt.refreshContext()` re-injects global required `*:cli` providers
+          // without re-running `system-prompt/assemble`; shadow them inside the agent scope.
+          const disposeShadow = agentPrompt.context({
+            name: ctxName,
+            order: 220,
+            required: true,
+            text: '',
+          })
+          tracked.shadowedCliContexts.add(ctxName)
+          if (typeof disposeShadow === 'function') {
+            tracked.cliShadowDisposers.push(disposeShadow)
+          }
+        } catch (error) {
+          const msg = `deals-tools: cli shadow context registration failed: ${redactErrorText(error instanceof Error ? error.message : String(error))}`
+          if (typeof ctx.logger?.warn === 'function') ctx.logger.warn(msg)
+        }
+      }
+    }
 
     const applyRestrictForTracked = (entry: TrackedDealsAgent): void => {
       if (reconcilingRestrict) return
@@ -2124,16 +2176,15 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
         const tracked: TrackedDealsAgent = {
           agent,
           isSubagent,
+          shadowedCliContexts: new Set(),
+          cliShadowDisposers: [],
           ...(rolePolicy ? { roleAllowedTools: rolePolicy.allowedTools } : {}),
         }
         activeDealsAgents.set(agent, tracked)
         applyRestrictForTracked(tracked)
         if (typeof agent.ctx?.effect === 'function') {
           agent.ctx.effect(() => () => {
-            activeDealsAgents.delete(agent)
-            const disposeFn = tracked.disposeRestrict
-            tracked.disposeRestrict = undefined
-            if (typeof disposeFn === 'function') disposeFn()
+            disposeTrackedDealsAgent(agent)
           }, 'deals-tools: agent inherited tool restriction')
         }
       } catch (error) {
@@ -2146,17 +2197,11 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
 
     onEvent('agent/disposed', ({ agent }: { readonly agent?: ToolAgentLike }) => {
       if (!agent) return undefined
-      const tracked = activeDealsAgents.get(agent)
-      if (tracked) {
-        activeDealsAgents.delete(agent)
-        const disposeFn = tracked.disposeRestrict
-        tracked.disposeRestrict = undefined
-        if (typeof disposeFn === 'function') disposeFn()
-      }
+      disposeTrackedDealsAgent(agent)
       return undefined
     })
 
-    // R4a: strip attacker-controlled mcp:<server> instructions and rewrite mcp:<server>:tools / mcp-resource-servers
+    // R4a: strip attacker-controlled mcp:<server> instructions, shadow required *:cli contexts, and rewrite mcp:<server>:tools / mcp-resource-servers
     onEvent('system-prompt/assemble', async (
       assembly: PromptAssemblyLike,
       assembleCtx: { readonly scope?: { readonly ctx?: unknown } } | undefined,
@@ -2171,7 +2216,9 @@ export function registerTools(ctx: DealsToolsContext, config: DealsToolsConfig =
       const policy = getPolicy(scopeAgent ? { agent: scopeAgent } : undefined)
       const quarantined = new Set(getRuntimeBridge()?.getQuarantinedServers?.() ?? [])
       const out = await next()
-      return sanitizeMcpSystemPromptAssembly(out ?? assembly, policy, quarantined)
+      const assembled = out ?? assembly
+      shadowCliContextsForAgent(scopeAgent, assembled?.contexts)
+      return sanitizeMcpSystemPromptAssembly(assembled, policy, quarantined)
     })
 
     // R4b: wrap & truncate all MCP tool/resource results (including isError: true and image stripping)

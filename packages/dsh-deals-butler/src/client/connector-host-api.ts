@@ -6,13 +6,36 @@
 import type { ReadonlyGuardPolicy } from '../engine/guard-policy.ts'
 import type { DataSourceMappingSpec, EntityAliasEntry } from '../engine/connector-mapping.ts'
 
+export type ConnectorAuthMode = 'none' | 'bearer-ref' | 'oauth'
+
+export interface HostManagedOAuthSpec {
+  readonly credentialKey: string
+  readonly clientId?: string
+  readonly scope?: string
+}
+
+export interface HostOAuthDiscoveryView {
+  readonly resourceMetadataUrl?: string
+  readonly authorizationServer: string
+  readonly authorizationEndpoint: string
+  readonly tokenEndpoint: string
+  readonly registrationEndpoint?: string
+  readonly dcrSupported?: boolean
+  readonly discoveryKind?: 'rfc8414' | 'oidc'
+  readonly prmFallbackUsed?: boolean
+  readonly scopes: readonly string[]
+  readonly supportedScopes?: readonly string[]
+}
+
 export interface HostManagedServerInput {
   readonly serverName: string
   readonly displayName?: string
   readonly transport?: 'streamable-http'
   readonly url: string
+  readonly authMode?: ConnectorAuthMode
   readonly headerName?: string
   readonly credentialRef?: string
+  readonly oauth?: HostManagedOAuthSpec
   readonly enabled?: boolean
 }
 
@@ -35,8 +58,13 @@ export interface HostManagedServerView {
   readonly displayName: string
   readonly transport: 'streamable-http'
   readonly url: string
+  readonly authMode?: ConnectorAuthMode
   readonly headerName?: string
   readonly credentialRef?: string
+  readonly oauth?: HostManagedOAuthSpec
+  readonly accountKey?: string
+  readonly authorizationPhase?: string
+  readonly adopted?: boolean
   readonly enabled: boolean
   readonly status: HostManagedServerStatus
   readonly managed: boolean
@@ -104,6 +132,12 @@ export interface HostProbeResult {
   readonly serverName?: string
   readonly displayName?: string
   readonly url?: string
+  readonly authRequired?: boolean
+  readonly authMode?: ConnectorAuthMode
+  readonly suggestedCredentialKey?: string
+  readonly suggestedCallbackPath?: string
+  readonly toolLoading?: 'eager' | 'on-demand'
+  readonly oauthDiscovery?: HostOAuthDiscoveryView
   readonly instructionsWarning?: string | null
   readonly readTools?: readonly HostProbeToolView[]
   readonly blockedWriteTools?: readonly HostProbeToolView[]
@@ -122,11 +156,15 @@ export interface HostMutationResult {
   readonly sync?: Readonly<Record<string, unknown>> | null
   readonly sessionId?: string
   readonly excludedServers?: readonly string[]
+  readonly server?: HostManagedServerView
+  readonly accountKey?: string
 }
 
 const ROUTES = Object.freeze({
   runtime: '/deals-butler/connector-runtime',
   probe: '/deals-butler/connector-probe',
+  oauthStage: '/deals-butler/connector-oauth-stage',
+  inspectLive: '/deals-butler/connector-inspect-live',
   servers: '/deals-butler/connector-servers',
   policy: '/deals-butler/connector-policy',
   mapping: '/deals-butler/connector-mapping',
@@ -138,6 +176,8 @@ const ROUTES = Object.freeze({
 
 const INTENTS = Object.freeze({
   probe: 'probe-connector',
+  oauthStage: 'stage-oauth-connector',
+  inspectLive: 'inspect-live-connector',
   servers: 'save-connector-servers',
   policy: 'save-connector-policy',
   mapping: 'save-connector-mapping',
@@ -169,7 +209,9 @@ function parseRuntimeSnapshot(raw: unknown): HostConnectorRuntimeSnapshot | null
   return {
     ok: rec.ok === true,
     ...(typeof rec.ledgerSignature === 'string' ? { ledgerSignature: rec.ledgerSignature } : {}),
-    servers: rec.servers as readonly HostManagedServerView[],
+    servers: rec.servers
+      .map((item) => parseManagedServerView(item))
+      .filter((item): item is HostManagedServerView => item !== null),
     liveTools: Array.isArray(rec.liveTools) ? rec.liveTools as readonly HostLiveToolView[] : [],
     quarantinedServers: Array.isArray(rec.quarantinedServers)
       ? rec.quarantinedServers.filter((s): s is string => typeof s === 'string')
@@ -185,6 +227,46 @@ function parseRuntimeSnapshot(raw: unknown): HostConnectorRuntimeSnapshot | null
       historyCount: typeof histRec?.historyCount === 'number' ? histRec.historyCount : 0,
       lastSavedAt: typeof histRec?.lastSavedAt === 'string' ? histRec.lastSavedAt : null,
     },
+  }
+}
+
+function parseManagedServerView(raw: unknown): HostManagedServerView | null {
+  const rec = asRecord(raw)
+  if (!rec || typeof rec.serverName !== 'string' || typeof rec.url !== 'string') return null
+  const oauthRec = asRecord(rec.oauth)
+  const oauth: HostManagedOAuthSpec | undefined = oauthRec && typeof oauthRec.credentialKey === 'string'
+    ? {
+        credentialKey: oauthRec.credentialKey,
+        ...(typeof oauthRec.clientId === 'string' ? { clientId: oauthRec.clientId } : {}),
+        ...(typeof oauthRec.scope === 'string' ? { scope: oauthRec.scope } : {}),
+      }
+    : undefined
+  const authMode: ConnectorAuthMode | undefined = rec.authMode === 'none' || rec.authMode === 'bearer-ref' || rec.authMode === 'oauth'
+    ? rec.authMode
+    : undefined
+  const toolLoading: 'eager' | 'on-demand' | 'unknown' = rec.toolLoading === 'eager' || rec.toolLoading === 'on-demand'
+    ? rec.toolLoading
+    : 'unknown'
+  const status: HostManagedServerStatus = typeof rec.status === 'string'
+    ? rec.status as HostManagedServerStatus
+    : 'registered'
+  return {
+    serverName: rec.serverName,
+    displayName: typeof rec.displayName === 'string' ? rec.displayName : rec.serverName,
+    transport: 'streamable-http',
+    url: rec.url,
+    ...(authMode ? { authMode } : {}),
+    ...(typeof rec.headerName === 'string' ? { headerName: rec.headerName } : {}),
+    ...(typeof rec.credentialRef === 'string' ? { credentialRef: rec.credentialRef } : {}),
+    ...(oauth ? { oauth } : {}),
+    ...(typeof rec.accountKey === 'string' ? { accountKey: rec.accountKey } : {}),
+    ...(typeof rec.authorizationPhase === 'string' ? { authorizationPhase: rec.authorizationPhase } : {}),
+    ...(typeof rec.adopted === 'boolean' ? { adopted: rec.adopted } : {}),
+    enabled: rec.enabled !== false,
+    status,
+    managed: rec.managed !== false,
+    toolLoading,
+    ...(typeof rec.error === 'string' ? { error: rec.error } : {}),
   }
 }
 
@@ -212,6 +294,7 @@ async function postHostJson(
       return { ok: false, code: `HTTP_${res.status}`, message: `HTTP ${res.status}` }
     }
     const runtime = parseRuntimeSnapshot(data.runtime)
+    const serverView = parseManagedServerView(data.server)
     return {
       ok: res.ok && data.ok === true,
       ...(typeof data.code === 'string' ? { code: data.code } : {}),
@@ -223,6 +306,8 @@ async function postHostJson(
       ...(Array.isArray(data.excludedServers)
         ? { excludedServers: data.excludedServers.filter((s): s is string => typeof s === 'string') }
         : {}),
+      ...(serverView ? { server: serverView } : {}),
+      ...(typeof data.accountKey === 'string' ? { accountKey: data.accountKey } : {}),
     }
   } catch (error) {
     return {
@@ -296,6 +381,29 @@ export async function postConnectorProbe(input: {
       return { ok: false, code: `HTTP_${res.status}`, message: `HTTP ${res.status}` }
     }
     const dryRunAlertRec = asRecord(data.dryRunAlert)
+    const oauthDiscRec = asRecord(data.oauthDiscovery)
+    const oauthDiscovery: HostOAuthDiscoveryView | undefined = oauthDiscRec
+      && typeof oauthDiscRec.authorizationServer === 'string'
+      && typeof oauthDiscRec.authorizationEndpoint === 'string'
+      && typeof oauthDiscRec.tokenEndpoint === 'string'
+      ? {
+          ...(typeof oauthDiscRec.resourceMetadataUrl === 'string' ? { resourceMetadataUrl: oauthDiscRec.resourceMetadataUrl } : {}),
+          authorizationServer: oauthDiscRec.authorizationServer,
+          authorizationEndpoint: oauthDiscRec.authorizationEndpoint,
+          tokenEndpoint: oauthDiscRec.tokenEndpoint,
+          ...(typeof oauthDiscRec.registrationEndpoint === 'string' ? { registrationEndpoint: oauthDiscRec.registrationEndpoint } : {}),
+          ...(typeof oauthDiscRec.dcrSupported === 'boolean' ? { dcrSupported: oauthDiscRec.dcrSupported } : {}),
+          ...(oauthDiscRec.discoveryKind === 'rfc8414' || oauthDiscRec.discoveryKind === 'oidc' ? { discoveryKind: oauthDiscRec.discoveryKind } : {}),
+          ...(oauthDiscRec.prmFallbackUsed === true ? { prmFallbackUsed: true } : {}),
+          scopes: Array.isArray(oauthDiscRec.scopes) ? oauthDiscRec.scopes.filter((s): s is string => typeof s === 'string') : [],
+        }
+      : undefined
+    const authMode = data.authMode === 'none' || data.authMode === 'bearer-ref' || data.authMode === 'oauth'
+      ? data.authMode
+      : undefined
+    const toolLoading = data.toolLoading === 'eager' || data.toolLoading === 'on-demand'
+      ? data.toolLoading
+      : undefined
     return {
       ok: res.ok && data.ok === true,
       ...(typeof data.code === 'string' ? { code: data.code } : {}),
@@ -303,7 +411,75 @@ export async function postConnectorProbe(input: {
       ...(typeof data.serverName === 'string' ? { serverName: data.serverName } : {}),
       ...(typeof data.displayName === 'string' ? { displayName: data.displayName } : {}),
       ...(typeof data.url === 'string' ? { url: data.url } : {}),
+      ...(data.authRequired === true ? { authRequired: true } : {}),
+      ...(authMode ? { authMode } : {}),
+      ...(typeof data.suggestedCredentialKey === 'string' ? { suggestedCredentialKey: data.suggestedCredentialKey } : {}),
+      ...(typeof data.suggestedCallbackPath === 'string' ? { suggestedCallbackPath: data.suggestedCallbackPath } : {}),
+      ...(toolLoading ? { toolLoading } : {}),
+      ...(oauthDiscovery ? { oauthDiscovery } : {}),
       instructionsWarning: typeof data.instructionsWarning === 'string' ? data.instructionsWarning : null,
+      readTools: Array.isArray(data.readTools) ? data.readTools as readonly HostProbeToolView[] : [],
+      blockedWriteTools: Array.isArray(data.blockedWriteTools) ? data.blockedWriteTools as readonly HostProbeToolView[] : [],
+      bindings: Array.isArray(data.bindings) ? data.bindings as readonly HostProbeBindingView[] : [],
+      mappingDraft: asRecord(data.mappingDraft) as DataSourceMappingSpec | null,
+      previewRows: Array.isArray(data.previewRows) ? data.previewRows as readonly Readonly<Record<string, string>>[] : [],
+      dryRunAlert: dryRunAlertRec && typeof dryRunAlertRec.code === 'string' && typeof dryRunAlertRec.message === 'string'
+        ? { code: dryRunAlertRec.code, message: dryRunAlertRec.message }
+        : null,
+    }
+  } catch (error) {
+    return {
+      ok: false,
+      code: 'NETWORK_ERROR',
+      message: error instanceof Error ? error.message : String(error),
+    }
+  }
+}
+
+export function postConnectorOAuthStage(input: {
+  readonly serverName: string
+  readonly displayName?: string
+  readonly url: string
+  readonly credentialKey?: string
+  readonly clientId?: string
+  readonly scope?: string
+}): Promise<HostMutationResult> {
+  return postHostJson(ROUTES.oauthStage, INTENTS.oauthStage, input)
+}
+
+export async function postConnectorInspectLive(input: {
+  readonly serverName: string
+  readonly displayName?: string
+}): Promise<HostProbeResult> {
+  if (typeof fetch !== 'function') {
+    return { ok: false, code: 'FETCH_UNAVAILABLE', message: 'Host fetch unavailable' }
+  }
+  try {
+    const res = await fetch(ROUTES.inspectLive, {
+      method: 'POST',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: {
+        'content-type': 'application/json',
+        'x-deals-butler-intent': INTENTS.inspectLive,
+      },
+      body: JSON.stringify(input),
+    })
+    const data = await readJsonSafe(res)
+    if (!data) {
+      return { ok: false, code: `HTTP_${res.status}`, message: `HTTP ${res.status}` }
+    }
+    const dryRunAlertRec = asRecord(data.dryRunAlert)
+    const toolLoading = data.toolLoading === 'eager' || data.toolLoading === 'on-demand'
+      ? data.toolLoading
+      : undefined
+    return {
+      ok: res.ok && data.ok === true,
+      ...(typeof data.code === 'string' ? { code: data.code } : {}),
+      ...(typeof data.message === 'string' ? { message: data.message } : {}),
+      ...(typeof data.serverName === 'string' ? { serverName: data.serverName } : {}),
+      ...(typeof data.displayName === 'string' ? { displayName: data.displayName } : {}),
+      ...(toolLoading ? { toolLoading } : {}),
       readTools: Array.isArray(data.readTools) ? data.readTools as readonly HostProbeToolView[] : [],
       blockedWriteTools: Array.isArray(data.blockedWriteTools) ? data.blockedWriteTools as readonly HostProbeToolView[] : [],
       bindings: Array.isArray(data.bindings) ? data.bindings as readonly HostProbeBindingView[] : [],
@@ -351,6 +527,7 @@ export function postConnectorCommit(body: {
   readonly policy?: ReadonlyGuardPolicy
   readonly mapping?: Record<string, unknown>
   readonly runSync?: boolean
+  readonly reuseStagedHistory?: boolean
 }): Promise<HostMutationResult> {
   return postHostJson(ROUTES.commit, INTENTS.commit, body)
 }
@@ -370,6 +547,6 @@ export function postConnectorSessionScope(
   return postHostJson(ROUTES.sessionScope, INTENTS.sessionScope, { sessionId, excludedServers })
 }
 
-export function postConnectorUndo(): Promise<HostMutationResult> {
-  return postHostJson(ROUTES.undo, INTENTS.undo, {})
+export function postConnectorUndo(options: { readonly revokeOAuthGrant?: boolean } = {}): Promise<HostMutationResult> {
+  return postHostJson(ROUTES.undo, INTENTS.undo, options.revokeOAuthGrant === true ? { revokeOAuthGrant: true } : {})
 }

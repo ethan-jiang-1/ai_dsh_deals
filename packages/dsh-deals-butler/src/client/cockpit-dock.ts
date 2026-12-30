@@ -54,7 +54,7 @@ import {
   createRightbarNavigationHelper,
   insertDraftWithFeedback,
 } from './interaction-primitives.ts'
-import type { ClientComponent, ClientDocumentPortalLike, ClientEvidenceLike, ClientEventLike, ClientHostContextLike, ClientSidebarRightLike, ClientSnapshotLike, ClientTabInfoLike, HomeSnapshot, ReactLike, TranslatorFn, UnknownRecord } from './client-types.ts'
+import type { ClientComponent, ClientDocumentPortalLike, ClientEvidenceLike, ClientEventLike, ClientHostContextLike, ClientSidebarRightLike, ClientSnapshotLike, ClientTabInfoLike, HomeSnapshot, ReactLike, RenderFactorySlotFn, TranslatorFn, UnknownRecord } from './client-types.ts'
 import type { SessionStore } from './session-store/index.ts'
 import { createStoreHook } from './store-hook.ts'
 import type { DealCanvasMeta } from '../engine/deal-canvas-core.ts'
@@ -138,6 +138,7 @@ interface DockSlotProps extends UnknownRecord {
   readonly close?: () => void
   readonly useTabInfo?: () => ClientTabInfoLike
   readonly useDocumentPortal?: () => ClientDocumentPortalLike
+  readonly renderFactorySlot?: RenderFactorySlotFn
   readonly input?: { readonly draft?: string }
   readonly inputActions?: { readonly setDraft?: (text: string) => void }
   readonly useSessions?: <R>(selector: (s: { readonly byId?: Readonly<Record<string, { readonly projectionValues?: { readonly agentPreset?: string; readonly dealsMatter?: { readonly anchorId?: string } | null } }>> }) => R) => R
@@ -157,7 +158,7 @@ export function createCockpitDock(
       onOpenEvidence?: (ev: DealCanvasEvidenceChip) => void
       onSendToChat?: (prompt: string) => void
     }>
-    ConfigHubView?: ClientComponent<{ readonly t: TranslatorFn }>
+    ConfigHubView?: ClientComponent<{ readonly t: TranslatorFn; readonly renderFactorySlot?: RenderFactorySlotFn }>
     connectorStore?: {
       readonly setConfigHubMounted?: (mounted: boolean) => void
       readonly resetTurnSources?: () => void
@@ -1637,7 +1638,10 @@ export function createCockpitDock(
   function registerDynamicConfigHubPanel(ctx: ClientHostContextLike, ns: string, fallbackT: TranslatorFn) {
     const HubComp = function DealsConfigHubPanel(props: DockSlotProps) {
       if (typeof deps.ConfigHubView !== 'function') return null
-      return h(deps.ConfigHubView, { t: typeof props?.t === 'function' ? props.t : fallbackT })
+      return h(deps.ConfigHubView, {
+        t: typeof props?.t === 'function' ? props.t : fallbackT,
+        renderFactorySlot: typeof props?.renderFactorySlot === 'function' ? props.renderFactorySlot : undefined,
+      })
     }
     const HubNavIcon = function DealsConfigHubNavIcon({ size = 16 }: { readonly size?: number }) {
       return h(Icon, { name: 'sliders', size })

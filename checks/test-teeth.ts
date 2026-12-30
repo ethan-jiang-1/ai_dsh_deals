@@ -289,6 +289,70 @@ export const TEST_TEETH_MUTATIONS: readonly TestTeethMutation[] = [
     replace: '    } catch (error) {\n      throw error\n    }',
     testFile: CONN_ROUTES_TEST,
   },
+  // Module 10: B2-0 OAuth credential key, conflict header, *:cli shadow, and CLI bridge guards (4 teeth)
+  {
+    id: 'oauth-key-injective-digest',
+    file: 'packages/dsh-deals-butler/src/engine/connectors/lib/server-validation.ts',
+    find: 'const digest = sha256Hex(serverName).slice(0, 8)',
+    replace: "const digest = '00000000'",
+    testFile: 'tests/engine/connector-oauth-contract.contract.test.ts',
+  },
+  {
+    id: 'oauth-conflict-header-reject',
+    file: 'packages/dsh-deals-butler/src/engine/connectors/lib/server-validation.ts',
+    find: 'if (headerName !== undefined) {',
+    replace: 'if (false && headerName !== undefined) {',
+    testFile: 'tests/engine/connector-oauth-contract.contract.test.ts',
+  },
+  {
+    id: 'cli-context-scope-shadow',
+    file: TOOLS_TOOLING,
+    find: "if (!ctxName.endsWith(':cli') || tracked.shadowedCliContexts.has(ctxName)) continue",
+    replace: "if (true || !ctxName.endsWith(':cli') || tracked.shadowedCliContexts.has(ctxName)) continue",
+    testFile: 'tests/tools/connector-cli-context-shadow.tooling.test.ts',
+  },
+  {
+    id: 'cli-bridge-leading-dash',
+    file: 'tools/mock-mcp/lib/cli-bridge-runtime.ts',
+    find: "if (trimmed.startsWith('-')) {",
+    replace: "if (false && trimmed.startsWith('-')) {",
+    testFile: 'tests/tools/mock-mcp-oauth-and-cli.tooling.test.ts',
+  },
+  {
+    id: 'oauth-discovery-issuer-mismatch',
+    file: 'packages/dsh-deals-butler/src/host/connector-runtime.ts',
+    find: 'if (!issuerMatches) {',
+    replace: 'if (false && !issuerMatches) {',
+    testFile: 'tests/host/connector-oauth-and-adopt.host.test.ts',
+  },
+  {
+    id: 'oauth-client-id-secret-block',
+    file: 'packages/dsh-deals-butler/src/client/connector-oauth-flow.ts',
+    find: 'if ((clientId && detectPlaintextSecret(clientId)) || (scope && detectPlaintextSecret(scope))) {',
+    replace: 'if (false && ((clientId && detectPlaintextSecret(clientId)) || (scope && detectPlaintextSecret(scope)))) {',
+    testFile: 'tests/client/connector-oauth-flow.client.test.ts',
+  },
+  {
+    id: 'ai-concierge-default-deny',
+    file: 'packages/dsh-deals-butler/src/engine/guard-policy.ts',
+    find: 'return !AI_CONCIERGE_ALLOW_SET.has(name)',
+    replace: 'return false && !AI_CONCIERGE_ALLOW_SET.has(name)',
+    testFile: 'tests/tools/connector-remote-schedule-anti-injection.tooling.test.ts',
+  },
+  {
+    id: 'ipv6-mapped-loopback-ssrf',
+    file: 'packages/dsh-deals-butler/src/engine/remote-cache-core.ts',
+    find: 'if (mapped !== null && mapped[0] === 127) return true',
+    replace: 'if (false && mapped !== null && mapped[0] === 127) return true',
+    testFile: 'tests/host/connector-oauth-and-adopt.host.test.ts',
+  },
+  {
+    id: 'delegated-subagent-forbidden-tools',
+    file: 'packages/dsh-deals-butler/src/engine/guard-policy.ts',
+    find: 'if (DELEGATED_SUBAGENT_FORBIDDEN_TOOLS.has(name)) {',
+    replace: 'if (false && DELEGATED_SUBAGENT_FORBIDDEN_TOOLS.has(name)) {',
+    testFile: 'tests/tools/connector-remote-schedule-anti-injection.tooling.test.ts',
+  },
 ]
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)))

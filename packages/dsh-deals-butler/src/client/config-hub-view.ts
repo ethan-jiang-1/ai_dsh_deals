@@ -6,7 +6,7 @@
  * 2. Deal Rules (`RulesStudioView` split form + live BigInt preview)
  * 3. Advanced (`ConfigBayView` Live Read-Only Wizard + IT 4-tab console)
  */
-import type { ClientComponent, ClientSnapshotLike, ReactLike, TranslatorFn, UnknownRecord } from './client-types.ts'
+import type { ClientComponent, ClientSnapshotLike, ReactLike, RenderFactorySlotFn, TranslatorFn, UnknownRecord } from './client-types.ts'
 import type { SessionStore } from './session-store/index.ts'
 import { createStoreHook } from './store-hook.ts'
 import type { ConfigHubTab, ConnectorOverlayStore } from './connector-model.ts'
@@ -64,6 +64,7 @@ export function createConfigHubView(
     }, [activeTab])
 
     const t: TranslatorFn = typeof props?.t === 'function' ? (props.t as TranslatorFn) : (k: string) => k
+    const renderFactorySlot = typeof props?.renderFactorySlot === 'function' ? (props.renderFactorySlot as RenderFactorySlotFn) : undefined
     if (fusion.shellMode !== 'standalone') return null
 
     const snapshot = fusion.snapshot
@@ -197,7 +198,7 @@ export function createConfigHubView(
         h('div', { className: 'dbt-hub-body' },
           activeTab === 'sources'
             ? h('div', { className: 'dbt-hub-inline-pane' },
-              h(deps.ConnectorIntakeView, { t, state: conn, snapshot, inline: true }),
+              h(deps.ConnectorIntakeView, { t, state: conn, snapshot, inline: true, renderFactorySlot }),
               h('section', { className: 'dbt-hub-section-divider', 'data-testid': 'hub-sources-lineage' },
                 h('h2', { className: 'dbt-hub-section-title' }, t('hubSectionLineageTitle')),
                 snapshot?.ok
@@ -232,7 +233,7 @@ export function createConfigHubView(
                     onClick: () => deps.connectorStore.setHubTab('sources'),
                   }, t('hubGoSources')),
                 ))
-              : h(deps.ConfigBayView, { t, state: conn, snapshot, inline: true }),
+              : h(deps.ConfigBayView, { t, state: conn, snapshot, inline: true, renderFactorySlot }),
         ),
       ),
       h('nav', {

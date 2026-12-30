@@ -23,10 +23,10 @@ test('host route registrations are effect-scoped and do not accumulate on reload
   }
 
   apply(ctx, { dataDir: DEMO })
-  assert.equal(activeRoutes, 13, 'snapshot, evidence, archetype-override save/reset, and 9 connector routes are all registered')
+  assert.equal(activeRoutes, 15, 'snapshot, evidence, archetype-override save/reset, and 11 connector routes are all registered')
   for (const dispose of disposers.splice(0)) dispose()
-  assert.equal(activeRoutes, 0, 'scope disposal must remove all 13 host routes')
+  assert.equal(activeRoutes, 0, 'scope disposal must remove all 15 host routes')
 
   apply(ctx, { dataDir: DEMO })
-  assert.equal(activeRoutes, 13, 'reapplying registers the 13 routes once, not 26')
+  assert.equal(activeRoutes, 15, 'reapplying registers the 15 routes once, not 30')
 })

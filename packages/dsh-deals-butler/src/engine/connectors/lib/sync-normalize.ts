@@ -333,24 +333,29 @@ function matchColumn(headers: readonly string[], hints: readonly string[], used:
 
 function inferDomainFromProbe(qualifiedName: string, headers: readonly string[]): SyncDomain | null {
   const lower = qualifiedName.toLowerCase()
+  const rawMatch = /^mcp__[a-z0-9_-]+__(.+)$/.exec(lower)
+  const rawLower = rawMatch ? rawMatch[1]! : lower
   const headerSet = new Set(headers.map((h) => h.toLowerCase()))
   if (headerSet.has('content') && (headerSet.has('title') || headerSet.has('opportunityid') || headerSet.has('date'))) {
     return 'l1'
   }
-  if (lower.includes('note') || lower.includes('meeting') || lower.includes('doc') || lower.includes('email') || lower.includes('transcript')) {
+  if (rawLower.includes('note') || rawLower.includes('meeting') || rawLower.includes('email') || rawLower.includes('transcript')) {
     return 'l1'
   }
-  if (headerSet.has('含税报价') || headerSet.has('quote_amount') || headerSet.has('quote_amount_yuan') || lower.includes('quote')) {
+  if (headerSet.has('含税报价') || headerSet.has('quote_amount') || headerSet.has('quote_amount_yuan') || rawLower.includes('quote')) {
     return 'quotes'
   }
-  if (headerSet.has('应回款日') || headerSet.has('due_on') || headerSet.has('due_amount_yuan') || lower.includes('receivable') || lower.includes('_ar')) {
+  if (headerSet.has('应回款日') || headerSet.has('due_on') || headerSet.has('due_amount_yuan') || rawLower.includes('receivable') || rawLower.includes('_ar')) {
     return 'receivables'
   }
-  if (headerSet.has('合同金额') || headerSet.has('contract_amount_yuan') || headerSet.has('contract_no') || lower.includes('contract') || lower.includes('invoice')) {
+  if (headerSet.has('合同金额') || headerSet.has('contract_amount_yuan') || headerSet.has('contract_no') || rawLower.includes('contract') || rawLower.includes('invoice')) {
     return 'contracts'
   }
-  if (headerSet.has('商机id') || headerSet.has('项目编号') || headerSet.has('deal_code') || lower.includes('deal') || lower.includes('opportunit')) {
+  if (headerSet.has('商机id') || headerSet.has('项目编号') || headerSet.has('deal_code') || rawLower.includes('deal') || rawLower.includes('opportunit')) {
     return 'opportunities'
+  }
+  if (rawLower.includes('doc')) {
+    return 'l1'
   }
   return null
 }

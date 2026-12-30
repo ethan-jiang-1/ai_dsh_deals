@@ -55,7 +55,7 @@ import { createConfigBayView } from './config-bay-view.ts'
 import { createConfigHubView } from './config-hub-view.ts'
 import * as connectorMapping from '../engine/connector-mapping.ts'
 import * as guardPolicy from '../engine/guard-policy.ts'
-import type { ClientEvidenceLike, ClientEventLike, ClientHostContextLike, ClientRef, ClientSnapshotLike, ReactLike, TranslatorFn, UnknownRecord } from './client-types.ts'
+import type { ClientEvidenceLike, ClientEventLike, ClientHostContextLike, ClientRef, ClientSnapshotLike, ReactLike, RenderFactorySlotFn, TranslatorFn, UnknownRecord } from './client-types.ts'
 import type { RulesConfigDraft } from './customization-view.ts'
 import {
   buildDealHandoffPrompt,
@@ -1945,7 +1945,11 @@ window.__ModuleLoader__.load({
           name: 'shell.overlay',
           id: 'deals-connector-overlay',
           locale: NS,
-        }, function DealsConnectorOverlay(props: { readonly t?: TranslatorFn; readonly useDocumentPortal?: () => ((p: { readonly children?: unknown }) => unknown) }) {
+        }, function DealsConnectorOverlay(props: {
+          readonly t?: TranslatorFn
+          readonly useDocumentPortal?: () => ((p: { readonly children?: unknown }) => unknown)
+          readonly renderFactorySlot?: RenderFactorySlotFn
+        }) {
           // Unconditional top-level hooks for Rules of Hooks invariance
           const DocumentPortal = typeof props?.useDocumentPortal === 'function' ? props.useDocumentPortal() : null
           const fusionState = useOverlayFusion()
@@ -1996,9 +2000,10 @@ window.__ModuleLoader__.load({
           }, [connState.activeView])
           if (fusionState.shellMode !== 'standalone' || connState.activeView === 'none') return null
           const translate = typeof props?.t === 'function' ? props.t : t
+          const renderFactorySlot = typeof props?.renderFactorySlot === 'function' ? props.renderFactorySlot : undefined
           const overlayEl = connState.activeView === 'common-intake'
-            ? h(ConnectorIntakeView, { t: translate, state: connState, snapshot: fusionState.snapshot })
-            : h(ConfigBayView, { t: translate, state: connState, snapshot: fusionState.snapshot })
+            ? h(ConnectorIntakeView, { t: translate, state: connState, snapshot: fusionState.snapshot, renderFactorySlot })
+            : h(ConfigBayView, { t: translate, state: connState, snapshot: fusionState.snapshot, renderFactorySlot })
           return typeof DocumentPortal === 'function' ? h(DocumentPortal, null, overlayEl) : overlayEl
         }))
       },

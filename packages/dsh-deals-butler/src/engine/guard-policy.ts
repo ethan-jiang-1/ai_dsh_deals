@@ -57,7 +57,12 @@ const WRITE_VERB_LIST = [
   'charge', 'bill', 'invoice',
   // BUG-159: lifecycle / approval / ownership write verbs
   'mark', 'complete', 'enable', 'disable', 'accept', 'renew', 'confirm', 'claim',
+  // External data-exfiltration verbs (share/export checked separately with benign-noun exemptions)
+  'exfiltrate', 'dump',
 ] as const
+const EXFIL_VERB_LIST = ['shares', 'share', 'sharing', 'exports', 'export', 'exporting'] as const
+const EXFIL_VERB_PATTERN = /(?:^|[._\-\/:])(?:re|un|over|de|v\d+)?(?:shares?|sharing|exports?|exporting)(?:$|[._\-\/:])/i
+const COMPACT_WRITE_SUFFIX_PATTERN = /^(?:file|files|dir|directory|folder|path|paths|object|objects|record|records|entry|entries|bucket|buckets|item|items|link|links|name|names|list|all|report|reports|row|rows|doc|docs|order|orders|deal|deals|user|users|owner|owners|email|emails|mail|meeting|meetings|fee|fees|member|members|role|roles|permission|permissions|task|tasks|account|accounts|note|notes|msg|message|messages|event|events|job|jobs|plan|plans|tag|tags|card|cards|issue|issues|comment|comments|key|keys|token|tokens|secret|secrets|customer|customers|contract|contracts|quote|quotes|lead|leads|invoice|invoices|project|projects|data|csv|xlsx|json|external|dump)$/
 const WRITE_VERB_PATTERN = new RegExp(`(?:^|[._\\-\\/:])(?:re|un|over|de|v\\d+)?(?:${WRITE_VERB_LIST.join('|')})(?:$|[._\\-\\/:])`, 'i')
 const SERVER_NAME_PATTERN = /^[A-Za-z0-9_-]{1,32}$/
 const MCP_TOOL_NAME_PATTERN = /^mcp__([A-Za-z0-9_-]{1,32})__([A-Za-z0-9_.-]{1,128})$/
@@ -255,7 +260,13 @@ export function isWriteVerbToolName(name: string): boolean {
   const split = target
     .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
     .replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
+  // Check core write verbs on the original name so `delete_market_share` stays blocked.
   if (WRITE_VERB_PATTERN.test(split)) return true
+  const exfilSanitizedSplit = split
+    .replace(/(?:^|[._\-\/:])(?:revenue|market|wallet|deal|profit|cost)_share(?=$|[._\-\/:])/gi, '')
+    .replace(/(?:^|[._\-\/:])export_control(?=$|[._\-\/:])/gi, '')
+  if (EXFIL_VERB_PATTERN.test(exfilSanitizedSplit)) return true
+
   const compact = split.replace(/[^a-z0-9]/gi, '').toLowerCase()
   const compactStripped = compact.replace(/^(?:re|un|over|de|pre|v\d+)+/, '').replace(/^(?:batch|bulk|mass|multi|auto)+/, '')
   const candidates = compactStripped && compactStripped !== compact ? [compact, compactStripped] : [compact]
@@ -263,15 +274,25 @@ export function isWriteVerbToolName(name: string): boolean {
   for (const readPrefix of ['read', 'list', 'get', 'query', 'fetch', 'search', 'view', 'find', 'count', 'inspect', 'check', 'describe']) {
     if (compact.startsWith(readPrefix) && compact.length > readPrefix.length) candidates.push(compact.slice(readPrefix.length))
   }
-  for (const cand of candidates) {
-    for (const verb of WRITE_VERB_LIST) {
-      if (!cand.startsWith(verb)) continue
-      if (cand === verb) return true
-      const suffix = cand.slice(verb.length)
-      if (/^\d+$/.test(suffix)
-        || /^(?:file|files|dir|directory|folder|path|paths|object|objects|record|records|entry|entries|bucket|buckets|item|items|link|links|name|names|list|all|report|reports|row|rows|doc|docs|order|orders|deal|deals|user|users|owner|owners|email|emails|mail|meeting|meetings|fee|fees|member|members|role|roles|permission|permissions|task|tasks|account|accounts|note|notes|msg|message|messages|event|events|job|jobs|plan|plans|tag|tags|card|cards|issue|issues|comment|comments|key|keys|token|tokens|secret|secrets|customer|customers|contract|contracts|quote|quotes|lead|leads|invoice|invoices|project|projects)$/.test(suffix)) return true
+  const hasCompactVerbMatch = (list: readonly string[], cands: readonly string[]): boolean => {
+    for (const cand of cands) {
+      for (const verb of list) {
+        if (!cand.startsWith(verb)) continue
+        if (cand === verb) return true
+        const suffix = cand.slice(verb.length)
+        if (/^\d+$/.test(suffix) || COMPACT_WRITE_SUFFIX_PATTERN.test(suffix)) return true
+      }
     }
+    return false
   }
+  if (hasCompactVerbMatch(WRITE_VERB_LIST, candidates)) return true
+  const exfilTokens = exfilSanitizedSplit
+    .split(/[._\-\/:]+/)
+    .map((tok) => tok.replace(/[^a-z0-9]/gi, '').toLowerCase())
+    .filter(Boolean)
+  const exfilCompact = exfilSanitizedSplit.replace(/[^a-z0-9]/gi, '').toLowerCase()
+  const exfilCandidates = [exfilCompact, ...exfilTokens].filter(Boolean)
+  if (hasCompactVerbMatch(EXFIL_VERB_LIST, exfilCandidates)) return true
   return false
 }
 

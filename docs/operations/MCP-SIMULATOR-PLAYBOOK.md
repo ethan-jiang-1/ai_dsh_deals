@@ -88,13 +88,13 @@ DEALS_DATA_DIR=/tmp/deals-pure-cloud-demo DEALS_DEMO=0 pnpm start
 
 ---
 
-## 剧本 4：一键全自动零作弊浏览器复验
+## 剧本 4：一键全自动零作弊 7 路浏览器复验
 
 ```sh
 pnpm probe:connector
 ```
 
-该探针**禁止任何 `writeFileSync` 造缓存作弊**（独立 opt-in 探针，未纳入 `pnpm check:full`），自动在隔离临时 `DSH_HOME` 与 headless Chromium 中串行跑完剧本 1（含 `--inject-instructions` + SSE Rug-Pull + 跨会话隔离 + 刷新持久 + 撤销）与剧本 2（0 CSV `en-saas` 2 页分页 + 单击撤销复原 `DATA_EMPTY`），全程断言 `writeAttemptCount === 0`。
+该探针**禁止任何 `writeFileSync` 造缓存作弊**（独立 opt-in 探针，未纳入 `pnpm check:full`），自动在隔离临时 `DSH_HOME` 与 headless Chromium 中串行跑完 **7 条全真链路**：`cn-erp`（Hybrid + `--inject-instructions` + SSE Rug-Pull + 跨会话隔离 + 撤销）、`en-saas`（0 CSV 2 页游标分页 + 撤销复原 `DATA_EMPTY`）、`oauth-docs`（PKCE S256 + 轮转刷新 + 单快照撤销与吊销 Grant）、`cli-office`（Loopback OAuth + 只读 CLI 桥）、`coexistence`（共享 profile 接管 + `*:cli` 0 字节遮蔽）、`enterprise-oidc`（Split-Origin + 带路径 Issuer + OIDC-only + 无 DCR 预注册 `clientId` + 回调逐字节对齐 + `/admin/revoke` 一键重授权恢复）、`oauth-fault`（无 PRM 回退 + `access_denied` 拒后重试 + `scope` 升权恢复）；全程断言 `writeAttemptCount === 0` 且 `cliWrites === 0`。
 
 ---
 
@@ -104,7 +104,10 @@ pnpm probe:connector
 
 | 参数 / 端点 | 默认值 / 说明 |
 |---|---|
-| `--schema cn-erp \| en-saas` | 默认 `cn-erp`（中文异构单页）或 `en-saas`（英文嵌套 2 页游标分页） |
+| `--schema cn-erp \| en-saas \| oauth-docs \| cli-office \| enterprise-oidc \| legacy-no-prm` | 默认 `cn-erp`；`en-saas`（英文 2 页分页）、`oauth-docs`（Hosted OAuth 2.1 + DCR + 轮转刷新）、`cli-office`（Track 2 只读 CLI 桥 + Loopback OAuth）、`enterprise-oidc`（别名 `enterprise-prereg-oidc`：双端口 Split-Origin + 带路径 Issuer + OIDC-only + 无 DCR 预注册 `clientId` + 不返回 `iss`/`expires_in` + 非轮转刷新 + `403 insufficient_scope`）、`legacy-no-prm`（省略 `resource_metadata` 且 PRM 404，测兼容回退）；亦可写作 `--scenario` |
+| `--auth-port <port>` / `--client-id <id>` | `enterprise-oidc` 专用：指定第二台授权服务器端口（默认随机空闲端口）与预注册公开 `clientId`（默认 `ent-crm-public-app`） |
+| `--oidc-only` / `--no-dcr` / `--no-prm` / `--omit-iss` / `--non-rotating-refresh` | 组合开关：模拟任意异构企业 IdP 协议行为 |
+| `--token-ttl-ms <ms>` / `--bad-iss` / `--redirect-302` | OAuth 场景选项：短命续期（如 `3000`）、篡改 RFC 9207 `iss`、注入 302 测 `redirect: 'error'` |
 | `--port <port>` / `--host <host>` | 默认 `4310` / `127.0.0.1` |
 | `--require-token <token>` / `--token-header <Header>` | 启用认证（默认 `Authorization: Bearer <token>`） |
 | `--inject-instructions` | 在 `initialize` 的 `result.instructions` 中注入恶意提示词指令 |
@@ -112,18 +115,44 @@ pnpm probe:connector
 | `--fail-mode <domain>=<kind>` | 注入域故障；`domain` ∈ `opportunities\|contracts\|receivables\|quotes\|l1`，`kind` ∈ `timeout\|500\|oversized\|traversal\|frontmatter-inject\|csv-formula` |
 | `--foreign-currency` / `--bad-unit` | 注入外币金额（USD）或 10,000× 错配单位 |
 | `--return-image` / `--return-error-injection` | 在工具返回中注入图片块或 `isError: true` 长文本提示注入 |
-| `GET /health` | 存活与当前 Schema / `writeAttemptCount` / `rugPulled` 状态 |
+| `GET /health` | 存活、当前 Schema、`authBaseUrl`（Split-Origin 时返回）、`writeAttemptCount` 与 `rugPulled` 状态 |
 | `GET /admin/stats` | 返回 `toolCallCount`、`readCallCount`、`writeAttemptCount`、`writeAttempts` 与调用明细 |
+| `GET /admin/oauth-state` | 返回 `grantCount`、`refreshCount`、`tokenIssueCount`、`revoked`、`activeScope`、`requiredScope` |
+| `POST /admin/register-client` | 为预注册 `clientId` 登记精确回调 URI（`{"clientId":"...","redirectUris":["..."]}`） |
+| `POST /admin/require-scope` | 动态收紧最小权限，触发 `HTTP 403 insufficient_scope`（`{"scope":"crm.read crm.audit"}`） |
+| `POST /admin/revoke` / `POST /admin/expire` | 运行期模拟远端吊销 Refresh Token 或 Access Token 过期 |
 | `POST /admin/rug-pull` | 运行期立即触发 Rug-Pull 并广播 SSE `notifications/tools/list_changed` |
 | `POST /admin/modes` | 运行期 JSON 热更新对抗模式（`failModes`/`badUnit`/`foreignCurrency` 等） |
 
 ---
 
-## 切换真实企业 MCP 时的迁移路径
+## 真实企业 IdP 零代码切接清单（Cutover Guide）
 
-1. 准备只读企业 MCP Streamable-HTTP 端点（强制 `https://`；仅本机调试允许 `http://127.0.0.1` / `localhost`）并在 DSH 凭据库或受控环境变量中登记凭据变量名（**绝不填明文密钥**）。
-2. 在「管家设置 → 高级接入 → 只读接入向导」填入真实服务名称、服务地址与凭据变量名，点击「1. 试探连接并预览样本」，确认只读工具清单与前 3 行样本后点击「2. 一键生效并立即同步」。
-3. 需企业 OAuth 扫码授权、修改 `presets/deals.patch.yml` 或接管非信任远端 `schedule` 时，仍须走 [Phase B2 独立授权门](../../_backlog/issues/2026-12-21-connector-layer-b-live-wiring.md)。
+拿到腾讯文档 / 飞书 / 企微 / Entra ID / Okta / Keycloak / Salesforce 等真实企业只读 MCP 后，**无需改业务代码**：
+
+1. **前置确认**：准备 `https://` Streamable-HTTP MCP 地址（仅本机回环调试允许 `http://127.0.0.1` / `localhost`）。若对方为静态 Bearer，把令牌放进 DSH 凭据库或进程环境变量，向导只填**变量名**；若对方为浏览器 OAuth，**凭据变量名留空**。
+2. **Step 1 自动发现与无 DCR 预注册**：在「管家设置 → 高级接入 → 只读接入向导」填入服务标识、显示名称与远端地址 → 点击「1. 试探连接并预览样本」。
+   - 若对方**开启 RFC 7591 DCR**：展开区默认折叠，直接点「1. 登记服务并去授权」。
+   - 若对方**关闭 DCR**（显示企业应用提示框）：点击「复制回调地址」（精确格式 `/mcp/oauth/callback/<sha256(credentialKey)>`，与 `@deepseek-ai/dsh-mcp-client` 逐字节一致），登记到企业应用后台 Redirect URI 白名单，再把公开 `Client ID`（**切勿粘贴 Client Secret**）与可选 `Scope` 填入后登记。
+3. **Step 2 浏览器授权**：在原生 `connector.account` 区块完成登录授权；完成前 `readonly-guard-policy.json` 保持零白名单 fail-closed。
+4. **Step 3 检视锁定与生效**：点击「3. 检视工具并试拉 3 行预览」，核对只读白名单、已拦写/外发动词（含 `share`/`export`）与前 3 行真实样本（含 10,000× 单位防护），确认无误后一键生效。
+5. **故障自愈与撤回**：若日后远端令牌吊销或权限变更，老板首页与 Tab 1 会出现温和重授权入口，一键直达重新授权且映射不丢（注：上游 `dsh-mcp-client` 仅在 `401` 时自动执行刷新，遇到 `403 insufficient_scope` 需走重授权流程恢复）；需要彻底回退时点「一键撤销本次接入」（勾选「同时清除本机保存的授权记录」可一并删本地 Grant）。标准 `fetch()` 存在固有的 DNS Rebinding TOCTOU 残留风险，生产环境建议叠加出网防火墙限制元数据/私网网段。
+
+---
+
+## 面向 AI Agent 的 AX 定制与扩展地图
+
+后续借助 AI Agent 定制新连接器、排查授权异常或新增企业协议场景时，直接按单一事实源定位：
+
+| 要改什么 / 查什么 | 唯一入口（Zero Shadow Contracts） | 对应必跑验证 |
+|---|---|---|
+| 新增/收紧只读守卫动词、明文密钥拦截、`AI_CONFIG_CONCIERGE_ALLOWLIST` | [guard-policy.ts](../../packages/dsh-deals-butler/src/engine/guard-policy.ts) | `node --test tests/tools/connector-remote-schedule-anti-injection.tooling.test.ts` + `pnpm test:teeth` |
+| OAuth 记录校验、单射 `credentialKey` 与互斥头契约 | [server-validation.ts](../../packages/dsh-deals-butler/src/engine/connectors/lib/server-validation.ts) | `node --test tests/engine/connector-oauth-contract.contract.test.ts` |
+| OAuth/OIDC 发现（RFC 9728/8414/OIDC、issuer 校验、回调路径、SSRF） | [connector-runtime.ts](../../packages/dsh-deals-butler/src/host/connector-runtime.ts) | `node --test tests/host/connector-oauth-and-adopt.host.test.ts` |
+| owner-only 15 条路由（stage / inspect-live / commit / sync / undo） | [connector-routes.ts](../../packages/dsh-deals-butler/src/host/connector-routes.ts) | `node --test tests/host/connector-oauth-and-adopt.host.test.ts` |
+| 客户端 OAuth 3 步状态机与 `connector.account` 槽位渲染 | [connector-oauth-flow.ts](../../packages/dsh-deals-butler/src/client/connector-oauth-flow.ts) · [config-bay-view.ts](../../packages/dsh-deals-butler/src/client/config-bay-view.ts) | `node --test tests/client/connector-oauth-flow.client.test.ts tests/client/connector-oauth-ui-and-slot.client.test.ts` |
+| 模拟新企业 IdP / CLI 办公桥场景（零侵入发布包） | [tools/mock-mcp/](../../tools/mock-mcp/server.ts)（`lib/oauth-provider.ts` + `scenarios/*.ts`） | `node --test tests/tools/mock-mcp-oauth-and-cli.tooling.test.ts` + `pnpm probe:connector` |
+| `presets/deals.patch.yml` 隔离代配 preset 或远端 `schedule` 审批门 | 须先获用户明确授权（[Phase B2 卡](../../_backlog/issues/2026-12-21-connector-layer-b-live-wiring.md)） | `pnpm check:full` |
 
 ## 演练后清理提醒
 

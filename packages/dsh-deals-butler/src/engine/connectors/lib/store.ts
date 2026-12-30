@@ -14,10 +14,8 @@ import { lstat, mkdir, readdir, readFile, rename, rm, unlink, writeFile } from '
 import { join, posix, resolve } from 'node:path'
 import { parseMappingJson } from '../../connector-mapping.ts'
 import {
-  detectPlaintextSecret,
   generateGuardPolicyJson,
   normalizeGuardPolicy,
-  validateMcpEndpointUrl,
   type ReadonlyGuardPolicy,
 } from '../../guard-policy.ts'
 import {
@@ -44,6 +42,7 @@ import type {
   SessionScopeRecord,
   SessionScopesFile,
 } from './types.ts'
+import { SERVER_NAME_RE, validateManagedMcpServerRecord } from './server-validation.ts'
 import { hasForbiddenKeyDeep, validateAliases, validateDomainBindings, validateL1Caps } from './validate.ts'
 
 export const CONNECTOR_OVERLAY_DIR = '定制叠加/connectors'
@@ -57,10 +56,6 @@ const MAX_CONFIG_FILE_BYTES = 512 * 1024
 const MAX_HISTORY_SNAPSHOT_BYTES = 4 * 1024 * 1024
 const MAX_HISTORY_ENTRIES = 10
 const MAX_SESSION_SCOPE_ENTRIES = 256
-const SERVER_NAME_RE = /^[A-Za-z0-9_-]{1,32}$/
-const CREDENTIAL_REF_RE = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
-const HEADER_NAME_RE = /^[A-Za-z][A-Za-z0-9-]{0,63}$/
-const FORBIDDEN_HEADER_NAMES = new Set(['host', 'content-length', 'transfer-encoding', 'connection', 'cookie', 'upgrade'])
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
 const dataDirLocks = new Map<string, Promise<unknown>>()
@@ -272,61 +267,7 @@ export async function safeDeleteConnectorFile(
   }
 }
 
-export function validateManagedMcpServerRecord(
-  raw: unknown,
-): { readonly ok: true; readonly record: ManagedMcpServerRecord } | { readonly ok: false; readonly message: string } {
-  if (!isPlainObject(raw) || hasForbiddenKeyDeep(raw)) {
-    return { ok: false, message: '服务配置格式无效' }
-  }
-  const serverName = typeof raw.serverName === 'string' ? raw.serverName.trim() : ''
-  if (!SERVER_NAME_RE.test(serverName)) {
-    return { ok: false, message: '服务标识仅允许 1-32 位字母、数字、下划线或连字符' }
-  }
-  const displayName = typeof raw.displayName === 'string' && raw.displayName.trim() !== ''
-    ? raw.displayName.trim().slice(0, 64)
-    : serverName
-  if (detectPlaintextSecret(displayName)) {
-    return { ok: false, message: '服务名称不能包含疑似明文密钥' }
-  }
-  if (raw.transport !== undefined && raw.transport !== 'streamable-http') {
-    return { ok: false, message: '托管接入仅支持 streamable-http 协议' }
-  }
-  const urlCheck = validateMcpEndpointUrl(typeof raw.url === 'string' ? raw.url : '')
-  if (!urlCheck.ok) {
-    return { ok: false, message: urlCheck.reason }
-  }
-  let credentialRef: string | undefined
-  if (raw.credentialRef !== undefined && raw.credentialRef !== null && String(raw.credentialRef).trim() !== '') {
-    const ref = String(raw.credentialRef).trim()
-    if (detectPlaintextSecret(ref) || !CREDENTIAL_REF_RE.test(ref)) {
-      return { ok: false, message: '凭据引用名仅允许字母/下划线开头及字母数字下划线（禁填明文密钥）' }
-    }
-    credentialRef = ref
-  }
-  let headerName: string | undefined
-  if (raw.headerName !== undefined && raw.headerName !== null && String(raw.headerName).trim() !== '') {
-    const hdr = String(raw.headerName).trim()
-    if (!HEADER_NAME_RE.test(hdr) || FORBIDDEN_HEADER_NAMES.has(hdr.toLowerCase())) {
-      return { ok: false, message: 'HTTP Header 名称非法或禁止覆盖传输头' }
-    }
-    headerName = hdr
-  }
-  const now = new Date().toISOString()
-  return {
-    ok: true,
-    record: {
-      serverName,
-      displayName,
-      transport: 'streamable-http',
-      url: urlCheck.url,
-      ...(headerName ? { headerName } : {}),
-      ...(credentialRef ? { credentialRef } : {}),
-      enabled: raw.enabled !== false,
-      createdAt: typeof raw.createdAt === 'string' && raw.createdAt.trim() !== '' ? raw.createdAt.trim() : now,
-      updatedAt: now,
-    },
-  }
-}
+export { validateManagedMcpServerRecord }
 
 export async function loadManagedMcpServers(dataDir: string): Promise<ConnectorServersFile> {
   const readRes = await safeReadConnectorFile(dataDir, CONNECTOR_SERVERS_REL, MAX_CONFIG_FILE_BYTES)
@@ -340,10 +281,14 @@ export async function loadManagedMcpServers(dataDir: string): Promise<ConnectorS
     }
     const valid: ManagedMcpServerRecord[] = []
     const seen = new Set<string>()
+    const seenOAuthKeys = new Set<string>()
     for (const item of parsed.servers) {
       const checked = validateManagedMcpServerRecord(item)
       if (!checked.ok || seen.has(checked.record.serverName)) continue
+      const oauthKey = checked.record.oauth?.credentialKey
+      if (oauthKey !== undefined && seenOAuthKeys.has(oauthKey)) continue
       seen.add(checked.record.serverName)
+      if (oauthKey !== undefined) seenOAuthKeys.add(oauthKey)
       valid.push(checked.record)
     }
     return { schemaVersion: 1, servers: valid }
@@ -509,6 +454,11 @@ async function listHistoryFiles(dataDir: string): Promise<string[]> {
   }
 }
 
+export async function hasLatestConnectorHistorySnapshot(dataDir: string): Promise<boolean> {
+  const files = await listHistoryFiles(dataDir)
+  return files.length > 0
+}
+
 export async function pushConnectorHistorySnapshot(dataDir: string, reason: string): Promise<string | null> {
   const ensured = await ensureSafeConnectorDir(dataDir, CONNECTOR_HISTORY_DIR)
   if (!ensured.ok) return null
@@ -560,13 +510,19 @@ export async function saveManagedMcpServers(
   }
   const validated: ManagedMcpServerRecord[] = []
   const seen = new Set<string>()
+  const seenOAuthKeys = new Set<string>()
   for (const item of servers) {
     const res = validateManagedMcpServerRecord(item)
     if (!res.ok) return res
     if (seen.has(res.record.serverName)) {
       return { ok: false, message: `服务标识重复：${res.record.serverName}` }
     }
+    const oauthKey = res.record.oauth?.credentialKey
+    if (oauthKey !== undefined && seenOAuthKeys.has(oauthKey)) {
+      return { ok: false, message: `OAuth 凭据标识重复：${oauthKey}` }
+    }
     seen.add(res.record.serverName)
+    if (oauthKey !== undefined) seenOAuthKeys.add(oauthKey)
     validated.push(res.record)
   }
   return withConnectorLock(dataDir, async () => {

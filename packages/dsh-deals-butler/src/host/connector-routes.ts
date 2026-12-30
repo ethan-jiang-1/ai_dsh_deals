@@ -6,6 +6,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import {
   commitConnectorWizardBundle,
   loadConnectorGuardPolicy,
+  loadConnectorHistorySummary,
   loadConnectorMappingConfig,
   loadManagedMcpServers,
   saveConnectorGuardPolicy,
@@ -14,8 +15,8 @@ import {
   syncConnectorDomains,
   undoConnectorTransaction,
   validateDomainBindings,
+  validateManagedMcpServerRecord,
   type DomainSyncBinding,
-  type ExtendedMappingConfig,
   type ManagedMcpServerRecord,
 } from '../engine/connectors/index.ts'
 import { normalizeGuardPolicy, type ReadonlyGuardPolicy } from '../engine/guard-policy.ts'
@@ -24,9 +25,24 @@ import { statDirectoryIfExists } from '../engine/safe-path.ts'
 import { redactErrorText } from '../engine/schema-boundary.ts'
 import type { DealsConnectorRuntimeApi } from './connector-runtime.ts'
 
+function oauthConfigEqual(
+  left: ManagedMcpServerRecord['oauth'],
+  right: ManagedMcpServerRecord['oauth'],
+): boolean {
+  if (!left && !right) return true
+  if (!left || !right) return false
+  return (
+    left.credentialKey === right.credentialKey
+    && (left.clientId ?? '') === (right.clientId ?? '')
+    && (left.scope ?? '') === (right.scope ?? '')
+  )
+}
+
 export const CONNECTOR_ROUTES = Object.freeze({
   runtime: '/deals-butler/connector-runtime',
   probe: '/deals-butler/connector-probe',
+  oauthStage: '/deals-butler/connector-oauth-stage',
+  inspectLive: '/deals-butler/connector-inspect-live',
   servers: '/deals-butler/connector-servers',
   policy: '/deals-butler/connector-policy',
   mapping: '/deals-butler/connector-mapping',
@@ -38,6 +54,8 @@ export const CONNECTOR_ROUTES = Object.freeze({
 
 export const CONNECTOR_INTENTS = Object.freeze({
   probe: 'probe-connector',
+  oauthStage: 'stage-oauth-connector',
+  inspectLive: 'inspect-live-connector',
   servers: 'save-connector-servers',
   policy: 'save-connector-policy',
   mapping: 'save-connector-mapping',
@@ -197,6 +215,90 @@ export function registerConnectorRoutes(deps: RouteRegistrationDeps): void {
     return { status: res.ok ? 200 : 400, payload: res }
   })
 
+  // POST /deals-butler/connector-oauth-stage (Step 1: persist OAuth server, keep guard policy fail-closed)
+  registerPost(CONNECTOR_ROUTES.oauthStage, CONNECTOR_INTENTS.oauthStage, async (dataDir, body) => {
+    const rawOAuth = {
+      ...(typeof body.credentialKey === 'string' && body.credentialKey.trim() !== '' ? { credentialKey: body.credentialKey.trim() } : {}),
+      ...(typeof body.clientId === 'string' && body.clientId.trim() !== '' ? { clientId: body.clientId.trim() } : {}),
+      ...(typeof body.scope === 'string' && body.scope.trim() !== '' ? { scope: body.scope.trim() } : {}),
+    }
+    const validated = validateManagedMcpServerRecord({
+      serverName: typeof body.serverName === 'string' ? body.serverName : '',
+      displayName: typeof body.displayName === 'string' ? body.displayName : undefined,
+      transport: 'streamable-http',
+      url: typeof body.url === 'string' ? body.url : '',
+      authMode: 'oauth',
+      oauth: rawOAuth,
+      enabled: true,
+    })
+    if (!validated.ok) {
+      return { status: 400, payload: { ok: false, code: 'INVALID_OAUTH_STAGE', message: validated.message } }
+    }
+    const existingServers = (await loadManagedMcpServers(dataDir)).servers
+    const nextServers = [
+      ...existingServers.filter((s) => s.serverName !== validated.record.serverName),
+      validated.record,
+    ]
+    const saved = await saveManagedMcpServers(dataDir, nextServers, { recordHistory: true })
+    if (!saved.ok) {
+      return { status: 400, payload: { ok: false, code: 'STAGE_SERVERS_FAILED', message: saved.message } }
+    }
+    const existingPolicy = await loadConnectorGuardPolicy(dataDir)
+    const serverPrefix = `mcp__${validated.record.serverName}__`
+    const hadStaleApprovals = (existingPolicy.allowedMcpTools ?? []).some((t) => t.startsWith(serverPrefix))
+      || (existingPolicy.allowedMcpResourceServers ?? []).includes(validated.record.serverName)
+      || Object.keys(existingPolicy.toolCatalogHashes ?? {}).some((k) => k.startsWith(serverPrefix))
+    if (hadStaleApprovals) {
+      const cleanedHashes: Record<string, string> = createCleanHashes(existingPolicy.toolCatalogHashes, serverPrefix)
+      let policyRes: { readonly ok: boolean; readonly message?: string }
+      try {
+        policyRes = await saveConnectorGuardPolicy(dataDir, {
+          ...existingPolicy,
+          allowedMcpTools: (existingPolicy.allowedMcpTools ?? []).filter((t) => !t.startsWith(serverPrefix)),
+          allowedMcpResourceServers: (existingPolicy.allowedMcpResourceServers ?? []).filter((s) => s !== validated.record.serverName),
+          toolCatalogHashes: cleanedHashes,
+          requireToolCatalogHash: true,
+        }, { requireHashes: true, recordHistory: false })
+      } catch (error) {
+        policyRes = {
+          ok: false,
+          message: redactErrorText(error instanceof Error ? error.message : String(error)),
+        }
+      }
+      if (!policyRes.ok) {
+        await undoConnectorTransaction(dataDir)
+        await runtime.reconcileManagedServers()
+        runtime.notifyPolicyChanged()
+        return {
+          status: 500,
+          payload: { ok: false, code: 'STAGE_POLICY_CLEANUP_FAILED', message: policyRes.message ?? 'policy cleanup failed' },
+        }
+      }
+    }
+    await runtime.reconcileManagedServers()
+    runtime.notifyPolicyChanged()
+    const snapshot = await runtime.getRuntimeSnapshot()
+    return {
+      status: 200,
+      payload: {
+        ok: true,
+        server: validated.record,
+        accountKey: `mcp:${validated.record.serverName}`,
+        ledgerSignature: computeSignature(dataDir, normalizeAsOf(undefined)),
+        runtime: snapshot,
+      },
+    }
+  })
+
+  // POST /deals-butler/connector-inspect-live (Step 3: bounded read-only sampling on live ctx.tools)
+  registerPost(CONNECTOR_ROUTES.inspectLive, CONNECTOR_INTENTS.inspectLive, async (_dataDir, body) => {
+    const res = await runtime.inspectLiveServer({
+      serverName: typeof body.serverName === 'string' ? body.serverName : '',
+      displayName: typeof body.displayName === 'string' ? body.displayName : undefined,
+    })
+    return { status: res.ok ? 200 : 400, payload: res }
+  })
+
   // POST /deals-butler/connector-servers
   registerPost(CONNECTOR_ROUTES.servers, CONNECTOR_INTENTS.servers, async (dataDir, body) => {
     const servers = Array.isArray(body.servers) ? body.servers : null
@@ -307,12 +409,12 @@ export function registerConnectorRoutes(deps: RouteRegistrationDeps): void {
       }
     }
 
-    // Step 1: Commit config bundle atomically (with ONE .history/ snapshot)
+    // Step 1: Commit config bundle atomically (optionally reusing Step 1 OAuth stage snapshot)
     const committed = await commitConnectorWizardBundle(dataDir, {
       ...(nextServers ? { servers: nextServers } : {}),
       ...(rawPolicy ? { policy: normalizeGuardPolicy(rawPolicy) } : {}),
       ...(rawMapping ? { mapping: rawMapping } : {}),
-    }, { runSync: false })
+    }, { runSync: false, reuseLatestHistory: body.reuseStagedHistory === true })
     if (!committed.ok) {
       return { status: 400, payload: committed }
     }
@@ -441,11 +543,43 @@ export function registerConnectorRoutes(deps: RouteRegistrationDeps): void {
   })
 
   // POST /deals-butler/connector-undo
-  registerPost(CONNECTOR_ROUTES.undo, CONNECTOR_INTENTS.undo, async (dataDir) => {
+  registerPost(CONNECTOR_ROUTES.undo, CONNECTOR_INTENTS.undo, async (dataDir, body) => {
+    const historyBefore = await loadConnectorHistorySummary(dataDir)
+    if (!historyBefore.canUndo) {
+      return { status: 404, payload: { ok: false, code: 'NO_HISTORY', message: '没有可撤销的连接器历史记录' } }
+    }
+    const beforeServers = (await loadManagedMcpServers(dataDir)).servers
+    const beforeSnapshot = await runtime.getRuntimeSnapshot()
+    const adoptedBefore = new Set(
+      beforeSnapshot.servers
+        .filter((s) => s.adopted === true || s.managed === false)
+        .map((s) => s.serverName),
+    )
+    // Always validate and restore the latest history snapshot BEFORE revoking any OAuth grant.
     const undone = await undoConnectorTransaction(dataDir)
     if (!undone.ok) {
       const status = undone.code === 'NO_HISTORY' ? 404 : 400
       return { status, payload: undone }
+    }
+    if (body.revokeOAuthGrant === true) {
+      const afterByName = new Map(
+        (await loadManagedMcpServers(dataDir)).servers.map((s) => [s.serverName, s]),
+      )
+      const toRevoke = beforeServers
+        .filter((b) => (b.authMode === 'oauth' || b.oauth !== undefined) && !adoptedBefore.has(b.serverName))
+        .filter((b) => {
+          const after = afterByName.get(b.serverName)
+          if (!after) return true
+          if (b.enabled && !after.enabled) return true
+          if (b.url !== after.url) return true
+          if ((b.authMode ?? 'none') !== (after.authMode ?? 'none')) return true
+          return !oauthConfigEqual(b.oauth, after.oauth)
+        })
+        .map((s) => s.serverName)
+      if (toRevoke.length > 0) {
+        // Sign out before reconcileManagedServers() disposes mcpManager instances.
+        await runtime.signOutManagedServers(toRevoke)
+      }
     }
     runtime.reloadSessionScopesFromDisk()
     await runtime.reconcileManagedServers()
@@ -461,4 +595,16 @@ export function registerConnectorRoutes(deps: RouteRegistrationDeps): void {
       },
     }
   })
+}
+
+function createCleanHashes(
+  existing: Readonly<Record<string, string>> | undefined,
+  serverPrefix: string,
+): Record<string, string> {
+  const out: Record<string, string> = Object.create(null)
+  if (!existing) return out
+  for (const [k, v] of Object.entries(existing)) {
+    if (!k.startsWith(serverPrefix)) out[k] = v
+  }
+  return out
 }

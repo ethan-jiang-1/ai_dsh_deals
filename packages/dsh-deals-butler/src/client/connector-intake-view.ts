@@ -3,10 +3,12 @@ import type {
   ClientElement,
   ClientEventLike,
   ReactLike,
+  RenderFactorySlotFn,
   TranslatorFn,
   UnknownRecord,
 } from './client-types.ts'
 import type { ConnectorOverlayStore } from './connector-model.ts'
+import { safeRenderConnectorAccountSlot } from './connector-oauth-flow.ts'
 import { countPhrase, type UiPrimitives } from './helpers.ts'
 import { collectSnapshotSources } from './snapshot-summary.ts'
 
@@ -28,6 +30,7 @@ export function createConnectorIntakeView(React: ReactLike, ui: Pick<UiPrimitive
     const state = props.state as ReturnType<ConnectorOverlayStore['getSnapshot']>
     const snapshot = props.snapshot as UnknownRecord | null | undefined
     const inline = Boolean(props?.inline)
+    const renderFactorySlot = typeof props?.renderFactorySlot === 'function' ? (props.renderFactorySlot as RenderFactorySlotFn) : undefined
     const bossApps = state.official.filter((item) => item.bossVisible)
     const connectedCount = bossApps.filter((item) => item.phase === 'connected').length
     const collected = snapshot?.ok ? collectSnapshotSources(snapshot) : null
@@ -50,17 +53,31 @@ export function createConnectorIntakeView(React: ReactLike, ui: Pick<UiPrimitive
       readonly fetchedAt: string
       readonly active: boolean
       readonly quarantined: boolean
+      readonly adopted: boolean
+      readonly managed: boolean
+      readonly needsAuth: boolean
+      readonly accountKey?: string
     }> = []
     const seenCloudIds = new Set<string>()
     for (const srv of state.hostManagedServers ?? []) {
       seenCloudIds.add(srv.serverName)
       const cacheHit = cacheSources.find((s) => String(s?.id ?? '') === srv.serverName)
+      const quarantined = quarantinedSet.has(srv.serverName) || srv.status === 'quarantined'
+      const needsAuth = srv.enabled && !quarantined && (
+        srv.status === 'waiting-authorization'
+        || srv.status === 'waiting-credentials'
+        || (srv.authMode === 'oauth' && (srv.authorizationPhase === 'disconnected' || srv.authorizationPhase === 'error'))
+      )
       connectedCloudCards.push({
         id: srv.serverName,
         label: srv.displayName || srv.serverName,
         fetchedAt: String(cacheHit?.fetchedAt ?? state.hostRemoteCacheMeta?.fetchedAt ?? ''),
         active: srv.enabled && srv.status === 'connected',
-        quarantined: quarantinedSet.has(srv.serverName) || srv.status === 'quarantined',
+        quarantined,
+        adopted: Boolean(srv.adopted || !srv.managed),
+        managed: srv.managed,
+        needsAuth,
+        ...(srv.accountKey ? { accountKey: srv.accountKey } : {}),
       })
     }
     for (const src of cacheSources) {
@@ -73,6 +90,9 @@ export function createConnectorIntakeView(React: ReactLike, ui: Pick<UiPrimitive
         fetchedAt: String(src?.fetchedAt ?? ''),
         active: true,
         quarantined: quarantinedSet.has(id),
+        adopted: false,
+        managed: true,
+        needsAuth: false,
       })
     }
     const totalConnectedCloud = connectedCount + connectedCloudCards.filter((c) => c.active && !c.quarantined).length
@@ -136,16 +156,46 @@ export function createConnectorIntakeView(React: ReactLike, ui: Pick<UiPrimitive
               ),
             ),
             h('div', { className: 'dbt-intake-cloud-rows' },
-              connectedCloudCards.map((item) => h('div', { key: item.id, className: `dbt-intake-cloud-row${item.quarantined ? ' is-warn' : ''}` },
-                h('div', { className: 'dbt-intake-cloud-info' },
-                  h('strong', null, item.label),
-                  item.fetchedAt ? h('span', { className: 'dbt-detail-note' }, `${t('intakeSyncedAtPrefix')} ${item.fetchedAt}`) : null,
-                ),
-                h('span', { className: `dbt-intake-pill${item.quarantined ? ' is-warn' : (item.active ? ' is-on' : '')}` },
-                  item.quarantined
-                    ? t('intakeCloudQuarantined')
-                    : (item.active ? t('intakeReadonlyActive') : t('intakePhaseIdle'))),
-              )),
+              connectedCloudCards.map((item) => {
+                const statusSlot = !item.quarantined && !item.needsAuth && item.accountKey
+                  ? safeRenderConnectorAccountSlot(renderFactorySlot, item.accountKey, 'status')
+                  : null
+                return h('div', { key: item.id, className: `dbt-intake-cloud-row${item.quarantined || item.needsAuth ? ' is-warn' : ''}` },
+                  h('div', { className: 'dbt-intake-cloud-info' },
+                    h('strong', null, item.label),
+                    item.adopted && !item.managed ? h('span', { className: 'dbt-detail-note' }, t('intakeAdoptedSub')) : null,
+                    item.fetchedAt ? h('span', { className: 'dbt-detail-note' }, `${t('intakeSyncedAtPrefix')} ${item.fetchedAt}`) : null,
+                  ),
+                  h('div', { className: 'dbt-intake-cloud-row-right' },
+                    item.quarantined
+                      ? [
+                        h('span', { key: 'pill', className: 'dbt-intake-pill is-warn' }, t('intakeCloudQuarantined')),
+                        h('button', {
+                          key: 'act',
+                          type: 'button',
+                          className: 'dbt-btn',
+                          'data-testid': `intake-resolve-quarantine-${item.id}`,
+                          onClick: () => connectorStore.openConfigBay('it'),
+                        }, t('intakeResolveQuarantineBtn')),
+                      ]
+                      : (item.needsAuth
+                        ? [
+                          h('span', { key: 'pill', className: 'dbt-intake-pill is-warn' }, t('intakeCloudNeedsAuth')),
+                          h('button', {
+                            key: 'act',
+                            type: 'button',
+                            className: 'dbt-btn dbt-btn-primary',
+                            'data-testid': `intake-authorize-${item.id}`,
+                            onClick: () => connectorStore.openOAuthForServer(item.id),
+                          }, t('intakeAuthorizeBtn')),
+                        ]
+                        : (statusSlot !== null
+                          ? statusSlot
+                          : h('span', { className: `dbt-intake-pill${item.active ? ' is-on' : ''}` },
+                            item.active ? t('intakeReadonlyActive') : t('intakePhaseIdle')))),
+                  ),
+                )
+              }),
             ),
             state.hostActionStatus && (state.hostActionStatus.action === 'sync' || state.hostActionStatus.action === 'undo')
               ? h('div', {

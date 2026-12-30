@@ -1368,10 +1368,16 @@ export function apply(ctx) {
     )`)
     if (!noFakeProposal) throw new Error('Tab 4 must render real Live Read-Only Wizard without fake yonyou_fin proposal card')
     await browser.evaluate(`(() => {
-      const inp = document.querySelector('[data-testid="wizard-cred-ref"]');
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-      setter.call(inp, 'sk-live-secret123456');
-      inp.dispatchEvent(new Event('input', { bubbles: true }));
+      for (const [sel, val] of [
+        ['[data-testid="wizard-server-name"]', 'demo_crm'],
+        ['[data-testid="wizard-endpoint-url"]', 'https://example.com/mcp'],
+        ['[data-testid="wizard-cred-ref"]', 'sk-live-secret123456'],
+      ]) {
+        const inp = document.querySelector(sel);
+        setter.call(inp, val);
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+      }
     })()`)
     await waitForFrames(browser.evaluate, 2)
     await browser.evaluate(`document.querySelector('[data-testid="wizard-probe-btn"]')?.click()`)

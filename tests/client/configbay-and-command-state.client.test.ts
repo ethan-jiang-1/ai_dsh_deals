@@ -57,6 +57,7 @@ test('BUG-446 guard: ConfigBayView decouples configured enabled state from runti
   const reactStub = {
     ...React,
     useState: (init: any) => [typeof init === 'function' ? init() : init, () => {}],
+    useEffect: () => {},
   }
   const BayTree = createConfigBayView(reactStub, ui, spyStore)
   const baseState = store.getSnapshot()

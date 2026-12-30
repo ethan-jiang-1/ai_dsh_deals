@@ -1,6 +1,6 @@
 # AGENTS.md — Host 路由与连接器托管服务
 
-`src/host/index.ts` 与 `src/host/{connector-runtime,connector-routes}.ts` 共注册 13 条 owner-only 路由：3 条只读精确路由（`/deals-butler/snapshot`、`/deals-butler/evidence`、`/deals-butler/connector-runtime`）+ 10 条仅老板本人在控制台显式触发的同源防 CSRF `WebRoute` POST 路由（`/deals-butler/archetype-override{,/reset}` 与 `/deals-butler/connector-{probe,servers,policy,mapping,commit,sync,session-scope,undo}`）；注册 `dealsMatter`/`dealsCanvas`/`dealsAudit` 会话投影，提供 `ctx.provide('dealsArchetypes', ...)` 与 `ctx.provide('dealsConnectorRuntime', ...)`（复用 `ctx.mcpManager.register()` `toolLoading: 'eager'` 与 `creds.resolve()`），以及可选 `deals_review_action` 确认卡（零 `zod`，无 `writes: true`）。路由不接收请求里的路径/数据目录，不写业务事实表，不向外部写回。
+`src/host/index.ts` 与 `src/host/{connector-runtime,connector-routes}.ts` 共注册 15 条 owner-only 路由：3 条只读精确路由（`/deals-butler/snapshot`、`/deals-butler/evidence`、`/deals-butler/connector-runtime`）+ 12 条仅老板本人在控制台显式触发的同源防 CSRF `WebRoute` POST 路由（`/deals-butler/archetype-override{,/reset}` 与 `/deals-butler/connector-{probe,oauth-stage,inspect-live,servers,policy,mapping,commit,sync,session-scope,undo}`）；注册 `dealsMatter`/`dealsCanvas`/`dealsAudit` 会话投影，提供 `ctx.provide('dealsArchetypes', ...)` 与 `ctx.provide('dealsConnectorRuntime', ...)`（复用 `ctx.mcpManager.register()` `toolLoading: 'eager'`、软注入 `ctx.mcpAccounts` 无 `packageName`、`adopt-readonly` 探测、专用有界只读采样器、`creds.resolve()` 与可选 `revokeOAuthGrant` 撤销），以及可选 `deals_review_action` 确认卡（零 `zod`，无 `writes: true`）。路由不接收请求里的路径/数据目录，不写业务事实表，不向外部写回。
 
 ## 规则
 

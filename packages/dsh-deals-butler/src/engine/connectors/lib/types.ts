@@ -16,8 +16,14 @@ export interface ManagedMcpServerRecord {
   readonly displayName: string
   readonly transport: 'streamable-http'
   readonly url: string
+  readonly authMode?: 'none' | 'bearer-ref' | 'oauth'
   readonly headerName?: string
   readonly credentialRef?: string
+  readonly oauth?: {
+    readonly credentialKey: string
+    readonly clientId?: string
+    readonly scope?: string
+  }
   readonly enabled: boolean
   readonly createdAt?: string
   readonly updatedAt?: string

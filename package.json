@@ -9,7 +9,7 @@
     "node": "^24.22.3 || >=26.13.1"
   },
   "scripts": {
-    "build": "node tools/build/build-plugin.ts && tsc -p packages/dsh-deals-companion-template/tsconfig.build.json && tsc -p probes/bundles/harness-preset-probe/tsconfig.build.json && tsc -p probes/bundles/schedule-probe/tsconfig.build.json && tsc -p probes/bundles/session-replay-probe/tsconfig.build.json",
+    "build": "node tools/build/build-plugin.ts && tsc -p packages/dsh-deals-companion-template/tsconfig.build.json && tsc -p probes/bundles/harness-preset-probe/tsconfig.build.json && tsc -p probes/bundles/schedule-probe/tsconfig.build.json && tsc -p probes/bundles/session-replay-probe/tsconfig.build.json && tsc -p probes/bundles/connector-coexistence-probe/tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json",
     "test": "pnpm build && node tools/test/run-tests.ts",
     "test:nobuild": "node tools/test/run-tests.ts",

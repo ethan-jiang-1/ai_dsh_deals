@@ -5,19 +5,19 @@
   "exit": 0,
   "dsh": "0.3.0-rc.4",
   "node": "24.23.0",
-  "sourceDigest": "3329755603459bbcadd344da11ccc8fe7f3098402fabc1fe3c4c94cbfc434c61",
+  "sourceDigest": "8d799b73ea0d7b363512e37515e57d6a442e4821e335e9ee922459109fff3b33",
   "counts": {
-    "tests": 1430,
-    "pass": 1430,
+    "tests": 1468,
+    "pass": 1468,
     "fail": 0,
     "xfail": 0,
     "bugs": 542,
     "activeBugs": 0,
-    "notes": 52,
-    "issues": 114,
+    "notes": 54,
+    "issues": 115,
     "methods": 7,
     "contractRows": 24,
     "gateNegative": 118,
-    "testFiles": 209
+    "testFiles": 216
   }
 }

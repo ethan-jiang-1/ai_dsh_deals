@@ -15,6 +15,12 @@ export type ClientChild = unknown
 
 export type ClientElement = unknown
 
+export type RenderFactorySlotFn = (
+  name: string,
+  props: Record<string, unknown>,
+  options?: { readonly fallback?: ClientChild },
+) => ClientChild
+
 export type ClientComponent<P = never> = (props: P) => ClientChild
 
 export interface ClientEvidenceLike {

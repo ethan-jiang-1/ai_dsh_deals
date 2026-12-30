@@ -16,12 +16,13 @@ import {
   sanitizeSourceUri,
   utf8ByteLength,
 } from '../../remote-cache-core.ts'
-import { createNullProtoDict } from '../../schema-boundary.ts'
+import { createNullProtoDict, redactErrorText } from '../../schema-boundary.ts'
 import {
   assertSafeConnectorChain,
   atomicWriteConnectorFile,
   CONNECTOR_SERVERS_REL,
   GUARD_POLICY_REL,
+  hasLatestConnectorHistorySnapshot,
   isPlainObject,
   loadConnectorHistorySummary,
   MAPPING_CONFIG_REL,
@@ -96,7 +97,7 @@ async function fetchPaginatedRecords(
     try {
       rawRes = await invoker(binding.toolName, args, AbortSignal.timeout(MAX_SYNC_CALL_TIMEOUT_MS))
     } catch (err) {
-      return { ok: false, message: `拉取失败（${binding.domain}）：${err instanceof Error ? err.message : '请求超时或中断'}` }
+      return { ok: false, message: `拉取失败（${binding.domain}）：${err instanceof Error ? redactErrorText(err.message) : '请求超时或中断'}` }
     }
     const unwrapped = extractJsonFromMcpToolResult(rawRes, MAX_SYNC_CALL_BYTES)
     if (!unwrapped.ok) return unwrapped
@@ -364,6 +365,7 @@ export async function commitConnectorWizardBundle(
     readonly providerLabel?: string
     readonly sourceUri?: string
     readonly readOnlyVerified?: boolean
+    readonly reuseLatestHistory?: boolean
   } = {},
 ): Promise<
   | { readonly ok: true; readonly message: string; readonly sync?: SyncConnectorResult; readonly history: ConnectorHistorySummary }
@@ -373,11 +375,17 @@ export async function commitConnectorWizardBundle(
   if (bundle.servers !== undefined) {
     validatedServers = []
     const seen = new Set<string>()
+    const seenOAuthKeys = new Set<string>()
     for (const s of bundle.servers) {
       const check = validateManagedMcpServerRecord(s)
       if (!check.ok) return { ok: false, code: 'INVALID_SERVER', message: check.message }
       if (seen.has(check.record.serverName)) return { ok: false, code: 'DUPLICATE_SERVER', message: `服务标识重复：${check.record.serverName}` }
+      const oauthKey = check.record.oauth?.credentialKey
+      if (oauthKey !== undefined && seenOAuthKeys.has(oauthKey)) {
+        return { ok: false, code: 'DUPLICATE_OAUTH_KEY', message: `OAuth 凭据标识重复：${oauthKey}` }
+      }
       seen.add(check.record.serverName)
+      if (oauthKey !== undefined) seenOAuthKeys.add(oauthKey)
       validatedServers.push(check.record)
     }
   }
@@ -417,9 +425,12 @@ export async function commitConnectorWizardBundle(
   }
 
   return withConnectorLock(dataDir, async () => {
-    const snap = await pushConnectorHistorySnapshot(dataDir, 'wizard-commit')
-    if (snap === null) {
-      return { ok: false, code: 'HISTORY_WRITE_FAILED', message: '无法写入回滚快照，已中止提交' }
+    const reuse = options.reuseLatestHistory === true && await hasLatestConnectorHistorySnapshot(dataDir)
+    if (!reuse) {
+      const snap = await pushConnectorHistorySnapshot(dataDir, 'wizard-commit')
+      if (snap === null) {
+        return { ok: false, code: 'HISTORY_WRITE_FAILED', message: '无法写入回滚快照，已中止提交' }
+      }
     }
 
     const rollbackAndFail = async (code: string, message: string) => {

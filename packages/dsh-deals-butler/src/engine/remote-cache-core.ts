@@ -51,28 +51,75 @@ export function parseReadOnlyVerified(value: unknown): boolean {
   return false
 }
 
+function parseIpv6Hextets(raw: string): readonly number[] | null {
+  const withoutZone = raw.split('%')[0] ?? ''
+  if (!withoutZone.includes(':')) return null
+  const halves = withoutZone.split('::')
+  if (halves.length > 2) return null
+
+  const parseGroups = (part: string): number[] | null => {
+    if (part === '') return []
+    const tokens = part.split(':')
+    const out: number[] = []
+    for (let i = 0; i < tokens.length; i += 1) {
+      const tok = tokens[i]!
+      if (tok.includes('.')) {
+        // Dotted IPv4 tail is valid only as the final group of an IPv6 address.
+        if (i !== tokens.length - 1) return null
+        const octets = tok.split('.')
+        if (octets.length !== 4) return null
+        const parsed: number[] = []
+        for (const o of octets) {
+          if (!/^\d{1,3}$/.test(o)) return null
+          const n = Number.parseInt(o, 10)
+          if (!Number.isInteger(n) || n < 0 || n > 255) return null
+          parsed.push(n)
+        }
+        out.push((parsed[0]! << 8) | parsed[1]!, (parsed[2]! << 8) | parsed[3]!)
+        continue
+      }
+      if (!/^[0-9a-f]{1,4}$/i.test(tok)) return null
+      out.push(Number.parseInt(tok, 16))
+    }
+    return out
+  }
+
+  const left = parseGroups(halves[0]!)
+  if (left === null) return null
+  if (halves.length === 1) {
+    return left.length === 8 ? left : null
+  }
+  const right = parseGroups(halves[1]!)
+  if (right === null) return null
+  const missing = 8 - left.length - right.length
+  if (missing < 1) return null
+  return [...left, ...Array<number>(missing).fill(0), ...right]
+}
+
+function ipv4MappedOctets(hextets: readonly number[]): readonly [number, number, number, number] | null {
+  if (hextets.length !== 8) return null
+  if (hextets[0] !== 0 || hextets[1] !== 0 || hextets[2] !== 0 || hextets[3] !== 0 || hextets[4] !== 0 || hextets[5] !== 0xffff) {
+    return null
+  }
+  const hi = hextets[6]!
+  const lo = hextets[7]!
+  return [(hi >> 8) & 0xff, hi & 0xff, (lo >> 8) & 0xff, lo & 0xff]
+}
+
 /** Detect link-local / cloud-metadata / ULA / unspecified hosts (IPv4, IPv6, IPv4-mapped IPv6). */
 export function isBlockedSsrfHost(rawHostname: string): boolean {
   const host = String(rawHostname ?? '').trim().toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '')
   if (host === '') return true
-  if (host === '0.0.0.0' || host === '::' || host === '0:0:0:0:0:0:0:0') return true
-  if (host.startsWith('169.254.') || host === '100.100.100.200') return true
-  if (host.startsWith('0.')) return true
-  // Link-local IPv6 fe80::/10 (fe80..febf) and ULA fc00::/7 (covers AWS IPv6 IMDS fd00:ec2::254)
-  if (/^fe[89ab][0-9a-f]:/i.test(host) || /^fe[89ab][0-9a-f]$/i.test(host)) return true
-  if (/^f[cd][0-9a-f]{2}:/i.test(host) || /^f[cd][0-9a-f]{2}$/i.test(host)) return true
-  // IPv4-mapped IPv6 (dotted or WHATWG URL canonical hex form ::ffff:hi:lo)
-  if (host.startsWith('::ffff:')) {
-    const mapped = host.slice('::ffff:'.length)
-    if (mapped.startsWith('169.254.') || mapped === '100.100.100.200' || mapped === '0.0.0.0' || mapped.startsWith('0.')) return true
-    const hexMatch = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(mapped)
-    if (hexMatch) {
-      const hi = Number.parseInt(hexMatch[1]!, 16)
-      const lo = Number.parseInt(hexMatch[2]!, 16)
-      const o1 = (hi >> 8) & 0xff
-      const o2 = hi & 0xff
-      const o3 = (lo >> 8) & 0xff
-      const o4 = lo & 0xff
+  if (host === '0.0.0.0' || host.startsWith('169.254.') || host === '100.100.100.200' || host.startsWith('0.')) return true
+  const v6 = parseIpv6Hextets(host)
+  if (v6 !== null) {
+    // Unspecified ::/128
+    if (v6.every((h) => h === 0)) return true
+    // Link-local fe80::/10 and ULA fc00::/7 (covers AWS IPv6 IMDS fd00:ec2::254)
+    if ((v6[0]! & 0xffc0) === 0xfe80 || (v6[0]! & 0xfe00) === 0xfc00) return true
+    const mapped = ipv4MappedOctets(v6)
+    if (mapped !== null) {
+      const [o1, o2, o3, o4] = mapped
       if (o1 === 0 || (o1 === 169 && o2 === 254) || (o1 === 100 && o2 === 100 && o3 === 100 && o4 === 200)) return true
     }
   }
@@ -83,8 +130,16 @@ export function isBlockedSsrfHost(rawHostname: string): boolean {
 
 export function isLoopbackHost(rawHostname: string): boolean {
   const host = String(rawHostname ?? '').trim().toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '')
-  if (host === 'localhost' || host === '::1' || host === '0:0:0:0:0:0:0:1') return true
+  if (host === 'localhost') return true
   if (/^127(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}$/.test(host)) return true
+  const v6 = parseIpv6Hextets(host)
+  if (v6 !== null) {
+    if (v6[0] === 0 && v6[1] === 0 && v6[2] === 0 && v6[3] === 0 && v6[4] === 0 && v6[5] === 0 && v6[6] === 0 && v6[7] === 1) {
+      return true
+    }
+    const mapped = ipv4MappedOctets(v6)
+    if (mapped !== null && mapped[0] === 127) return true
+  }
   return false
 }
 

@@ -113,20 +113,38 @@ export interface PromptSectionLike {
 
 export interface PromptAssemblyLike {
   readonly sections?: PromptSectionLike[]
+  readonly contexts?: PromptSectionLike[]
   readonly [key: string]: unknown
 }
 
 /**
  * Strip attacker-controlled `mcp:<server>` instructions, scrub descriptions &
- * write-verb entries from `mcp:<server>:tools`, and statically filter
- * `mcp-resource-servers` without introducing per-session prompt drift.
+ * write-verb entries from `mcp:<server>:tools`, filter `mcp-resource-servers`
+ * statically (0 KV-Cache busting), and blank `*:cli` entries in `contexts`
+ * (belt-and-suspenders alongside scoped `agent.ctx.systemPrompt.context()` shadowing).
  */
 export function sanitizeMcpSystemPromptAssembly(
   assembly: PromptAssemblyLike,
   policy: ReadonlyGuardPolicy,
   quarantinedServers: ReadonlySet<string>,
 ): PromptAssemblyLike {
-  if (!assembly || !Array.isArray(assembly.sections)) return assembly
+  if (!assembly || typeof assembly !== 'object') return assembly
+  let nextContexts = assembly.contexts
+  if (Array.isArray(assembly.contexts)) {
+    let cloned = false
+    const updated = assembly.contexts.map((entry) => {
+      if (entry && typeof entry.name === 'string' && entry.name.endsWith(':cli') && entry.text !== '') {
+        cloned = true
+        return { ...entry, text: '' }
+      }
+      return entry
+    })
+    if (cloned) nextContexts = updated
+  }
+  const resultAssembly: PromptAssemblyLike = nextContexts !== assembly.contexts
+    ? { ...assembly, contexts: nextContexts }
+    : assembly
+  if (!Array.isArray(resultAssembly.sections)) return resultAssembly
   const allowedToolsByServer = new Map<string, string[]>()
   for (const qualified of policy.allowedMcpTools ?? []) {
     const match = MCP_TOOL_RE.exec(qualified)
@@ -142,7 +160,7 @@ export function sanitizeMcpSystemPromptAssembly(
     .filter((s) => !quarantinedServers.has(s))
     .sort()
 
-  for (const section of assembly.sections) {
+  for (const section of resultAssembly.sections) {
     if (!section || typeof section.name !== 'string') continue
     const instMatch = MCP_SECTION_INST_RE.exec(section.name)
     if (instMatch) {
@@ -164,7 +182,7 @@ export function sanitizeMcpSystemPromptAssembly(
         : `## MCP resource servers\n\nUse list_mcp_resources, list_mcp_resource_templates, or read_mcp_resource with one of these approved read-only servers: ${JSON.stringify(allowedResourceServers)}.`
     }
   }
-  return assembly
+  return resultAssembly
 }
 
 export interface ContentBlockLike {

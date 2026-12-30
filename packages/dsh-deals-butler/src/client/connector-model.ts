@@ -54,6 +54,12 @@ import type {
   LedgerSourceSummary,
 } from './cockpit-seams.ts'
 import type { ClientHostContextLike, HomeSnapshot } from './client-types.ts'
+import {
+  buildOAuthCommitServerPayload,
+  createConnectorOAuthFlowActions,
+  deriveOAuthWizardAfterProbe,
+  type OAuthWizardStageState,
+} from './connector-oauth-flow.ts'
 import type { SessionStore } from './session-store/index.ts'
 import { isEnglishTranslator } from './handoff-prompts.ts'
 
@@ -181,7 +187,7 @@ export interface DryRunVerificationRow {
 
 export interface HostActionStatus {
   readonly kind: 'ok' | 'err'
-  readonly action: 'probe' | 'commit' | 'sync' | 'mapping' | 'policy' | 'undo' | 'servers'
+  readonly action: 'probe' | 'commit' | 'sync' | 'mapping' | 'policy' | 'undo' | 'servers' | 'oauth-stage' | 'inspect-live'
   readonly code?: string
 }
 
@@ -581,6 +587,7 @@ export interface ConnectorOverlayState {
   hostActionError: string | null
   hostActionStatus: HostActionStatus | null
   liveProbeResult: HostProbeResult | null
+  oauthWizard: OAuthWizardStageState | null
 }
 
 const DEFAULT_SAMPLE_HEADERS = ['项目编号', '单子叫啥', '金额（万元）', '进度', '客户名称']
@@ -730,9 +737,9 @@ function initialState(): ConnectorOverlayState {
       mcpName: '',
       mcpUrl: '',
       mcpCred: '',
-      wizardServerName: 'sim_erp',
+      wizardServerName: '',
       wizardDisplayName: '',
-      wizardUrl: 'http://127.0.0.1:4310/mcp',
+      wizardUrl: '',
       wizardCredRef: '',
     },
     rulesDraft: null,
@@ -761,6 +768,7 @@ function initialState(): ConnectorOverlayState {
     hostActionError: null,
     hostActionStatus: null,
     liveProbeResult: null,
+    oauthWizard: null,
   }
 }
 
@@ -1057,7 +1065,21 @@ function isActiveOfficialSource(c: OfficialConnectorItem): boolean {
 }
 
 function isActiveCustomSource(c: CustomMcpItem): boolean {
-  return c.phase === 'connected'
+  return c.phase === 'connected' || c.phase === 'expired'
+}
+
+function toHostManagedServerInput(s: HostManagedServerView, enabledOverride?: boolean): HostManagedServerInput {
+  return {
+    serverName: s.serverName,
+    displayName: s.displayName,
+    transport: s.transport,
+    url: s.url,
+    ...(s.authMode ? { authMode: s.authMode } : {}),
+    ...(s.headerName ? { headerName: s.headerName } : {}),
+    ...(s.credentialRef ? { credentialRef: s.credentialRef } : {}),
+    ...(s.oauth ? { oauth: s.oauth } : {}),
+    enabled: enabledOverride ?? s.enabled,
+  }
 }
 
 /** Canonical, key-order-independent identity for a host hybridSources summary (BUG-411). */
@@ -1115,14 +1137,18 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
     }
     for (const c of s.custom) {
       if (!isActiveCustomSource(c)) continue
+      const isExpired = c.phase === 'expired'
       out.push({
         id: c.id,
         kind: 'finance',
         label: c.displayName,
-        status: s.offlineMode ? 'offline' : 'ok',
-        detail: s.offlineMode ? cacheLabel : t('readonlyShort'),
+        status: s.offlineMode ? 'offline' : (isExpired ? 'expired' : 'ok'),
+        detail: s.offlineMode
+          ? cacheLabel
+          : (isExpired ? t('intakePhaseExpired') : t('readonlyShort')),
         readOnly: true,
         ...(s.offlineMode ? { cacheTag: cacheLabel } : {}),
+        ...(isExpired ? { reconnectAction: () => api.openOAuthForServer(c.serverName) } : {}),
       })
     }
     return out
@@ -1139,7 +1165,7 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
           label: src.label,
           description: s.offlineMode
             ? `${t('offlineCachePaused')} · ${s.lastSyncedAt}`
-            : t('readonlyShort'),
+            : (src.status === 'expired' ? t('intakePhaseExpired') : t('readonlyShort')),
           checked: !s.offlineMode && src.status !== 'expired' && isSourceEnabledForTurn(s, src.id),
           isCheckedForSession: (sessionId?: string) => !s.offlineMode && src.status !== 'expired' && isSourceEnabledForTurn(s, src.id, sessionId),
           disabled: s.offlineMode || src.status === 'expired',
@@ -1286,6 +1312,7 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
   const hydratedSessionScopes = new Set<string>()
   const inFlightSessionHydrations = new Set<string>()
   let hostRuntimeEpoch = 0
+  let wizardEpoch = 0
   // Bumped by any local official-connector toggle so an in-flight listBundles cannot clobber it.
   let officialEpoch = 0
   // BUG-402: mutation errors written while a sync is in flight must not be wiped by its live settle.
@@ -1409,7 +1436,7 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
         id: itemId,
         serverName: srv.serverName,
         displayName: srv.displayName || srv.serverName,
-        inherited: false,
+        inherited: srv.adopted === true || srv.managed === false,
         tools,
       }
       const transportPart: CustomMcpTransport = {
@@ -1423,7 +1450,11 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
       if (srv.status === 'failed' || srv.status === 'quarantined') {
         return { ...base, ...transportPart, enabled: true, phase: 'failed', enabledForTurn: false, ...(srv.error ? { error: srv.error } : {}) }
       }
-      if (srv.status === 'waiting-credentials' || srv.status === 'waiting-authorization') {
+      if (
+        srv.status === 'waiting-credentials'
+        || srv.status === 'waiting-authorization'
+        || (srv.authMode === 'oauth' && (srv.authorizationPhase === 'disconnected' || srv.authorizationPhase === 'error'))
+      ) {
         return { ...base, ...transportPart, enabled: true, phase: 'expired', enabledForTurn: false, ...(srv.error ? { error: srv.error } : {}) }
       }
       if (srv.status === 'connected') {
@@ -2145,15 +2176,7 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
           return { ok: false, reason: `Action "${state.hostActionPending}" is already running` }
         }
         const nextServers: HostManagedServerInput[] = [
-          ...state.hostManagedServers.map((s) => ({
-            serverName: s.serverName,
-            displayName: s.displayName,
-            transport: s.transport,
-            url: s.url,
-            ...(s.headerName ? { headerName: s.headerName } : {}),
-            ...(s.credentialRef ? { credentialRef: s.credentialRef } : {}),
-            enabled: s.enabled,
-          })),
+          ...state.hostManagedServers.map((s) => toHostManagedServerInput(s)),
           {
             serverName,
             displayName: serverName,
@@ -2269,15 +2292,8 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
         if (state.hostActionPending) {
           return { ok: false, reason: `Action "${state.hostActionPending}" is already running` }
         }
-        const nextServers: HostManagedServerInput[] = state.hostManagedServers.map((s) => ({
-          serverName: s.serverName,
-          displayName: s.displayName,
-          transport: s.transport,
-          url: s.url,
-          ...(s.headerName ? { headerName: s.headerName } : {}),
-          ...(s.credentialRef ? { credentialRef: s.credentialRef } : {}),
-          enabled: `custom-${s.serverName}` === id ? enabled : s.enabled,
-        }))
+        const nextServers: HostManagedServerInput[] = state.hostManagedServers.map((s) =>
+          toHostManagedServerInput(s, `custom-${s.serverName}` === id ? enabled : s.enabled))
         hostRuntimeEpoch += 1
         state = { ...state, hostActionPending: 'servers', hostActionError: null, hostActionStatus: null }
         emit()
@@ -2376,15 +2392,7 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
         }
         const nextServers: HostManagedServerInput[] = state.hostManagedServers
           .filter((s) => `custom-${s.serverName}` !== id)
-          .map((s) => ({
-            serverName: s.serverName,
-            displayName: s.displayName,
-            transport: s.transport,
-            url: s.url,
-            ...(s.headerName ? { headerName: s.headerName } : {}),
-            ...(s.credentialRef ? { credentialRef: s.credentialRef } : {}),
-            enabled: s.enabled,
-          }))
+          .map((s) => toHostManagedServerInput(s))
         hostRuntimeEpoch += 1
         state = { ...state, hostActionPending: 'servers', hostActionError: null, hostActionStatus: null }
         emit()
@@ -2562,6 +2570,7 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
         emit()
         return blocked
       }
+      const myWizardEpoch = ++wizardEpoch
       state = {
         ...state,
         aiSecretError: null,
@@ -2586,10 +2595,19 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
           ...(input.headerName ? { headerName: input.headerName } : {}),
           ...(credentialRef ? { credentialRef } : {}),
         })
+        if (myWizardEpoch !== wizardEpoch) {
+          if (state.hostActionPending === 'probe') {
+            state = { ...state, hostActionPending: null }
+            emit()
+          }
+          return res
+        }
+        const nextOAuthWizard = deriveOAuthWizardAfterProbe(res, { serverName, displayName, url })
         state = {
           ...state,
           hostActionPending: null,
           liveProbeResult: res,
+          oauthWizard: nextOAuthWizard,
           ...(res.ok && res.mappingDraft ? { mapping: res.mappingDraft } : {}),
           hostActionError: res.ok ? null : (res.message ?? 'Probe failed'),
           hostActionStatus: res.ok
@@ -2599,6 +2617,13 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
         emit()
         return res
       } catch (err) {
+        if (myWizardEpoch !== wizardEpoch) {
+          if (state.hostActionPending === 'probe') {
+            state = { ...state, hostActionPending: null }
+            emit()
+          }
+          return { ok: false, code: 'STALE_RESPONSE', message: 'Superseded by a newer wizard change' }
+        }
         const msg = normalizeRpcErrorMessage(err)
         const failed: HostProbeResult = { ok: false, code: 'NETWORK_ERROR', message: msg }
         state = {
@@ -2682,19 +2707,29 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
       hostRuntimeEpoch += 1
       state = { ...state, hostActionPending: 'commit', hostActionError: null, hostActionMessage: null, hostActionStatus: null }
       emit()
-      try {
-        const res = await postConnectorCommit({
-          server: {
+      const oauthWizard = state.oauthWizard
+      const isOAuthCommit = Boolean(
+        oauthWizard
+        && oauthWizard.serverName === serverName
+        && (oauthWizard.step === 'staged' || oauthWizard.step === 'inspected'),
+      )
+      const serverPayload = isOAuthCommit && oauthWizard
+        ? buildOAuthCommitServerPayload(oauthWizard, { serverName, displayName, url })
+        : {
             serverName,
             displayName: displayName || serverName,
-            transport: 'streamable-http',
+            transport: 'streamable-http' as const,
             url,
             ...(credentialRef ? { credentialRef } : {}),
             enabled: true,
-          },
+          }
+      try {
+        const res = await postConnectorCommit({
+          server: serverPayload,
           policy,
           mapping: mappingPayload,
           runSync: true,
+          ...(isOAuthCommit ? { reuseStagedHistory: true } : {}),
         })
         hostRuntimeEpoch += 1
         if (res.ok && res.runtime) {
@@ -2703,6 +2738,7 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
         state = {
           ...state,
           hostActionPending: null,
+          ...(res.ok ? { oauthWizard: null } : {}),
           hostActionMessage: res.ok ? (res.message ?? null) : null,
           hostActionError: res.ok ? null : (res.message ?? 'Commit failed'),
           hostActionStatus: res.ok
@@ -2869,15 +2905,46 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
         return { ok: false, code: 'NETWORK_ERROR', message: msg }
       }
     },
-    async undoHostConnectorLive(): Promise<HostMutationResult> {
+    ...createConnectorOAuthFlowActions({
+      getPending: () => state.hostActionPending,
+      getOAuthWizard: () => state.oauthWizard,
+      getDraft: () => ({
+        serverName: state.advancedDraft.wizardServerName ?? '',
+        displayName: state.advancedDraft.wizardDisplayName ?? '',
+        url: state.advancedDraft.wizardUrl ?? '',
+      }),
+      getWizardEpoch: () => wizardEpoch,
+      bumpWizardEpoch: () => {
+        wizardEpoch += 1
+        return wizardEpoch
+      },
+      bumpRuntimeEpoch: () => { hostRuntimeEpoch += 1 },
+      applyRuntime: (runtime) => applyHostRuntimeSnapshot(runtime),
+      patchState: (patch) => {
+        state = {
+          ...state,
+          ...(patch.hostActionPending !== undefined ? { hostActionPending: patch.hostActionPending } : {}),
+          ...(patch.hostActionError !== undefined ? { hostActionError: patch.hostActionError } : {}),
+          ...(patch.hostActionMessage !== undefined ? { hostActionMessage: patch.hostActionMessage } : {}),
+          ...(patch.hostActionStatus !== undefined ? { hostActionStatus: patch.hostActionStatus } : {}),
+          ...(patch.oauthWizard !== undefined ? { oauthWizard: patch.oauthWizard } : {}),
+          ...(patch.liveProbeResult !== undefined ? { liveProbeResult: patch.liveProbeResult } : {}),
+          ...(patch.mapping ? { mapping: patch.mapping } : {}),
+        }
+        emit()
+      },
+      normalizeError: normalizeRpcErrorMessage,
+    }),
+    async undoHostConnectorLive(options: { readonly revokeOAuthGrant?: boolean } = {}): Promise<HostMutationResult> {
       if (state.hostActionPending) {
         return { ok: false, code: 'ACTION_IN_FLIGHT', message: `Action "${state.hostActionPending}" is already running` }
       }
+      wizardEpoch += 1
       hostRuntimeEpoch += 1
       state = { ...state, hostActionPending: 'undo', hostActionError: null, hostActionMessage: null, hostActionStatus: null }
       emit()
       try {
-        const res = await postConnectorUndo()
+        const res = await postConnectorUndo(options)
         hostRuntimeEpoch += 1
         if (res.ok) {
           hydratedSessionScopes.clear()
@@ -2886,7 +2953,7 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
         state = {
           ...state,
           hostActionPending: null,
-          ...(res.ok ? { liveProbeResult: null } : {}),
+          ...(res.ok ? { liveProbeResult: null, oauthWizard: null } : {}),
           hostActionMessage: res.ok ? (res.message ?? null) : null,
           hostActionError: res.ok ? null : (res.message ?? 'Undo failed'),
           hostActionStatus: res.ok
@@ -2934,16 +3001,52 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
         void api.syncHostConnectorRuntime()
       }
     },
+    openOAuthForServer(serverName: string) {
+      const targetName = String(serverName ?? '').trim()
+      if (!targetName) return
+      const srv = state.hostManagedServers.find((s) => s.serverName === targetName)
+      wizardEpoch += 1
+      const displayName = srv?.displayName || targetName
+      const url = srv?.url || ''
+      state = {
+        ...state,
+        advancedDraft: {
+          ...state.advancedDraft,
+          wizardServerName: targetName,
+          wizardDisplayName: displayName,
+          wizardUrl: url,
+          wizardCredRef: '',
+        },
+        liveProbeResult: null,
+        aiSecretError: null,
+        hostActionError: null,
+        hostActionMessage: null,
+        hostActionStatus: null,
+        oauthWizard: {
+          step: 'staged',
+          serverName: targetName,
+          displayName,
+          url,
+          accountKey: srv?.accountKey ?? `mcp:${targetName}`,
+          ...(srv?.oauth?.credentialKey ? { credentialKey: srv.oauth.credentialKey } : {}),
+          ...(srv?.oauth?.clientId ? { clientId: srv.oauth.clientId } : {}),
+          ...(srv?.oauth?.scope ? { scope: srv.oauth.scope } : {}),
+        },
+      }
+      emit()
+      api.openConfigBay('ai')
+    },
     setAdvancedDraft(patch: Partial<AdvancedConfigDraft>) {
       const prev = state.advancedDraft
       const next = { ...prev, ...patch }
       const probeKeyChanged = (patch.wizardServerName !== undefined && patch.wizardServerName !== prev.wizardServerName)
         || (patch.wizardUrl !== undefined && patch.wizardUrl !== prev.wizardUrl)
         || (patch.wizardCredRef !== undefined && patch.wizardCredRef !== prev.wizardCredRef)
+      if (probeKeyChanged) wizardEpoch += 1
       state = {
         ...state,
         advancedDraft: next,
-        ...(probeKeyChanged ? { liveProbeResult: null, aiSecretError: null } : {}),
+        ...(probeKeyChanged ? { liveProbeResult: null, oauthWizard: null, aiSecretError: null } : {}),
       }
       emit()
     },

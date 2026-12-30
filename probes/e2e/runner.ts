@@ -1420,6 +1420,8 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       const lineageShowsDealBoardUnknown = dealBoardUnknownCount > 0 && (srcText.includes('商机行解析异常') || srcText.includes('expectedClose') || srcText.includes('预计签约日'))
       await session.click('[data-testid="config-hub-tab-advanced"]')
       await session.waitForSelector('[data-testid="deals-config-bay"]')
+      await session.fillInput('[data-testid="wizard-server-name"]', 'demo_crm')
+      await session.fillInput('[data-testid="wizard-endpoint-url"]', 'https://example.com/mcp')
       await session.fillInput('[data-testid="wizard-cred-ref"]', 'sk-live-secret-1234567890abcdef')
       await session.click('[data-testid="wizard-probe-btn"]')
       const secretBlocked = await session.waitForSelector('[data-testid="ai-secret-error"]', 3000).catch(() => false)

@@ -608,6 +608,7 @@ test('BUG-446: CustomMcpItem keeps configured enabled separate from runtime phas
   const reactStub = {
     ...React,
     useState: (init: any) => [typeof init === 'function' ? init() : init, () => {}],
+    useEffect: () => {},
   }
   const BayTree = createConfigBayView(reactStub, {
     h: React.createElement,

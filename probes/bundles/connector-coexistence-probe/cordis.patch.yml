@@ -1,0 +1,3 @@
+- insert:
+    - id: deals-connector-coexistence-probe
+      name: '@local/deals-connector-coexistence-probe'

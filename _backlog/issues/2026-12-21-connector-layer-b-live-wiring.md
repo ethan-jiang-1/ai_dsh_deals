@@ -16,7 +16,7 @@ opened: 2026-12-21
   - V6.1→V10「管家设置」（[V6.1 配置中心](../_archived/settled_issues/2026-12-21-v6-1-fullwidth-workspace-config-hub.md) + [V10 导航与输入 Note](../../notes/implemented/architecture/2026-12-29-v10-navigation-and-composer-ux.md)）：整合为独立壳全幅 3 Tab 主面板 `deals-config-hub`（资料来源与清单 / 生意规矩 / 高级接入）。
   - Phase B1.5（[Phase B1.5](../_archived/settled_issues/2026-12-21-connector-layer-b-phase-b1-5-e2e-wiring.md)）：`deals-config-hub` 接入真实 DSH RPC、`缓存/L0/`+`缓存/L1/` 读路径与 `/deals-butler/evidence` `provenanceHeader`（≤ 32 KiB 截断）。
   - 连接器 MVP+（[2026-12-30 MVP+ 落地卡](../_archived/settled_issues/2026-12-30-connector-mvp-plus-sim-mcp-and-hybrid-ledger.md)）：内置模拟企业 MCP（`pnpm mcp:sim`，双异构 `cn-erp` + 2 页分页 `en-saas`、6 写陷阱、6 对抗模式）、Host 托管同步与 `.history/` 单事务撤销、9 出口混合/纯云端（0 CSV）统一账本、`deals-tools` 四层活体防线、V10 真连接向导（清零 `yonyou_fin`）与零作弊真浏览器探针 `pnpm probe:connector`。
-- **本卡保留未开工（Phase B2，外部条件尚未就绪）：**
+- **本卡保留未开工（Phase B2-1 真实账号试点 / B2-2 preset 与远端 schedule 授权门）：**（零外部账号底座 **B2-0** 已落地归档，见 [2026-12-30-connector-b2-0-oauth-unified-mock-suite.md](../_archived/settled_issues/2026-12-30-connector-b2-0-oauth-unified-mock-suite.md) · [B2-0 架构 Note](../../notes/implemented/architecture/2026-12-30-connector-b2-0-oauth-unified-mock-suite.md)；**2026-12-30 正在补齐的企业 IdP 异构仿真、无 DCR 预注册 `clientId`、回调复制、B2-2 本地防注入红队与 7 路 E2E 检查点**见 [2026-12-30-enterprise-idp-readiness-and-ax-cutover.md](../research/connector-data-intake-and-hybrid-ledger/2026-12-30-enterprise-idp-readiness-and-ax-cutover.md)）
   1. **Tier 1 首家真实试点：** 腾讯文档 Hosted MCP OAuth 真实登录 + 1 个真实企业只读 CRM/财务 MCP 端到端只读采证；
   2. **Tier 2 扩展取舍：** 飞书 / 企微 / 钉钉 / 腾讯会议的受控只读 MCP 包装（绝不开裸 `bash`），或明确 V0.1 暂不做 Tier 2；
   3. **隔离版 AI 代配顾问真接远端 LLM：** 真实模型多轮配置对话、提案确认与一键撤销验证（需授权新增/修改隔离 preset）；
@@ -36,11 +36,11 @@ opened: 2026-12-21
   - [连接器接入、混合账本与双视角配置舱 Note](../../notes/implemented/architecture/2026-12-21-connector-intake-hybrid-ledger-and-config-bay.md)：固化了 Layer A 与 Layer B 分离、两类界面分家、只读防火墙与 `maxInstructionBytes: 1` 约束。
   - [V0.1 只读边界 Note](../../notes/implemented/architecture/2026-12-17-read-only-until-v1.md)：绝不开裸 CLI / `bash`、不写回 CRM/财务/邮箱、不静默保存明文密钥。
   - 授权正本：[AGENTS.md 操作权限矩阵](../../AGENTS.md#操作权限矩阵)——改 `presets/deals.patch.yml`、写入已有/共享/全局 DSH profile 与创建 `schedule` 均须用户明确授权。
-- **研究依据：** [connector-data-intake-and-hybrid-ledger 题名页](../research/connector-data-intake-and-hybrid-ledger/README.md) · [统一界面演进与 5 条预留接缝契约](../research/connector-data-intake-and-hybrid-ledger/2026-12-21-unified-ui-evolution-and-seams.md)。
+- **研究依据：** [connector-data-intake-and-hybrid-ledger 题名页](../research/connector-data-intake-and-hybrid-ledger/README.md) · [2026-12-30 企业 IdP 异构就绪、B2-2 本地红队与 AX 切接检查点](../research/connector-data-intake-and-hybrid-ledger/2026-12-30-enterprise-idp-readiness-and-ax-cutover.md) · [2026-12-30 Phase B2 统一连接器平面与双轨 Mock Connector 架构](../research/connector-data-intake-and-hybrid-ledger/2026-12-30-phase-b2-mock-connector-and-oauth-architecture.md) · [2026-12-30 Base 同步与 MVP+ 架构](../research/connector-data-intake-and-hybrid-ledger/2026-12-30-base-sync-and-mvp-plus-architecture.md) · [统一界面演进与 5 条预留接缝契约](../research/connector-data-intake-and-hybrid-ledger/2026-12-21-unified-ui-evolution-and-seams.md)。
 
 ## 方案与取舍
 
-等外部账号、真实只读 MCP 端点与远端 LLM 条件就绪后，按户分步推进 Phase B2：
+基于用户「长线正确 + AX 友好」原则，已先行拍板 **方案 A（零改 `presets/deals.patch.yml`，不塞空壳 `preset-deals-concierge` 进发布包）+ 方案 1 + AX 切接地图**，并已完成零真实账号的企业 IdP 异构仿真、外发动词 `share`/`export` 收口、本地防注入红队与 7 路全真 E2E（含桌面与 `390×844` 全幅视觉审查；详见 [检查点](../research/connector-data-intake-and-hybrid-ledger/2026-12-30-enterprise-idp-readiness-and-ax-cutover.md) · [架构 Note](../../notes/implemented/architecture/2026-12-30-connector-enterprise-idp-readiness-and-redteam.md)）。等外部账号、真实只读 MCP 端点与远端 LLM 条件就绪后，按户分步推进剩余真实试点：
 
 1. **Tier 1 优先：** 先接入腾讯文档 Hosted MCP OAuth + 1 个真实只读 CRM/财务 MCP，全链路复用既有 `guard-policy.ts` 只读防火墙、`缓存/L0/` 与 `provenanceHeader`；
 2. **隔离 AI 代配实测：** 仅在用户明确授权后，以物理隔离的配置助手 preset（严禁读取业务群聊/邮件/经营原表，只保留 `AI_CONFIG_CONCIERGE_ALLOWLIST`）接入真实远端 LLM；
@@ -56,7 +56,7 @@ opened: 2026-12-21
 | 状态 | 待核：真实 OAuth 授权、过期重连、断网回退缓存与撤销恢复状态须与真实远端返回一致 |
 | 边界 | 待核：真实企业大表、外币/单位错配、超大附件与长文本均受既有 `<= 32 KiB`、`l1Caps` 与安全整数边界约束 |
 | 多出口 | 待核：真实远端拉取后首页简报、配置中心、证据抽屉与会话工具账本卡共享同一连接态与 `ledgerSignature` |
-| 信任边界 | 待核：严禁落盘明文密钥、严禁放行写动词或裸 `bash`；隔离 AI 代配禁止读业务内容；远端 `schedule` 须过 Prompt Injection 评审 |
+| 信任边界 | 本地红队部分已实证（`tests/tools/connector-remote-schedule-anti-injection.tooling.test.ts` + 36/36 `test:teeth`：`mcp:<server>` 0 字节剥离、`<untrusted_remote_data>` 隔离包裹、图片屏蔽、32 KiB 截断、子代理禁 `schedule_create`/`schedule_edit`、`AI_CONFIG_CONCIERGE_ALLOWLIST` 默认拒绝）；真实远端 LLM 驱动 AI 代配与无人值守 `schedule` 签收仍待 B2-2 授权 |
 | 漂移 | 待核：远端 MCP 工具定义变更（Rug-Pull）触发 `toolCatalogHash` 暂停；远端金额/阶段差异并列展示不覆写 |
 
 ## 验收标准

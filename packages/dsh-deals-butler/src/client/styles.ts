@@ -3946,13 +3946,85 @@ span.dbt-tv-chip {
   flex-wrap: wrap;
   min-width: 0;
 }
+.dbt-intake-cloud-row-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
 .dbt-wizard-card {
   border-color: color-mix(in srgb, var(--dbt-brand) 36%, var(--dbt-line));
 }
 .dbt-wizard-form {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.dbt-wizard-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.dbt-wizard-field-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--dbt-muted);
+}
+.dbt-wizard-stepper {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+}
+.dbt-wizard-step {
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--dbt-line-soft);
+  background: var(--dbt-raised);
+  color: var(--dbt-muted);
+}
+.dbt-wizard-step.is-current {
+  border-color: var(--dbt-brand);
+  color: var(--dbt-brand);
+  background: color-mix(in srgb, var(--dbt-brand) 10%, var(--dbt-surface));
+  font-weight: 600;
+}
+.dbt-wizard-step.is-done {
+  border-color: color-mix(in srgb, var(--dbt-success) 45%, var(--dbt-line));
+  color: var(--dbt-success-text);
+  background: color-mix(in srgb, var(--dbt-success) 8%, var(--dbt-surface));
+}
+.dbt-oauth-slot-frame {
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--dbt-line-soft);
+  background: var(--dbt-surface);
+  min-width: 0;
+}
+.dbt-it-row-wrap {
+  display: grid;
   gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--dbt-line-soft);
+  background: var(--dbt-surface);
+}
+.dbt-it-row-main {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.dbt-it-row-account {
+  padding-top: 8px;
+  border-top: 1px dashed var(--dbt-line-soft);
+  min-width: 0;
 }
 .dbt-wizard-actions {
   display: flex;
@@ -3969,6 +4041,44 @@ span.dbt-tv-chip {
   border: 1px solid var(--dbt-line-soft);
   background: var(--dbt-raised);
 }
+.dbt-wizard-oauth-details {
+  border: 1px dashed var(--dbt-line-soft);
+  border-radius: 8px;
+  padding: 6px 10px;
+  background: var(--dbt-surface);
+}
+.dbt-wizard-oauth-details > summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--dbt-muted);
+}
+.dbt-wizard-oauth-config {
+  display: grid;
+  gap: 8px;
+  margin-top: 6px;
+}
+.dbt-wizard-oauth-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.dbt-wizard-oauth-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--dbt-muted);
+}
+.dbt-wizard-oauth-copy-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.dbt-wizard-oauth-mono {
+  flex: 1 1 220px;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+}
 .dbt-quarantine-banner {
   display: flex;
   align-items: center;
@@ -3980,6 +4090,9 @@ span.dbt-tv-chip {
   .dbt-v8-conflict-cols,
   .dbt-wizard-form {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .dbt-intake-cloud-row-right {
+    margin-left: 0;
   }
 }
 

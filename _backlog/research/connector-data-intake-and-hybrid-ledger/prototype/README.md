@@ -1,6 +1,8 @@
 # 两类界面 · 三层导流与双视角配置舱 · 单文件离线可交互 UI/UX 研究原型（四轮精雕版）
 
-> 从 [研究题名页](../README.md) 或 [主研究文档](../2026-12-21-connector-data-intake-and-hybrid-ledger.md) 进入。本原型为**单文件离线研究原型**（零外部请求、严格 CSP），直接用浏览器打开即可体验。
+> **冻结说明（2026-12-30）**：本目录为 **2026-12-21 V4 历史设计原型**，已被现行 V10 界面（`眼前生意` + `管家设置` 3 Tab + 原生 `+` 菜单）与 **MVP+（`2568bd5`）** 正式取代。因 `guard-policy.ts`（已导入 `./remote-cache-core.ts`）与 `quote-core.ts`（已拆分导入 `./i18n-codes.ts`、`./money.ts`、`./rules-core.ts`、`./schema-boundary.ts`）已模块化，历史 `build.ts` 不再随新 Base 重建。实时交互体验请改用 **`pnpm mcp:sim` + `pnpm start`**（见 [MCP-SIMULATOR-PLAYBOOK.md](../../../../docs/operations/MCP-SIMULATOR-PLAYBOOK.md)），现行真浏览器探针为 `pnpm probe:connector`。
+
+> 从 [研究题名页](../README.md) 或 [历史主研究文档](../2026-12-21-connector-data-intake-and-hybrid-ledger.md) 进入。本原型为**单文件离线研究原型**（零外部请求、严格 CSP），保留 `hybrid-connectors-prototype.html` 仅供历史参考。
 
 - **可直接打开的 HTML**：[hybrid-connectors-prototype.html](hybrid-connectors-prototype.html)（454,461 字节）
 - **严格 CSP**：`default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:`
@@ -29,26 +31,28 @@ node _backlog/research/connector-data-intake-and-hybrid-ledger/prototype/check/e
 
 ## 截图索引（`screenshots/`）
 
+> 注：提交 `173cb0f` 已按 `.gitignore` 取消追踪历史研究截图 PNG（仅保留本地，不再入库），此处改用纯文件名记录以避免干净检出/CI 上出现 `backlog:verify` 断链。
+
 | 文件 | 覆盖场景 |
 |---|---|
-| [01-layer1-calm-cockpit.png](screenshots/01-layer1-calm-cockpit.png) | 第 1 层安静老板驾驶舱（V4 大号真实快照卡 + 零黑话 + 1,200 万核对） |
-| [02-layer1-dock-popover.png](screenshots/02-layer1-dock-popover.png) | 左下安静状态舱浮层（零残留 toast、零黑话） |
-| [03-layer1-evidence-drawer.png](screenshots/03-layer1-evidence-drawer.png) | 「看原文」抽屉双页签（自动关浮层 + 1,200 万 vs 1,000 万口径对比） |
-| [04-layer2-common-intake.png](screenshots/04-layer2-common-intake.png) | 第 2 层「常用资料接入」（可交互本机挂载 + 3×2 对称网格） |
-| [05-layer3-ai-concierge-home.png](screenshots/05-layer3-ai-concierge-home.png) | 第 3 层视角 A：AI 代配顾问主画布（64% 对话 + 36% 摘要与撤销栈） |
-| [06-layer3-ai-yonyou-dryrun-rollback.png](screenshots/06-layer3-ai-yonyou-dryrun-rollback.png) | 确认生效接用友财务 + 首次试拉 3 条真数验货 + 一键撤销按钮 |
-| [07-layer3-ai-vendor-brief-and-secret.png](screenshots/07-layer3-ai-vendor-brief-and-secret.png) | 发给 IT/软件商的只读协作单 + 安静入口触发真明文密钥拦截 |
-| [08-layer3-it-console-systems.png](screenshots/08-layer3-it-console-systems.png) | 第 3 层视角 B：高级控制台页签 1（自定义 MCP + 7 大官方带交互按钮） |
-| [09-layer3-it-tab-mapping.png](screenshots/09-layer3-it-tab-mapping.png) | 页签 2：字段与单位映射（真实 1,200/900/200 干跑 + 误选元红灯禁存） |
-| [10-layer3-it-tab-conflicts-alias.png](screenshots/10-layer3-it-tab-conflicts-alias.png) | 页签 3：待确认别名并入岚山港 + 切本地底表优先联动驾驶舱 |
-| [11-layer3-it-tab-firewall-6-redteam.png](screenshots/11-layer3-it-tab-firewall-6-redteam.png) | 页签 4：真 `guard-policy.ts` 防火墙与 6 项红队（4 真引擎 + 2 策略演练） |
-| [12-layer3-add-mcp-secret-guard.png](screenshots/12-layer3-add-mcp-secret-guard.png) | 添加 MCP 弹窗触发真 `detectPlaintextSecret()` 拦截 |
-| [13-degraded-gap-reconnected.png](screenshots/13-degraded-gap-reconnected.png) | 返回驾驶舱：企微过期补查升级「已证实」 |
-| [14-offline-cache.png](screenshots/14-offline-cache.png) | 离线缓存（卡片标 `09:44 缓存` + `+` 菜单灰化保留云端源） |
-| [15-coldstart-zero-leak.png](screenshots/15-coldstart-zero-leak.png) | 冷启动双路径 + AI 轻引导（零演示客户名泄漏） |
-| [16-light-xray-config-bay.png](screenshots/16-light-xray-config-bay.png) | 浅色主题 + DSH 能力透视（第 3 层高级控制台） |
+| `screenshots/01-layer1-calm-cockpit.png` | 第 1 层安静老板驾驶舱（V4 大号真实快照卡 + 零黑话 + 1,200 万核对） |
+| `screenshots/02-layer1-dock-popover.png` | 左下安静状态舱浮层（零残留 toast、零黑话） |
+| `screenshots/03-layer1-evidence-drawer.png` | 「看原文」抽屉双页签（自动关浮层 + 1,200 万 vs 1,000 万口径对比） |
+| `screenshots/04-layer2-common-intake.png` | 第 2 层「常用资料接入」（可交互本机挂载 + 3×2 对称网格） |
+| `screenshots/05-layer3-ai-concierge-home.png` | 第 3 层视角 A：AI 代配顾问主画布（64% 对话 + 36% 摘要与撤销栈） |
+| `screenshots/06-layer3-ai-yonyou-dryrun-rollback.png` | 确认生效接用友财务 + 首次试拉 3 条真数验货 + 一键撤销按钮 |
+| `screenshots/07-layer3-ai-vendor-brief-and-secret.png` | 发给 IT/软件商的只读协作单 + 安静入口触发真明文密钥拦截 |
+| `screenshots/08-layer3-it-console-systems.png` | 第 3 层视角 B：高级控制台页签 1（自定义 MCP + 7 大官方带交互按钮） |
+| `screenshots/09-layer3-it-tab-mapping.png` | 页签 2：字段与单位映射（真实 1,200/900/200 干跑 + 误选元红灯禁存） |
+| `screenshots/10-layer3-it-tab-conflicts-alias.png` | 页签 3：待确认别名并入岚山港 + 切本地底表优先联动驾驶舱 |
+| `screenshots/11-layer3-it-tab-firewall-6-redteam.png` | 页签 4：真 `guard-policy.ts` 防火墙与 6 项红队（4 真引擎 + 2 策略演练） |
+| `screenshots/12-layer3-add-mcp-secret-guard.png` | 添加 MCP 弹窗触发真 `detectPlaintextSecret()` 拦截 |
+| `screenshots/13-degraded-gap-reconnected.png` | 返回驾驶舱：企微过期补查升级「已证实」 |
+| `screenshots/14-offline-cache.png` | 离线缓存（卡片标 `09:44 缓存` + `+` 菜单灰化保留云端源） |
+| `screenshots/15-coldstart-zero-leak.png` | 冷启动双路径 + AI 轻引导（零演示客户名泄漏） |
+| `screenshots/16-light-xray-config-bay.png` | 浅色主题 + DSH 能力透视（第 3 层高级控制台） |
 
 ## 边界声明
 
-- 仅用于设计评审与架构验证，**不是**正式 DSH 插件落地代码；未改动 `packages/`、`presets/*.patch.yml`、`tools/`、`docs/`、`notes/`、`tests/`、`checks/` 或任何 DSH profile。
-- 原型内 `maxInstructionBytes: 0` 与 `toolCatalogHash` 明确标为「策略演练」（尚未写入仓库引擎）；官方连接器扫码/OAuth、`probe()` 与 AI 配置助手为离线交互模拟，未连接真实远端 LLM 或第三方企业账号。
+- 仅用于 2026-12-21 历史设计评审，**不是**正式 DSH 插件落地代码（现行正式实现已于 `2568bd5` 落地）。
+- 历史原型内将 `maxInstructionBytes` 与 `toolCatalogHash` 标为「策略演练」，两者在 `2568bd5` 现行引擎中已正式落地并启用硬锁；官方连接器扫码/OAuth 与隔离 AI 代配的零外部模拟路线见 [2026-12-30-phase-b2-mock-connector-and-oauth-architecture.md](../2026-12-30-phase-b2-mock-connector-and-oauth-architecture.md)。
