@@ -9,6 +9,7 @@ import {
   computeToolCatalogHash,
   detectPlaintextSecret,
   evaluateGuardDecision,
+  generateGuardPolicyJson,
   isWriteVerbToolName,
   normalizeGuardPolicy,
 } from '../../packages/dsh-deals-butler/src/engine/guard-policy.ts'
@@ -88,6 +89,47 @@ test('security matrix: write-verb classifier blocks mutations and permits read-o
       `expected isWriteVerbToolName(${vector.name}) === ${vector.shouldBlock}`,
     )
   }
+})
+
+test('security matrix: allowlisting an MCP tool cannot turn an unproven or write-like name into a read-only approval', () => {
+  for (const name of [
+    'mcp__crm__import_customers',
+    'mcp__crm__sync_crm',
+    'mcp__crm__ingest_contacts',
+    'mcp__crm__summarize_customers',
+    'mcp__crm__get_or_change_deal',
+    'mcp__crm__status_and_mutate_customer',
+  ]) {
+    const policy = { allowedMcpTools: [name] }
+    assert.equal(
+      typeof evaluateGuardDecision(name, {}, policy),
+      'string',
+      `${name} must not become callable merely because it appears in allowedMcpTools`,
+    )
+    assert.equal(generateGuardPolicyJson(policy).ok, false, `${name} must not pass policy serialization`)
+  }
+  for (const name of [
+    'mcp__crm__query_deals',
+    'mcp__kingdee__erp_query_receivables',
+    'mcp__crm__get_address',
+    'mcp__crm__docs_list_notes',
+    'mcp__crm__lookup_customer',
+    'mcp__crm__get_import_status',
+    'mcp__crm__list_sync_runs',
+  ]) {
+    const policy = { allowedMcpTools: [name] }
+    assert.equal(evaluateGuardDecision(name, {}, policy), null, `${name} is a positive read-only control`)
+    assert.equal(generateGuardPolicyJson(policy).ok, true, `${name} should still serialize as an allowed read-only control`)
+  }
+  assert.equal(
+    typeof evaluateGuardDecision(
+      'mcp__crm__load_tools',
+      { tools: ['import_customers'] },
+      { allowedMcpTools: ['mcp__crm__import_customers'] },
+    ),
+    'string',
+    'the on-demand loader must not launder a non-read-only tool through a stale allowlist',
+  )
 })
 
 test('security matrix: malformed hash pins and session scopes fail closed', () => {

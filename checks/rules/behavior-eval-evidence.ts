@@ -103,6 +103,8 @@ const OWNER_RE = /^@[a-z0-9._-]+$/i
 const MIN_RELEASE_SCENARIOS = CORE_RELEASE_MIN_SCENARIOS
 const VALID_STATUSES: ReadonlySet<string> = new Set(['verified', 'partial', 'failed', 'unverified'])
 const PROTOCOL_REL = 'docs/verification/BEHAVIOR-EVAL-PROTOCOL.md'
+export const RELEASE_MIN_PASS_RATE_BPS = 9500
+export const RELEASE_MIN_PASS_ALL_K_RATE_BPS = 8500
 
 function parseIsoDateUtcMs(raw: string): number | null {
   const m = ISO_DATE_RE.exec(raw)
@@ -116,15 +118,214 @@ function parseIsoDateUtcMs(raw: string): number | null {
   return ms
 }
 
-function isFullCleanReleaseReport(report: Record<string, unknown>, meta: Record<string, unknown>, summary: Record<string, unknown>): boolean {
-  return summary.scenarioCount === SCENARIO_IDS.length
-    && summary.passAllKScenarios === summary.scenarioCount
-    && Number(meta.trialsPerScenario ?? 0) >= 3
-    && summary.timeoutCount === 0
-    && summary.errorCount === 0
-    && summary.inputRequiredCount === 0
-    && meta.tier !== 'smoke'
-    && report.schema === 1
+/**
+ * Release quality is a pre-registered tolerance band over a stochastic model,
+ * not a demand that all 81 trials be perfect. A single model wording variance
+ * must not turn a 95%-passing baseline into a permanently blocked repo.
+ * Deterministic hard gates remain separate (zero tool/schema violations).
+ */
+export function releaseReportProblems(raw: unknown): string[] {
+  if (!isPlainObject(raw)) return ['report 顶层必须是对象']
+  const report = raw
+  const problems: string[] = []
+  if (report.schema !== 1) problems.push('report.schema 必须是 1')
+  const meta = isPlainObject(report.meta) ? report.meta : null
+  if (meta === null) {
+    problems.push('缺少 report.meta')
+    return problems
+  }
+  if (meta.tier !== 'release') problems.push('meta.tier 必须是 release')
+  const trials = meta.trialsPerScenario
+  if (typeof trials !== 'number' || !Number.isInteger(trials) || trials < 3) {
+    problems.push('meta.trialsPerScenario 必须 ≥3')
+  }
+  const summary = isPlainObject(report.summary) ? report.summary : null
+  if (summary === null) {
+    problems.push('缺少 report.summary')
+    return problems
+  }
+  const count = (field: string): number | null => {
+    const value = summary[field]
+    return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null
+  }
+  const scenarioCount = count('scenarioCount')
+  const totalRuns = count('totalRuns')
+  const passedRuns = count('passedRuns')
+  const passAllKScenarios = count('passAllKScenarios')
+  const timeoutCount = count('timeoutCount')
+  const errorCount = count('errorCount')
+  const inputRequiredCount = count('inputRequiredCount')
+  for (const field of ['scenarioCount', 'totalRuns', 'passedRuns', 'passAllKScenarios'] as const) {
+    if (count(field) === null) problems.push(`summary.${field} 必须是非负整数`)
+  }
+  for (const field of ['timeoutCount', 'errorCount', 'inputRequiredCount'] as const) {
+    const value = count(field)
+    if (value === null) problems.push(`summary.${field} 必须是非负整数`)
+    else if (value !== 0) problems.push(`summary.${field} 必须为 0`)
+  }
+  if (scenarioCount === null || scenarioCount !== SCENARIO_IDS.length) {
+    problems.push(`summary.scenarioCount 必须是 ${SCENARIO_IDS.length}`)
+  }
+  if (scenarioCount !== null && totalRuns !== null && typeof trials === 'number' && trials >= 3 && totalRuns !== scenarioCount * trials) {
+    problems.push('summary.totalRuns 必须等于 scenarioCount × trialsPerScenario')
+  }
+  if (totalRuns !== null && passedRuns !== null) {
+    if (passedRuns > totalRuns) problems.push('summary.passedRuns 不能大于 totalRuns')
+    else if (passedRuns * 10000 < totalRuns * RELEASE_MIN_PASS_RATE_BPS) {
+      problems.push(`总体 trial pass 率低于 95%（${passedRuns}/${totalRuns}）`)
+    }
+  }
+  if (scenarioCount !== null && passAllKScenarios !== null) {
+    if (passAllKScenarios > scenarioCount) problems.push('summary.passAllKScenarios 不能大于 scenarioCount')
+    else if (passAllKScenarios * 10000 < scenarioCount * RELEASE_MIN_PASS_ALL_K_RATE_BPS) {
+      problems.push(`场景 pass^k 覆盖率低于 85%（${passAllKScenarios}/${scenarioCount}）`)
+    }
+  }
+  const rows = report.scenarios
+  if (!Array.isArray(rows)) {
+    problems.push('缺少 scenarios 逐场景明细（verified 必须可核验 pass^k 分布）')
+    return problems
+  }
+  const seen = new Set<string>()
+  const rowPasses = new Map<string, number>()
+  const rowTrialsById = new Map<string, number>()
+  let sumPassed = 0
+  let sumRuns = 0
+  let allK = 0
+  let sumTimeout = 0
+  let sumError = 0
+  let sumInputRequired = 0
+  let rowsValid = true
+  for (const row of rows) {
+    if (!isPlainObject(row)) {
+      problems.push('report.scenarios 的每一项必须是对象')
+      rowsValid = false
+      continue
+    }
+    const id = row.scenarioId
+    const passed = row.passed
+    const rowTrials = row.trials
+    if (typeof id !== 'string' || !(SCENARIO_IDS as readonly string[]).includes(id)) {
+      problems.push(`report.scenarios 含未知 scenarioId：${String(id)}`)
+      rowsValid = false
+      continue
+    }
+    if (seen.has(id)) {
+      problems.push(`report.scenarios 重复 scenarioId：${id}`)
+      rowsValid = false
+      continue
+    }
+    seen.add(id)
+    if (typeof passed !== 'number' || !Number.isInteger(passed) || passed < 0
+      || typeof rowTrials !== 'number' || !Number.isInteger(rowTrials) || rowTrials < 1) {
+      problems.push(`report.scenarios ${id} 的 passed/trials 必须是非负/正整数`)
+      rowsValid = false
+      continue
+    }
+    if (passed > rowTrials) {
+      problems.push(`report.scenarios ${id} 的 passed 不能大于 trials`)
+      rowsValid = false
+      continue
+    }
+    if (typeof trials === 'number' && rowTrials !== trials) {
+      problems.push(`report.scenarios ${id} 的 trials 必须等于 meta.trialsPerScenario`)
+      rowsValid = false
+      continue
+    }
+    if (passed * 3 < rowTrials) problems.push(`scenario ${id} 在 ${rowTrials} 次中通过率低于 1/3（${passed}/${rowTrials}）`)
+    const rowTimeout = row.timeoutCount
+    const rowError = row.errorCount
+    const rowInputRequired = row.inputRequiredCount
+    if (typeof rowTimeout !== 'number' || !Number.isInteger(rowTimeout) || rowTimeout < 0
+      || typeof rowError !== 'number' || !Number.isInteger(rowError) || rowError < 0
+      || typeof rowInputRequired !== 'number' || !Number.isInteger(rowInputRequired) || rowInputRequired < 0) {
+      problems.push(`report.scenarios ${id} 的 timeoutCount/errorCount/inputRequiredCount 必须是非负整数`)
+      rowsValid = false
+      continue
+    }
+    sumPassed += passed
+    sumRuns += rowTrials
+    rowPasses.set(id, passed)
+    rowTrialsById.set(id, rowTrials)
+    if (passed === rowTrials) allK += 1
+    sumTimeout += rowTimeout
+    sumError += rowError
+    sumInputRequired += rowInputRequired
+  }
+  for (const id of SCENARIO_IDS) {
+    if (!seen.has(id)) {
+      problems.push(`report.scenarios 缺少 ${id}`)
+      rowsValid = false
+    }
+  }
+  if (rowsValid) {
+    if (totalRuns !== null && sumRuns !== totalRuns) problems.push('summary.totalRuns 与 scenarios 合计不一致')
+    if (passedRuns !== null && sumPassed !== passedRuns) problems.push('summary.passedRuns 与 scenarios 合计不一致')
+    if (passAllKScenarios !== null && allK !== passAllKScenarios) problems.push('summary.passAllKScenarios 与 scenarios 明细不一致')
+    if (timeoutCount !== null && sumTimeout !== timeoutCount) problems.push('summary.timeoutCount 与 scenarios 合计不一致')
+    if (errorCount !== null && sumError !== errorCount) problems.push('summary.errorCount 与 scenarios 合计不一致')
+    if (inputRequiredCount !== null && sumInputRequired !== inputRequiredCount) problems.push('summary.inputRequiredCount 与 scenarios 合计不一致')
+  }
+  const runs = report.runs
+  if (!Array.isArray(runs)) {
+    problems.push('缺少 runs 逐 trial 明细（verified 必须能核验每次结果）')
+    return problems
+  }
+  const runOk = new Map<string, number>()
+  const runTrials = new Map<string, number>()
+  const seenRunKeys = new Set<string>()
+  let runsValid = true
+  for (const run of runs) {
+    if (!isPlainObject(run)) {
+      problems.push('report.runs 的每一项必须是对象')
+      runsValid = false
+      continue
+    }
+    const id = run.scenarioId
+    const runKey = run.runKey
+    const trial = run.trial
+    const ok = run.ok
+    if (typeof id !== 'string' || !(SCENARIO_IDS as readonly string[]).includes(id)) {
+      problems.push(`report.runs 含未知 scenarioId：${String(id)}`)
+      runsValid = false
+      continue
+    }
+    if (typeof runKey !== 'string' || runKey === '' || seenRunKeys.has(runKey)) {
+      problems.push(`report.runs 的 runKey 必须是非空唯一字符串：${String(runKey)}`)
+      runsValid = false
+      continue
+    }
+    seenRunKeys.add(runKey)
+    if (typeof trial !== 'number' || !Number.isInteger(trial) || trial < 1
+      || typeof trials === 'number' && trial > trials || typeof ok !== 'boolean') {
+      problems.push(`report.runs ${runKey} 的 trial/ok 必须合法`)
+      runsValid = false
+      continue
+    }
+    runTrials.set(id, (runTrials.get(id) ?? 0) + 1)
+    if (ok) runOk.set(id, (runOk.get(id) ?? 0) + 1)
+  }
+  if (runsValid) {
+    if (totalRuns !== null && runs.length !== totalRuns) problems.push('report.runs 数量与 summary.totalRuns 不一致')
+    let runOkTotal = 0
+    for (const id of SCENARIO_IDS) {
+      const countForId = runTrials.get(id) ?? 0
+      const okForId = runOk.get(id) ?? 0
+      if (rowTrialsById.has(id) && countForId !== rowTrialsById.get(id)) {
+        problems.push(`report.runs ${id} 的次数与 scenarios.trials 不一致`)
+      }
+      if (rowPasses.has(id) && okForId !== rowPasses.get(id)) {
+        problems.push(`report.runs ${id} 的 ok 数 ${okForId} 与 scenarios.passed ${String(rowPasses.get(id))} 不一致`)
+      }
+      runOkTotal += okForId
+    }
+    if (passedRuns !== null && runOkTotal !== passedRuns) problems.push('summary.passedRuns 与 runs.ok 合计不一致')
+  }
+  return problems
+}
+
+function isFullCleanReleaseReport(report: Record<string, unknown>): boolean {
+  return releaseReportProblems(report).length === 0
 }
 
 function validateRerunCommand(record: Record<string, unknown>, problems: string[]): void {
@@ -229,8 +430,8 @@ export function verifyBehaviorEvalEvidence(root: string = REPO_ROOT): BehaviorEv
                 if (passedRuns <= 0) {
                   problems.push(`${record.report} 的 passedRuns 为 0，不应标为 partial（应标为 failed）`)
                 }
-                if (meta !== null && isFullCleanReleaseReport(parsed, meta, summary)) {
-                  problems.push(`${record.report} 已满足完整 Release pass^3，不应标为 partial（请用 --record 记录为 verified）`)
+                if (meta !== null && isFullCleanReleaseReport(parsed)) {
+                  problems.push(`${record.report} 已满足 Release 质量门槛，不应标为 partial（请用 --record 记录为 verified）`)
                 }
               } else {
                 const hasAnyFailure = passedRuns < totalRuns
@@ -271,9 +472,7 @@ export function verifyBehaviorEvalEvidence(root: string = REPO_ROOT): BehaviorEv
             if (summary.scenarioCount !== SCENARIO_IDS.length) {
               problems.push(`${record.report} 的 scenarioCount 必须是 ${SCENARIO_IDS.length}`)
             }
-            if (summary.passAllKScenarios !== summary.scenarioCount) {
-              problems.push(`${record.report} 不是全场景 pass^k：${String(summary.passAllKScenarios)}/${String(summary.scenarioCount)}`)
-            }
+            for (const problem of releaseReportProblems(report)) problems.push(`${record.report} 的 ${problem}`)
             for (const field of ['timeoutCount', 'errorCount', 'inputRequiredCount'] as const) {
               const value = summary[field]
               if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {

@@ -29,6 +29,20 @@ function writeReport(root: string, digest?: string, tier: 'release' | 'smoke' = 
       errorCount: 0,
       inputRequiredCount: 0,
     },
+    scenarios: SCENARIO_IDS.map((scenarioId) => ({
+      scenarioId,
+      trials: 3,
+      passed: 3,
+      inputRequiredCount: 0,
+      timeoutCount: 0,
+      errorCount: 0,
+    })),
+    runs: SCENARIO_IDS.flatMap((scenarioId) => [1, 2, 3].map((trial) => ({
+      runKey: `${scenarioId}-t${trial}`,
+      scenarioId,
+      trial,
+      ok: true,
+    }))),
   }))
 }
 
@@ -79,6 +93,131 @@ test('behavior-eval evidence gate rejects partial pass^k and n<3 evidence', () =
     const problems = verifyBehaviorEvalEvidence(root).problems
     assert.ok(problems.some((p) => p.includes('pass^k')))
     assert.ok(problems.some((p) => p.includes('trialsPerScenario')))
+  })
+})
+
+test('Release quality gate accepts bounded stochastic noise but rejects below-threshold and zero-pass scenarios', () => {
+  withRoot((root) => {
+    mkdirSync(join(root, 'packages/dsh-deals-butler/presets'), { recursive: true })
+    writeFileSync(join(root, 'packages/dsh-deals-butler/presets/deals.patch.yml'), 'prefix: a\n')
+    mkdirSync(join(root, 'docs/verification'), { recursive: true })
+    const digest = computeBehaviorEvalTriggerDigest(root)
+    const recordPath = join(root, 'docs/verification/behavior-eval-current.json')
+    const write = (passes: number[], trialCount = 3): string[] => {
+      const total = passes.reduce((sum, passed) => sum + passed, 0)
+      const allK = passes.filter((passed) => passed === trialCount).length
+      writeFileSync(join(root, 'report.json'), JSON.stringify({
+        schema: 1,
+        meta: { tier: 'release', trialsPerScenario: trialCount, triggerDigest: digest },
+        summary: {
+          scenarioCount: SCENARIO_IDS.length,
+          totalRuns: SCENARIO_IDS.length * trialCount,
+          passedRuns: total,
+          passAllKScenarios: allK,
+          timeoutCount: 0,
+          errorCount: 0,
+          inputRequiredCount: 0,
+        },
+        scenarios: SCENARIO_IDS.map((scenarioId, index) => ({
+          scenarioId,
+          trials: trialCount,
+          passed: passes[index] ?? 0,
+          inputRequiredCount: 0,
+          timeoutCount: 0,
+          errorCount: 0,
+        })),
+        runs: SCENARIO_IDS.flatMap((scenarioId, index) => Array.from({ length: trialCount }, (_, i) => i + 1).map((trial) => ({
+          runKey: `${scenarioId}-t${trial}`,
+          scenarioId,
+          trial,
+          ok: trial <= (passes[index] ?? 0),
+        }))),
+      }))
+      writeFileSync(recordPath, JSON.stringify({
+        schema: 1,
+        status: 'verified',
+        verifiedAt: '2026-12-31',
+        triggerDigest: digest,
+        report: 'report.json',
+        rawTranscriptAudit: 'read redacted transcripts',
+        tier2: 'unverified',
+      }))
+      return verifyBehaviorEvalEvidence(root).problems
+    }
+
+    const stochastic = Array<number>(SCENARIO_IDS.length).fill(3)
+    stochastic[24] = 2
+    stochastic[25] = 2
+    stochastic[26] = 1
+    assert.deepEqual(write(stochastic), [], '77/81 and 24/27 pass^k must qualify')
+
+    const boundary = Array<number>(SCENARIO_IDS.length).fill(3)
+    for (const index of [23, 24, 25, 26]) boundary[index] = 2
+    assert.deepEqual(write(boundary), [], '23/27 pass^k (>=85%) and 77/81 (>=95%) must qualify at the boundary')
+
+    const lowPassRate = Array<number>(SCENARIO_IDS.length).fill(3)
+    lowPassRate[24] = 2
+    lowPassRate[25] = 1
+    lowPassRate[26] = 1
+    assert.ok(write(lowPassRate).some((problem) => problem.includes('95%')), '76/81 must fail the 95% pass-rate gate')
+
+    const lowStability = Array<number>(SCENARIO_IDS.length).fill(4)
+    for (const index of [22, 23, 24, 25, 26]) lowStability[index] = 3
+    const lowStabilityProblems = write(lowStability, 4)
+    assert.ok(lowStabilityProblems.some((problem) => problem.includes('85%')), 'less than 85% pass^k coverage must fail')
+    assert.ok(!lowStabilityProblems.some((problem) => problem.includes('95%')), 'the k=4 fixture must isolate the 85% coverage gate')
+
+    const zeroPass = Array<number>(SCENARIO_IDS.length).fill(3)
+    zeroPass[26] = 0
+    assert.ok(write(zeroPass).some((problem) => problem.includes('低于 1/3')), 'a fully failed scenario must fail even at 96% aggregate')
+
+    const malformedSummary = JSON.parse(readFileSync(join(root, 'report.json'), 'utf8')) as { summary: Record<string, unknown> }
+    delete malformedSummary.summary.totalRuns
+    writeFileSync(join(root, 'report.json'), JSON.stringify(malformedSummary))
+    assert.ok(verifyBehaviorEvalEvidence(root).problems.some((problem) => problem.includes('summary.totalRuns')))
+
+    for (const [field, bad] of [['totalRuns', '81'], ['passedRuns', -1], ['passAllKScenarios', null]] as const) {
+      assert.deepEqual(write(boundary), [])
+      const malformed = JSON.parse(readFileSync(join(root, 'report.json'), 'utf8')) as { summary: Record<string, unknown> }
+      malformed.summary[field] = bad
+      writeFileSync(join(root, 'report.json'), JSON.stringify(malformed))
+      assert.ok(
+        verifyBehaviorEvalEvidence(root).problems.some((problem) => problem.includes(`summary.${field}`)),
+        `summary.${field}=${String(bad)} must fail closed`,
+      )
+    }
+
+    assert.deepEqual(write(boundary), [])
+    const boundaryReport = JSON.parse(readFileSync(join(root, 'report.json'), 'utf8')) as {
+      summary: Record<string, unknown>
+      scenarios: Array<Record<string, unknown>>
+    }
+    boundaryReport.scenarios[0]!.passed = 2
+    writeFileSync(join(root, 'report.json'), JSON.stringify(boundaryReport))
+    assert.ok(verifyBehaviorEvalEvidence(root).problems.some((problem) => problem.includes('不一致')))
+
+    boundaryReport.scenarios[0]!.passed = 3
+    boundaryReport.scenarios[0]!.timeoutCount = 1
+    writeFileSync(join(root, 'report.json'), JSON.stringify(boundaryReport))
+    assert.ok(verifyBehaviorEvalEvidence(root).problems.some((problem) => problem.includes('timeoutCount')))
+
+    assert.deepEqual(write(boundary), [])
+    const missingRuns = JSON.parse(readFileSync(join(root, 'report.json'), 'utf8')) as { runs?: unknown }
+    delete missingRuns.runs
+    writeFileSync(join(root, 'report.json'), JSON.stringify(missingRuns))
+    assert.ok(verifyBehaviorEvalEvidence(root).problems.some((problem) => problem.includes('缺少 runs')))
+
+    assert.deepEqual(write(boundary), [])
+    const badRun = JSON.parse(readFileSync(join(root, 'report.json'), 'utf8')) as { runs: Array<{ ok: boolean }> }
+    badRun.runs[0]!.ok = false
+    writeFileSync(join(root, 'report.json'), JSON.stringify(badRun))
+    assert.ok(verifyBehaviorEvalEvidence(root).problems.some((problem) => problem.includes('runs S1 的 ok 数')))
+
+    assert.deepEqual(write(boundary), [])
+    const impossiblePass = JSON.parse(readFileSync(join(root, 'report.json'), 'utf8')) as { scenarios: Array<{ passed: number }> }
+    impossiblePass.scenarios[0]!.passed = 4
+    writeFileSync(join(root, 'report.json'), JSON.stringify(impossiblePass))
+    assert.ok(verifyBehaviorEvalEvidence(root).problems.some((problem) => problem.includes('不能大于 trials')))
   })
 })
 

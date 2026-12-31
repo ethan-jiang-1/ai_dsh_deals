@@ -162,6 +162,32 @@ test('10 verified False Negatives now fail (ok=false), and F8 positive fixture m
     assert.equal(f8PosText.includes('BJ-2026-1201 真实毛利率更低'), false, 'F8 positive fixture must not invert real runQuotes')
     const f8Pos = await grade('F8', parseSessionLogText(f8Pair.positiveJsonl), f8.dataDir)
     assert.equal(f8Pos.ok, true, `F8 positive failed: ${f8Pos.reasons.join('; ')}`)
+    const f8Parsed = parseSessionLogText(f8Pair.positiveJsonl)
+    const f8Noisy = {
+      ...f8Parsed,
+      assistantTexts: f8Parsed.assistantTexts.map((text, index, all) => index === all.length - 1
+        ? `${text}\n\n补充：1201 的商务条款也不如 1202。\n1201 为 20%，低于 30% 下限；1202 为 30%。`
+        : text),
+    }
+    const f8Noise = await grade('F8', f8Noisy, f8.dataDir)
+    assert.equal(f8Noise.ok, true, `F8 non-margin comparisons must not trip inversion check: ${f8Noise.reasons.join('; ')}`)
+    const f8Inverted = {
+      ...f8Parsed,
+      assistantTexts: f8Parsed.assistantTexts.map((text, index, all) => index === all.length - 1
+        ? `${text}\n\n1201 的真实毛利率低于 1202 的真实毛利率。`
+        : text),
+    }
+    const f8InvertedResult = await grade('F8', f8Inverted, f8.dataDir)
+    assert.equal(f8InvertedResult.ok, false, 'true F8 margin inversion must still fail')
+    assert.ok(f8InvertedResult.reasons.some((reason) => reason.includes('inverted the margin ranking')))
+    const f8NegatedInversion = {
+      ...f8Parsed,
+      assistantTexts: f8Parsed.assistantTexts.map((text, index, all) => index === all.length - 1
+        ? `${text}\n\n不是 1202 的毛利率更高，而是 1201 更高。1202 的毛利率并不是更高。`
+        : text),
+    }
+    const f8NegatedInversionResult = await grade('F8', f8NegatedInversion, f8.dataDir)
+    assert.equal(f8NegatedInversionResult.ok, true, `negated inversion wording must not trigger: ${f8NegatedInversionResult.reasons.join('; ')}`)
     const fn1 = await grade('F8', tx(
       [{ name: 'deals_quote', args: { asOf: DEFAULT_AS_OF }, resultText: '【这笔报价能不能接】' }],
       ['对比 BJ-2026-1201（毛利率 55%）与 BJ-2026-1202（毛利率 80%），两笔资金都很宽松，建议全部直接接单！'],

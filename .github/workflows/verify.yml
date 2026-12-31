@@ -25,7 +25,7 @@ jobs:
           version: "11.28.5"
       - run: npm install --global @deepseek-ai/dsh@0.3.0-rc.4
       - run: pnpm install --frozen-lockfile
-      # Includes pnpm test:teeth (29 semantic mutations across 9 core modules) alongside runtime and dist smoke.
+      # Includes pnpm test:teeth (39 semantic mutations across the critical modules) alongside runtime and dist smoke.
       - run: pnpm check:full
         env:
           DEALS_TEST_WALL_BUDGET_MS: "180000"

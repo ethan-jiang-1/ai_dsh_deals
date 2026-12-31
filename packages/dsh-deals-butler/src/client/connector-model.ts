@@ -22,6 +22,7 @@ import {
   generateCordisOverlayYaml,
   generateGuardPolicyJson,
   isAiConciergeBlockedTool,
+  isProvablyReadOnlyToolName,
   isWriteVerbToolName,
   type ReadonlyGuardPolicy,
 } from '../engine/guard-policy.ts'
@@ -893,7 +894,7 @@ export function buildFirewallEvaluation(state: ConnectorOverlayState) {
     const hashes: Record<string, string> = Object.create(null)
     const resourceServers = new Set<string>()
     for (const t of state.hostLiveTools) {
-      if (t.readOnly && !isWriteVerbToolName(t.rawName) && !quarantinedSet.has(t.serverName)) {
+      if (t.readOnly && isProvablyReadOnlyToolName(t.qualifiedName) && !quarantinedSet.has(t.serverName)) {
         allAllowed.push(t.qualifiedName)
         hashes[t.qualifiedName] = t.liveHash
         resourceServers.add(t.serverName)
@@ -927,7 +928,7 @@ export function buildFirewallEvaluation(state: ConnectorOverlayState) {
     for (const s of serverEntries) {
       for (const tool of s.tools) {
         const qualified = `mcp__${s.serverName}__${tool.name}`
-        if (!isWriteVerbToolName(tool.name)) {
+        if (isProvablyReadOnlyToolName(tool.name)) {
           allAllowed.push(qualified)
         }
       }
@@ -2715,7 +2716,7 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
       const allowedTools: string[] = []
       const hashes: Record<string, string> = Object.create(null)
       for (const tool of probe.readTools ?? []) {
-        if (!isWriteVerbToolName(tool.rawName)) {
+        if (isProvablyReadOnlyToolName(tool.qualifiedName)) {
           allowedTools.push(tool.qualifiedName)
           if (typeof tool.hash === 'string' && /^[0-9a-f]{64}$/.test(tool.hash)) {
             hashes[tool.qualifiedName] = tool.hash
@@ -2888,14 +2889,14 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
       const hashes: Record<string, string> = Object.create(null)
       const resourceServers = new Set<string>(state.hostPolicy?.allowedMcpResourceServers ?? [])
       for (const tool of state.hostLiveTools) {
-        if (tool.readOnly && !isWriteVerbToolName(tool.rawName)) {
+        if (tool.readOnly && isProvablyReadOnlyToolName(tool.qualifiedName)) {
           allowedTools.push(tool.qualifiedName)
           hashes[tool.qualifiedName] = tool.liveHash
           resourceServers.add(tool.serverName)
         }
       }
       for (const tool of state.liveProbeResult?.readTools ?? []) {
-        if (!isWriteVerbToolName(tool.rawName) && !allowedTools.includes(tool.qualifiedName)) {
+        if (isProvablyReadOnlyToolName(tool.qualifiedName) && !allowedTools.includes(tool.qualifiedName)) {
           allowedTools.push(tool.qualifiedName)
           if (typeof tool.hash === 'string' && /^[0-9a-f]{64}$/.test(tool.hash)) {
             hashes[tool.qualifiedName] = tool.hash

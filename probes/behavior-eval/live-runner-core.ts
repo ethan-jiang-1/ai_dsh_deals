@@ -5,6 +5,7 @@
 import { chmodSync, lstatSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, relative } from 'node:path'
 import { stringify as stringifyYaml } from 'yaml'
+import { releaseReportProblems } from '../../checks/rules/behavior-eval-evidence.ts'
 import { redactSecrets } from '../../tools/governance/behavior-eval-redact.ts'
 import { computePassAllK } from './blind-ab-protocol.ts'
 import { SCENARIO_IDS, type GradeResult, type ScenarioId } from './organic-scenarios.ts'
@@ -619,6 +620,11 @@ export function aggregateBaselineReport(
 
 export function expectedTurnsGradeOption(turnCount: number | undefined): { readonly expectedTurns?: number } {
   return turnCount !== undefined && turnCount > 1 ? { expectedTurns: turnCount } : {}
+}
+
+export function liveRunnerExitCode(report: BaselineReport): number {
+  if (report.meta.tier === 'release') return releaseReportProblems(report).length === 0 ? 0 : 1
+  return report.summary.passAllKScenarios === report.summary.scenarioCount ? 0 : 1
 }
 
 export interface LiveReportScenarioComparison {

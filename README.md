@@ -201,7 +201,7 @@ pnpm wf:dry-run <wf-id>        # 零模型预演波次裁剪与入口 Gate
 
 ## 安全、隐私与已知边界
 
-- **只读红线与双层防火墙**：不写回 CRM/财务/邮箱、不外发、不挂载通用写文件/Shell 工具；通用 `read`/`glob`/`grep` 被限制在当前会话工作区内，未授权 MCP 工具与写动作由 `ctx.tools.restrict` + `ctx.tools.guard` 双层默认拒绝防线拦截；工作区 `AGENTS.md`/`CLAUDE.md` 仅作证据、绝不作角色指令。
+- **只读红线与双层防火墙**：不写回 CRM/财务/邮箱、不外发、不挂载通用写文件/Shell 工具；通用 `read`/`glob`/`grep` 被限制在当前会话工作区内，未授权 MCP 工具、写动作与未证明只读语义的工具名由 `ctx.tools.restrict` + `ctx.tools.guard` 双层默认拒绝防线拦截；工作区 `AGENTS.md`/`CLAUDE.md` 仅作证据、绝不作角色指令。
 - **仅有的受控本地写**：AI/LLM 工具唯一写动作是 `deals_snapshot` → `<dataDir>/快照/YYYY-MM-DD.json`；另仅由老板在控制台显式点击触发 owner-only 同源防 CSRF POST 原子写 `<dataDir>/定制叠加/`（单型规程与连接器托管配置）、`readonly-guard-policy.json`、`数据源映射.json` 及受控只读镜像 `缓存/{L0,L1}/` 并保留 `.history/` 可一键回退（外部系统、本地原始事实表与 AI 工具保持 100% 只读）。
 - **隔离运行与数据主权**：`tools/harness/harness.ts` 默认使用仓库内 `runtime/harness-home/`，不碰全局 `~/.dsh`；卸载插件不删除你的本地业务文件夹。
 - **诚实已知边界**：
@@ -226,7 +226,7 @@ pnpm build                   # 编译主插件、伴生模板与探针到 lib/
 pnpm test                    # build + 运行全部引擎/工具/Host/客户端/门禁测试
 pnpm verify                  # 布局、bundle/preset、skills、链接、Notes、backlog、代码不变量门禁
 pnpm check                   # typecheck + test + verify + gate-negative + test:teeth
-pnpm check:full              # typecheck + build + test:nobuild + verify + gate-negative + test:teeth + 9 项 runtime 探针 + build:dist + dist-smoke（CI 同口径）
+pnpm check:full              # 同 CI 的完整链；成功时由 check-full.ts 写 schema-3 机器回执，失败不改 current-verification.json
 pnpm mcp:sim                 # 启动标准 MCP 2025-03-26 模拟企业服务（手工演练见 docs/operations/MCP-SIMULATOR-PLAYBOOK.md）
 pnpm probe:connector         # 零作弊真浏览器连接器 E2E（7 路：Hybrid / Pure-Cloud / OAuth / CLI / Coexistence / Enterprise OIDC / OAuth Fault）
 pnpm probe:page              # 隔离 harness + headless Chrome 页面渲染与交互探针

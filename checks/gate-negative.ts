@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { applyProcessNice, hasExplicitConcurrencyFlag, testWorkerBudget } from '../tools/test/cpu-budget.ts'
 import { compileCacheEnv } from '../tools/test/compile-cache.ts'
 import { verifyTrackedHygiene } from './rules/hygiene.ts'
-import { runVerify, type VerifyRuleId } from './verify.ts'
+import { VERIFY_RULE_IDS, runVerify, type VerifyRuleId } from './verify.ts'
 import { verifyBacklog } from './rules/backlog.ts'
 import { verifyClientContracts } from './rules/client-contracts.ts'
 import { verifyCodeInvariants } from './rules/code-invariants.ts'
@@ -78,7 +78,7 @@ function inferVerifyRules(expected: string): readonly VerifyRuleId[] | undefined
   if (expected.includes('status grammar')) return ['agent-notes']
   if (expected.includes('triggerDigest 与当前 model-visible') || expected.includes('status 必须是 verified') || expected.includes('14 天过期制')) return ['behavior-eval-evidence']
   if (expected.includes('no-client-chinese-reverse-translator') || expected.includes('no-conditional-hook-call') || expected.includes('no-unknown-icon-name') || expected.includes('no-unlabeled-icon-button')) return ['client-contracts']
-  if (expected.includes('sourceDigest 与当前源码不一致') || expected.includes('counts.xfail')) return ['verification-current']
+  if (expected.includes('sourceDigest 与当前源码不一致') || expected.includes('counts.xfail') || expected.includes('provenance')) return ['verification-current']
   if (expected.includes('找不到标题') || expected.includes('断言链接') || expected.includes('「必须成立的行为」不能为空') || expected.includes('不存在的 pnpm script')) return ['contract-map']
   if (expected.includes('archetypes/registry.json') || expected.includes('expectedNetProfitCents 漂移') || expected.includes('billingAlertDays=90 与内核默认 60 漂移') || expected.includes('promptRef 指向缺失') || expected.includes('unsupported exitGate check kind') || expected === 'cycle' || expected === 'minLength' || expected === 'maxTotalAgents') return ['archetypes']
   if (expected.includes('AGENTS.md') || expected.includes('本地链接不存在') || expected.includes('RULE-ENFORCER-MAP') || expected.includes('缺少 code-invariants 规则') || expected.includes('缺少 client-contracts 规则') || expected.includes('引用了已搬迁的旧扁平路径')) return ['docs-and-links']
@@ -176,7 +176,8 @@ try {
   }
   symlinkSync(join(repoRoot, 'node_modules'), join(copy, 'node_modules'), 'dir')
 
-  runGate(['checks/verify.ts'])
+  const baselineOnly = VERIFY_RULE_IDS.filter((id) => id !== 'verification-current').join(',')
+  runGate(['checks/verify.ts', `--only=${baselineOnly}`])
 
   await expectFailure(
     '根 AGENTS.md 没有路由到开发宪章',
@@ -503,6 +504,17 @@ try {
     'sourceDigest 与当前源码不一致',
   )
   await expectFailure(
+    '当前验证记录缺少 provenance 机器回执',
+    'docs/verification/current-verification.json',
+    (text: string) => {
+      const record = JSON.parse(text) as Record<string, unknown>
+      delete record.provenance
+      return `${JSON.stringify(record, null, 2)}\n`
+    },
+    ['checks/verify.ts'],
+    '缺少 provenance 机器回执',
+  )
+  await expectFailure(
     '当前验证记录的 counts 过期',
     'docs/verification/current-verification.json',
     (text: string) => text.replace(/"xfail":\s*\d+/, '"xfail": 99'),
@@ -623,7 +635,7 @@ try {
   await expectFailure(
     'behavior-eval-evidence 拦截非法 status 值',
     'docs/verification/behavior-eval-current.json',
-    (text: string) => text.replace('"status": "unverified"', '"status": "bogus"'),
+    (text: string) => text.replace(/"status":\s*"[^"]+"/, '"status": "bogus"'),
     ['checks/verify.ts'],
     'status 必须是 verified',
   )
@@ -1285,6 +1297,14 @@ try {
   }
 
   console.log(`gate-negative: ok — ${passedCount} mutation(s) passed in ${((Date.now() - startedAtMs) / 1000).toFixed(1)}s`)
+  const summaryPath = process.env.DEALS_GATE_NEGATIVE_SUMMARY_PATH
+  if (summaryPath) {
+    writeFileSync(summaryPath, `${JSON.stringify({
+      passed: passedCount,
+      durationMs: Date.now() - startedAtMs,
+      exit: 0,
+    })}\n`)
+  }
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error))
   process.exitCode = 1

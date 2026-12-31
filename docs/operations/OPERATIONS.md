@@ -27,7 +27,7 @@ pnpm start           # 自动选空闲端口并打印 URL，不自动打开浏�
 首屏是 **生意管家** 的 **眼前生意盘**（清单/四列看板 + 可展开回款时间线面板，四态阶段），三问交给确定性引擎；证据在右栏抽屉、数据与口径在另一抽屉，空目录是 Day 0 零表起手。页面只从当前 DSH Host 的 `/deals-butler/snapshot` 读取，不读浏览器本地文件。
 
 - **数据目录：** 会话工具优先级 = 工具参数 `dataDir` → preset `deals-tools` 行 `config.dataDir` → `DEALS_DATA_DIR` → 会话工作区 `生意管家/`。也可由 owner 在专用 profile 的 Host `deals-butler` 行配置 `dataDir`（优先于环境变量；开发 agent 不要手改 profile）；只设 Host 行时，必须在 preset `deals-tools` 行镜像同一目录，否则两边不一致。页面不接受数据目录参数；Host 路由支持 `asOf`/`quarter`。完整规则见 [DATA-CONTRACT.md](../design/DATA-CONTRACT.md#目录与读取面)。演示标记由 Host `config.demo`/`DEALS_DEMO` 决定，不按路径猜。
-- **只读防线：** preset 的 `deals-tools` 用四层防线守门：`ctx.tools.restrict` 响应 `tools/change` 与 `dealsConnectorRuntime.onPolicyChanged` 动态隐藏未授权继承工具；`ctx.tools.guard` 拦截 `bash`/`run_code`/`team_task_*`、未列白名单/写动词/hash 漂移/熔断的 MCP 工具及持久化按会话排除（`session-scopes.json`）；`system-prompt/assemble` 将 `mcp:<server>` 剥离为 0 字节并按白名单重写 `mcp:<server>:tools`；`tools/post-execute` 将全部 MCP 工具/资源（含 `isError: true` 与图片块）包裹非信任边界并截断至 `<= 32 KiB`。显式 `dataDir` 参数限工作区内；管理员 preset/Host 的绝对路径受信任。
+- **只读防线：** preset 的 `deals-tools` 用四层防线守门：`ctx.tools.restrict` 响应 `tools/change` 与 `dealsConnectorRuntime.onPolicyChanged` 动态隐藏未授权继承工具；`ctx.tools.guard` 拦截 `bash`/`run_code`/`team_task_*`、未列白名单/写动词/未带可识别只读语义的 MCP 工具名/hash 漂移/熔断的 MCP 工具及持久化按会话排除（`session-scopes.json`）；`system-prompt/assemble` 将 `mcp:<server>` 剥离为 0 字节并按白名单重写 `mcp:<server>:tools`；`tools/post-execute` 将全部 MCP 工具/资源（含 `isError: true` 与图片块）包裹非信任边界并截断至 `<= 32 KiB`。显式 `dataDir` 参数限工作区内；管理员 preset/Host 的绝对路径受信任。
 - **首页动作：** 「带入会话核查」「在会话中追问」「周报节奏」通过 `workspaceBinding` 核对数据目录；仅 `basename(dataDir)==='生意管家'` 时绑定其父目录，否则限于 `dataDir`；拒绝 `/`、`$HOME` 及其父目录、`tmpdir()`、`/tmp`/`/private/tmp`/`/var/tmp`/`/private/var/tmp` 及指向它们的符号链接（`WORKSPACE_UNSAFE_ROOT`）。「周报节奏」只预填 `/deals-weekly` 草稿，不自动发送或创建定时任务。已有未归档 `deals` 会话时走 `SmartRouterModal` 续聊并保护草稿。`deals_snapshot` 只写 `<dataDir>/快照/<日期>.json`。
 - 会话：打开公司文件夹为 Workspace → 新会话选 **生意管家** preset → 直接问「本周钱够不够 / 哪几单要出事 / 这笔报价能不能接」，或说「跑本周三问」。工具只在该 preset 内可见。
 
@@ -68,7 +68,7 @@ pnpm install && pnpm build     # 依赖 + 编译 lib/
 pnpm typecheck && pnpm test    # 类型 + Node 测试（先 build）
 pnpm verify                    # 布局/链接/notes/backlog/contract/code 等门禁
 pnpm check                     # typecheck + test + verify + gate-negative + test:teeth
-pnpm check:full                # check + 所有 runtime probes + probe:dist（CI 必须）
+pnpm check:full                # 完整链（CI 必须）；成功才写 schema-3 机器回执 current-verification.json
 pnpm mcp:sim                   # 启动模拟企业 MCP（默认 127.0.0.1:4310/mcp，演练见 MCP-SIMULATOR-PLAYBOOK.md）
 pnpm probe:connector           # 零 writeFileSync 作弊真浏览器连接器 E2E（Hybrid cn-erp + Pure-Cloud en-saas）
 pnpm probe:page --url '<URL>'  # 对已启动实际 URL 做启动页验证（不另起 harness）
@@ -80,6 +80,7 @@ pnpm wf:dry-run <wf-id>         # 零模型预演
 
 - 手动/视觉验收按 [首页浏览器检查单](../verification/VERIFICATION.md#首页浏览器检查单) 人工做；`pnpm probe:page` 只证明页面能打开并渲染，不替代人工视觉、真实模型或业务验收。
 - 测试经 `tools/test/cpu-budget.ts` 主动让路（并发 ≤4、`nice 10`）；`DEALS_TEST_WORKERS`/`DEALS_TEST_NICE` 可调，`DEALS_TEST_WALL_BUDGET_MS`/`DEALS_TEST_SINGLE_BUDGET_MS` 是墙钟预算。`NODE_COMPILE_CACHE` 由 `tools/test/compile-cache.ts` 注入。
+- `pnpm check:full` 只由 `tools/verification/check-full.ts` 串行编排并收集 tests / gate-negative / test-teeth 的真实机器摘要；9 个步骤全部 exit 0 后才原子写入带 `provenance.steps` 的 `docs/verification/current-verification.json`（schema 3），失败保留旧记录。`pnpm verification:digest` 只用于诊断，不再作为手填计数的更新入口。
 - `pnpm probe:dist` 用 staged TGZ + companion template 在干净 profile 验证安装/服务；`check:full` 的最后一步。
 - 演示数据业务日期是 2026Q4（asOf 2026-12-17）；过期后要更新演示数据或用相应日期。管理员级 overlay CLI：`node tools/deals/export-overlay.ts`（只读、拒绝明文密钥）。
 

@@ -271,9 +271,16 @@ export const TEST_TEETH_MUTATIONS: readonly TestTeethMutation[] = [
   {
     id: 'guard-policy-write-verb-deny',
     file: GUARD_POLICY,
-    find: '    if (!parsedMcp || isWriteVerbToolName(parsedMcp[2])) {',
+    find: '    if (!parsedMcp || isWriteVerbToolName(parsedMcp[2]) || !isProvablyReadOnlyToolName(name)) {',
     replace: '    if (!parsedMcp) {',
     testFile: MCP_GUARD_TEST,
+  },
+  {
+    id: 'guard-policy-positive-read-only-proof',
+    file: GUARD_POLICY,
+    find: '    if (!parsedMcp || isWriteVerbToolName(parsedMcp[2]) || !isProvablyReadOnlyToolName(name)) {',
+    replace: '    if (!parsedMcp || isWriteVerbToolName(parsedMcp[2])) {',
+    testFile: 'tests/tools/guard-boundary-matrix.tooling.test.ts',
   },
   {
     id: 'connector-hooks-corrupt-fail-closed',
@@ -632,5 +639,14 @@ if (invokedAsScript) {
     process.exitCode = 1
   } else {
     console.log(`test-teeth: ok — ${outcome.killed.length}/${TEST_TEETH_MUTATIONS.length} mutation(s) killed in ${elapsedSec}s`)
+    const summaryPath = process.env.DEALS_TEST_TEETH_SUMMARY_PATH
+    if (summaryPath) {
+      writeFileSync(summaryPath, `${JSON.stringify({
+        killed: outcome.killed.length,
+        total: TEST_TEETH_MUTATIONS.length,
+        durationMs: Date.now() - startedAt,
+        exit: 0,
+      })}\n`)
+    }
   }
 }

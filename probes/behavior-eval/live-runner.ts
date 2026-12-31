@@ -27,6 +27,7 @@ import {
   expectedTurnsGradeOption,
   findPersistedSessionLog,
   gradeToTrialRecord,
+  liveRunnerExitCode,
   parseLiveRunnerArgs,
   redactForReport,
   type LiveRunTrialRecord,
@@ -487,7 +488,7 @@ async function main(): Promise<number> {
       savedEvidence.push(resolvedOutPath)
     }
     process.stdout.write(json)
-    return report.summary.passAllKScenarios === report.summary.scenarioCount ? 0 : 1
+    return liveRunnerExitCode(report)
   } finally {
     process.off('SIGINT', onSignal)
     process.off('SIGTERM', onSignal)

@@ -3,7 +3,7 @@
  * Single source of truth consumed by store.ts, sync.ts, and Host connector routes.
  */
 import type { EntityAliasEntry } from '../../connector-mapping.ts'
-import { isWriteVerbToolName } from '../../guard-policy.ts'
+import { isProvablyReadOnlyToolName, isWriteVerbToolName } from '../../guard-policy.ts'
 import type { DomainSyncBinding, SyncDomain } from './types.ts'
 
 const VALID_SYNC_DOMAINS: ReadonlySet<string> = new Set([
@@ -53,7 +53,7 @@ export function validateDomainBindings(
     }
     const toolName = typeof item.toolName === 'string' ? item.toolName.trim() : ''
     const toolMatch = QUALIFIED_MCP_TOOL_RE.exec(toolName)
-    if (!toolMatch || toolMatch[2] === 'load_tools' || isWriteVerbToolName(toolMatch[2]!)) {
+    if (!toolMatch || toolMatch[2] === 'load_tools' || isWriteVerbToolName(toolMatch[2]!) || !isProvablyReadOnlyToolName(toolName)) {
       return { ok: false, message: `同步绑定工具名非法或包含写动词：${toolName || '空'}` }
     }
     let unit: 'wan' | 'yuan' | undefined

@@ -42,7 +42,7 @@
 
 - **模块边界** `checks/rules/module-boundaries.ts`：零循环依赖、禁 `src/` export * Barrel、单向分层、client 传递浏览器安全、`tools/` 禁引 `probes/`、包内防越界、非测试禁引 `tests/`、深模块入口/测试边界、`lib/` 文件 ≤800 行、域级唯一导出与重复导出棘轮（`deep-module-entrypoint-boundary`、`deep-module-tests-through-entrypoints`、`ai-first-file-length-budget`、`export-width-ratchet`、`duplicate-domain-reexport` 等）。
 - **架构/数据/门禁**：`archetypes.ts`（注册表/阈值/样例漂移）、`bundle.ts`（bundle 元数据/权限/预设/依赖/考场词）、`repo-layout.ts`（TS-only、文件名、根目录白名单）、`test-architecture.ts`（xfail/命名/无 sleep、`tests-explicit-any-ratchet`、`client-hooks-ratchet`）、`hygiene.ts`（敏感数据/跟踪卫生）、`private-paths.ts`（无私机路径）。
-- **文档/流程**：`docs-and-links.ts`（links/AGENTS 路由/skills）、`backlog.ts`（issue/bug/research 形状/索引/误并组）、`agent-notes.ts`（Note 生命周期/章节目录）、`contract-map.ts`（条款 anchor/证据/边界台账）、`verification-current.ts`（sourceDigest/counts）、`behavior-eval-evidence.ts`（triggerDigest/四态）、`probe:dsh-contract`（真 DSH 常量/槽位）。
+- **文档/流程**：`docs-and-links.ts`（links/AGENTS 路由/skills）、`backlog.ts`（issue/bug/research 形状/索引/误并组）、`agent-notes.ts`（Note 生命周期/章节目录）、`contract-map.ts`（条款 anchor/证据/边界台账）、`verification-current.ts`（schema-3 `provenance` 机器回执/sourceDigest/counts）、`behavior-eval-evidence.ts`（triggerDigest/四态）、`probe:dsh-contract`（真 DSH 常量/槽位）。
 - **真实页面**：`probes/browser/interaction-invariants.ts` 的 7 条物理不变量（滚动/视口裁切/亮暗对比/空 SVG/横向溢出/零异常/reload 隔离），进 `pnpm check:runtime`；`pnpm probe:dist` 覆盖 staged TGZ。
 - **运行态授权**：`tools/pre-execute`（prepend）对 `schedule_create`/`schedule_edit` 每次返回 `ask`，未获用户确认不执行；`tests/tools/schedule-authorization.tooling.test.ts` 证明无确认不落到 next，规则表与 `OP-03` 合同行同步。
 

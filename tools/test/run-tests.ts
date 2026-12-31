@@ -8,7 +8,7 @@
  * budget, so suite growth can never silently drift past its health envelope.
  */
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { availableParallelism, tmpdir } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -187,6 +187,19 @@ function main() {
     for (const err of budgetErrors) console.error(`health: BUDGET EXCEEDED — ${err}`)
     process.exitCode = 1
     return
+  }
+  const summaryPath = process.env.DEALS_TEST_SUMMARY_PATH
+  if (summaryPath) {
+    writeFileSync(summaryPath, `${JSON.stringify({
+      total: telemetry.total,
+      passed: telemetry.passed,
+      failed: telemetry.failed,
+      xfail: telemetry.xfailCount,
+      skipped,
+      todo,
+      cancelled,
+      wallMs,
+    })}\n`)
   }
   process.exitCode = exitCode
 }

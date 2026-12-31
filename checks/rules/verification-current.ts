@@ -9,8 +9,11 @@
  * (AGENTS.md/README.md anywhere, CHARTER, notes, .agents, backlog, non-contract
  * docs) is intentionally out: documentation consistency is checked by links and
  * review, and editing prose must not invalidate a verification run. The record
- * also carries the cheap counts that `verify` can rederive; tests/pass/fail/
- * gateNegative remain self-reported and are treated as an asserted run summary.
+ * also carries cheap counts and a schema-3 provenance receipt. Only
+ * `tools/verification/check-full.ts` writes it after all steps exit 0; verify
+ * checks the receipt shape and the recomputable counts. This makes the default
+ * path produce truthful provenance, not a cryptographic proof against a forged
+ * hand edit.
  */
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
@@ -23,6 +26,11 @@ import { isGeneratedLibPath, walkRepoFiles } from '../lib/shared-fs.ts'
 import { verifyTestArchitecture } from './test-architecture.ts'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
+export const CURRENT_VERIFICATION_SCHEMA = 3
+export const CHECK_FULL_RUNNER = 'tools/verification/check-full.ts'
+export const CHECK_FULL_STEP_IDS = [
+  'typecheck', 'build', 'tests', 'verify', 'gate-negative', 'test-teeth', 'runtime', 'build-dist', 'dist-smoke',
+] as const
 const DIGEST_DIRS = ['packages', 'tests', 'tools', 'checks', 'probes', 'benchmarks', 'deals-workspace', '.github']
 const DIGEST_FILES = ['package.json', 'tsconfig.json', 'pnpm-lock.yaml', '.gitignore']
 const DIGEST_CONTRACT_FILES = CONTRACT_DOCS
@@ -88,13 +96,13 @@ export function collectVerificationCounts(root: string = REPO_ROOT): Verificatio
   }
 }
 
-function countActiveBugs(root: string): number {
+export function countActiveVerificationBugs(root: string): number {
   const dir = join(root, '_backlog', 'bugs')
   if (!existsSync(dir)) return 0
   return readdirSync(dir).filter((name) => /^BUG-\d{3,5}-.+\.md$/.test(name)).length
 }
 
-function countTestFiles(root: string): number {
+export function countVerificationTestFiles(root: string = REPO_ROOT): number {
   const base = join(root, 'tests')
   if (!existsSync(base)) return 0
   return walkRepoFiles(root, base, {
@@ -126,7 +134,9 @@ export function verifyCurrentVerification(root: string = REPO_ROOT, counts?: Ver
   }
   if (!isPlainObject(parsed)) return { problems: ['current-verification.json 顶层必须是对象'], record: null }
   const record = parsed
-  if (record.schema !== 2) problems.push('current-verification.json 的 schema 必须是 2')
+  if (record.schema !== CURRENT_VERIFICATION_SCHEMA) {
+    problems.push(`current-verification.json 的 schema 必须是 ${CURRENT_VERIFICATION_SCHEMA}`)
+  }
   if (record.command !== 'pnpm check:full') problems.push('current-verification.json 的 command 必须是 pnpm check:full')
   if (record.exit !== 0) problems.push('current-verification.json 的 exit 必须是 0')
   if (typeof record.verifiedAt !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(record.verifiedAt)) {
@@ -137,7 +147,49 @@ export function verifyCurrentVerification(root: string = REPO_ROOT, counts?: Ver
   } else {
     const actual = computeVerificationSourceDigest(root)
     if (record.sourceDigest !== actual) {
-      problems.push(`current-verification.json 的 sourceDigest 与当前源码不一致（记录 ${record.sourceDigest}，实际 ${actual}）；复跑 pnpm check:full 后用 pnpm verification:digest 更新`)
+      problems.push(`current-verification.json 的 sourceDigest 与当前源码不一致（记录 ${record.sourceDigest}，实际 ${actual}）；复跑 pnpm check:full 生成新的机器回执，不要手填 counts`)
+    }
+  }
+  if (typeof record.dsh !== 'string' || record.dsh.trim() === '') {
+    problems.push('current-verification.json 缺少 dsh 版本记录')
+  }
+  if (typeof record.node !== 'string' || record.node.trim() === '') {
+    problems.push('current-verification.json 缺少 node 版本记录')
+  }
+
+  const provenance = isPlainObject(record.provenance) ? record.provenance : null
+  if (provenance === null) {
+    problems.push('current-verification.json 缺少 provenance 机器回执（必须由 pnpm check:full 生成，禁止手填 counts）')
+  } else {
+    if (provenance.runner !== CHECK_FULL_RUNNER) {
+      problems.push(`current-verification.json provenance.runner 必须是 ${CHECK_FULL_RUNNER}`)
+    }
+    if (typeof provenance.runId !== 'string' || !/^[A-Za-z0-9._:-]{8,128}$/.test(provenance.runId)) {
+      problems.push('current-verification.json provenance.runId 必须是 8–128 位机器运行标识')
+    }
+    const startedAt = typeof provenance.startedAt === 'string' ? Date.parse(provenance.startedAt) : Number.NaN
+    const completedAt = typeof provenance.completedAt === 'string' ? Date.parse(provenance.completedAt) : Number.NaN
+    if (!Number.isFinite(startedAt) || !Number.isFinite(completedAt) || startedAt > completedAt) {
+      problems.push('current-verification.json provenance.startedAt/completedAt 必须是递增的 ISO 时间')
+    }
+    const stepRecords = Array.isArray(provenance.steps) ? provenance.steps : []
+    if (stepRecords.length !== CHECK_FULL_STEP_IDS.length) {
+      problems.push(`current-verification.json provenance.steps 必须按顺序包含 ${CHECK_FULL_STEP_IDS.join(', ')}`)
+    } else {
+      for (let i = 0; i < CHECK_FULL_STEP_IDS.length; i += 1) {
+        const step = stepRecords[i]
+        if (!isPlainObject(step)) {
+          problems.push(`current-verification.json provenance.steps[${i}] 必须是对象`)
+          continue
+        }
+        if (step.id !== CHECK_FULL_STEP_IDS[i]) {
+          problems.push(`current-verification.json provenance.steps[${i}].id 必须是 ${CHECK_FULL_STEP_IDS[i]}（顺序固定）`)
+        }
+        if (step.exit !== 0) problems.push(`current-verification.json provenance.steps[${i}].exit 必须为 0`)
+        if (!Number.isInteger(step.durationMs) || (step.durationMs as number) < 0) {
+          problems.push(`current-verification.json provenance.steps[${i}].durationMs 必须是非负整数`)
+        }
+      }
     }
   }
 
@@ -146,7 +198,7 @@ export function verifyCurrentVerification(root: string = REPO_ROOT, counts?: Ver
     problems.push('current-verification.json 缺少 counts 对象')
     return { problems, record }
   }
-  const requiredCounts = ['tests', 'pass', 'fail', 'xfail', 'activeBugs', 'contractRows', 'gateNegative', 'testFiles']
+  const requiredCounts = ['tests', 'pass', 'fail', 'xfail', 'activeBugs', 'contractRows', 'gateNegative', 'testTeeth', 'testFiles']
   for (const field of requiredCounts) {
     if (!Number.isInteger(recordCounts[field]) || (recordCounts[field] as number) < 0) {
       problems.push(`current-verification.json 的 counts.${field} 必须是非负整数`)
@@ -160,16 +212,17 @@ export function verifyCurrentVerification(root: string = REPO_ROOT, counts?: Ver
     problems.push(`current-verification.json 的 counts.tests=${tests} 不等于 pass+fail=${pass + fail}`)
   }
   if (record.exit === 0 && fail > 0) problems.push('current-verification.json 的 exit=0 却记录 fail>0')
-  const testFiles = countTestFiles(root)
+  const testFiles = countVerificationTestFiles(root)
   if (tests >= 0 && tests < testFiles) problems.push(`current-verification.json 的 counts.tests=${tests} 小于当前 tests/*.test.ts 文件数 ${testFiles}`)
   if (asNumber('testFiles') !== testFiles) {
     problems.push(`current-verification.json 的 counts.testFiles=${asNumber('testFiles')} 与当前 tests/*.test.ts 文件数 ${testFiles} 不一致`)
   }
-  const activeBugs = countActiveBugs(root)
+  const activeBugs = countActiveVerificationBugs(root)
   if (asNumber('activeBugs') !== activeBugs) {
     problems.push(`current-verification.json 的 counts.activeBugs=${asNumber('activeBugs')} 与当前活跃 bug 卡 ${activeBugs} 不一致`)
   }
   if (asNumber('gateNegative') < 1) problems.push('current-verification.json 缺少有效的 counts.gateNegative（至少为 1）')
+  if (asNumber('testTeeth') < 1) problems.push('current-verification.json 缺少有效的 counts.testTeeth（至少为 1）')
 
   const actualCounts = counts ?? collectVerificationCounts(root)
   for (const field of ['contractRows', 'xfail'] as const) {

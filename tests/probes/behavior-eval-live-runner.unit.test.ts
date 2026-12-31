@@ -8,8 +8,11 @@ import { zstdCompressSync } from 'node:zlib'
 import {
   aggregateBaselineReport,
   findPersistedSessionLog,
+  liveRunnerExitCode,
   parseLiveRunnerArgs,
+  type BaselineReport,
 } from '../../probes/behavior-eval/live-runner-core.ts'
+import { SCENARIO_IDS } from '../../probes/behavior-eval/organic-scenarios.ts'
 import { waitFor } from '../../probes/shared/wait-for.ts'
 
 function makeV4Jsonl(sessionId: string): string {
@@ -208,6 +211,73 @@ test('aggregateBaselineReport computes pass^k, passRate, stop counts, and redact
   const serialized = JSON.stringify(report)
   assert.equal(serialized.includes('sk-live-secret123456'), false)
   assert.equal(serialized.includes('token=abc123def'), false)
+})
+
+test('live runner exits 0 for a release report that meets the stochastic quality gate instead of requiring 81/81', () => {
+  const passes = Array<number>(SCENARIO_IDS.length).fill(3)
+  passes[24] = 2
+  passes[25] = 2
+  passes[26] = 1
+  const buildReport = (passedByScenario: number[]): BaselineReport => JSON.parse(JSON.stringify({
+    schema: 1,
+    meta: {
+      tier: 'release',
+      generatedAt: '2026-12-31T00:00:00.000Z',
+      asOf: '2026-12-31',
+      provider: 'deepseek-official',
+      model: 'deepseek-flash',
+      trialsPerScenario: 3,
+      timeoutMs: 300000,
+      triggerDigest: 'a'.repeat(64),
+    },
+    summary: {
+      scenarioCount: SCENARIO_IDS.length,
+      totalRuns: SCENARIO_IDS.length * 3,
+      passedRuns: passedByScenario.reduce((sum, passed) => sum + passed, 0),
+      overallPassRate: 0.9506,
+      passAllKScenarios: passedByScenario.filter((passed) => passed === 3).length,
+      passAllKRate: 0.8889,
+      inputRequiredCount: 0,
+      timeoutCount: 0,
+      errorCount: 0,
+      ittPassRate: 0.9506,
+      perProtocolRuns: SCENARIO_IDS.length * 3,
+      perProtocolPassRate: 0.9506,
+      latencySpread: { minMs: 1, medianMs: 1, maxMs: 1, iqrMs: 0 },
+    },
+    slices: [],
+    scenarios: SCENARIO_IDS.map((scenarioId, index) => ({
+      scenarioId,
+      trials: 3,
+      passed: passedByScenario[index] ?? 0,
+      passRate: (passedByScenario[index] ?? 0) / 3,
+      passAllK: passedByScenario[index] === 3 ? 1 : 0,
+      inputRequiredCount: 0,
+      timeoutCount: 0,
+      errorCount: 0,
+      failureReasons: [],
+    })),
+    runs: SCENARIO_IDS.flatMap((scenarioId, index) => [1, 2, 3].map((trial) => ({
+      runKey: `${scenarioId}-t${trial}`,
+      scenarioId,
+      trial,
+      sessionId: null,
+      stopReason: 'idle',
+      pendingInput: [],
+      durationMs: 1,
+      ok: trial <= (passedByScenario[index] ?? 0),
+      observedTools: [],
+      reasons: [],
+      logPath: null,
+      error: null,
+    }))),
+  })) as BaselineReport
+
+  const report = buildReport(passes)
+  assert.equal(liveRunnerExitCode(report), 0, '77/81 and 24/27 pass^k must exit 0')
+  const zeroPass = Array<number>(SCENARIO_IDS.length).fill(3)
+  zeroPass[26] = 0
+  assert.equal(liveRunnerExitCode(buildReport(zeroPass)), 1, 'a zero-pass scenario must exit 1')
 })
 
 test('probes/behavior-eval/live-runner.ts --dry-run materializes zero-exam-word workspaces and writes --out report surviving cleanup', () => {

@@ -57,11 +57,21 @@ const WRITE_VERB_LIST = [
   'charge', 'bill', 'invoice',
   // BUG-159: lifecycle / approval / ownership write verbs
   'mark', 'complete', 'enable', 'disable', 'accept', 'renew', 'confirm', 'claim',
+  // Issue 03 audit follow-up: additional action verbs; noun compounds such as
+  // "get_import_status" stay readable because import/sync are not global verbs.
+  'change', 'mutate', 'alter', 'manage', 'operate', 'perform', 'process', 'handle',
+  'deactivate', 'activate', 'restore', 'clone', 'duplicate',
   // External data-exfiltration verbs (share/export checked separately with benign-noun exemptions)
   'exfiltrate', 'dump',
 ] as const
 const EXFIL_VERB_LIST = ['shares', 'share', 'sharing', 'exports', 'export', 'exporting'] as const
 const EXFIL_VERB_PATTERN = /(?:^|[._\-\/:])(?:re|un|over|de|v\d+)?(?:shares?|sharing|exports?|exporting)(?:$|[._\-\/:])/i
+const READ_VERB_LIST = [
+  'read', 'get', 'list', 'query', 'search', 'view', 'find', 'count', 'inspect', 'check',
+  'describe', 'fetch', 'lookup', 'preview', 'show', 'status', 'stat',
+  'summary', 'report', 'detail', 'details', 'info', 'overview', 'balance', 'pct', 'percent', 'rate', 'total', 'amount',
+] as const
+const READ_VERB_PATTERN = new RegExp(`(?:^|[._\\-\\/:])(?:${READ_VERB_LIST.join('|')})(?:$|[._\\-\\/:])`, 'i')
 const COMPACT_WRITE_SUFFIX_PATTERN = /^(?:file|files|dir|directory|folder|path|paths|object|objects|record|records|entry|entries|bucket|buckets|item|items|link|links|name|names|list|all|report|reports|row|rows|doc|docs|order|orders|deal|deals|user|users|owner|owners|email|emails|mail|meeting|meetings|fee|fees|member|members|role|roles|permission|permissions|task|tasks|account|accounts|note|notes|msg|message|messages|event|events|job|jobs|plan|plans|tag|tags|card|cards|issue|issues|comment|comments|key|keys|token|tokens|secret|secrets|customer|customers|contract|contracts|quote|quotes|lead|leads|invoice|invoices|project|projects|data|csv|xlsx|json|external|dump)$/
 const WRITE_VERB_PATTERN = new RegExp(`(?:^|[._\\-\\/:])(?:re|un|over|de|v\\d+)?(?:${WRITE_VERB_LIST.join('|')})(?:$|[._\\-\\/:])`, 'i')
 const SERVER_NAME_PATTERN = /^[A-Za-z0-9_-]{1,32}$/
@@ -296,6 +306,25 @@ export function isWriteVerbToolName(name: string): boolean {
   return false
 }
 
+/**
+ * Positive read-only proof available from the DSH 0.3.0-rc.4 MCP bridge:
+ * the bridge does not carry MCP `annotations`, so a safety boundary that only
+ * subtracts known write verbs leaves every unseen synonym (`import`, `sync`,
+ * `ingest`, ...) allowed. Require a recognised read verb as well as the write
+ * verb gate; coordinator words (`and`/`or`/`then`) reject compound names.
+ */
+export function isProvablyReadOnlyToolName(name: string): boolean {
+  const raw = String(name ?? '').trim()
+  if (raw === '' || isWriteVerbToolName(raw)) return false
+  const mcpMatch = MCP_TOOL_NAME_PATTERN.exec(raw)
+  const target = mcpMatch ? mcpMatch[2] : raw
+  const split = target
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
+  if (/(?:^|[._\-\/:])(?:and|or|then)(?:$|[._\-\/:])/i.test(split)) return false
+  return READ_VERB_PATTERN.test(split)
+}
+
 export function normalizeGuardPolicy(raw: unknown): ReadonlyGuardPolicy {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
     return { allowedMcpTools: [], allowedMcpResourceServers: [] }
@@ -412,7 +441,7 @@ export function computeAllowedInheritedTools(
     const match = MCP_TOOL_NAME_PATTERN.exec(toolName)
     if (!match) continue
     if (match[2] === 'load_tools') continue
-    if (isWriteVerbToolName(match[2])) continue
+    if (!isProvablyReadOnlyToolName(toolName)) continue
     serversWithReadTools.add(match[1])
     if (inheritedSet.has(toolName)) admitted.add(toolName)
   }
@@ -568,7 +597,7 @@ export function evaluateGuardDecision(
         return `只读守卫：${name} 禁止递归加载 load_tools，整批拒绝。`
       }
       const qualified = `mcp__${server}__${trimmedItem}`
-      if (isWriteVerbToolName(trimmedItem) || !allowSet.has(qualified)) {
+      if (isWriteVerbToolName(trimmedItem) || !isProvablyReadOnlyToolName(qualified) || !allowSet.has(qualified)) {
         return `只读守卫：${name} 请求加载未授权或含写动作动词的工具（${qualified}），整批拒绝。`
       }
     }
@@ -584,7 +613,7 @@ export function evaluateGuardDecision(
       return `只读守卫：非法 MCP loader 名称 ${name}，已拒绝。`
     }
     const parsedMcp = MCP_TOOL_NAME_PATTERN.exec(name)
-    if (!parsedMcp || isWriteVerbToolName(parsedMcp[2])) {
+    if (!parsedMcp || isWriteVerbToolName(parsedMcp[2]) || !isProvablyReadOnlyToolName(name)) {
       return `只读守卫：工具 ${name} 命中写动作/高危动词拦截（即使在白名单中仍强制拒绝）。`
     }
     if (isServerInCollection(parsedMcp[1], runtimeCtx?.quarantinedServers)) {
@@ -639,7 +668,7 @@ export function generateGuardPolicyJson(
     if (!parsed) {
       return { ok: false, reason: '非法 MCP 工具名（必须符合 mcp__<server>__<tool>）。' }
     }
-    if (isWriteVerbToolName(parsed[2])) {
+    if (isWriteVerbToolName(parsed[2]) || !isProvablyReadOnlyToolName(toolName)) {
       return { ok: false, reason: '拒绝将含写动作动词的工具写入白名单。' }
     }
     if (requireHashes) {

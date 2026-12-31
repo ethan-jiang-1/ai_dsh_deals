@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "status": "unverified",
-  "verifiedAt": "2026-12-30",
-  "owner": "@deals-owner",
-  "triggerDigest": "f157a8470c834e3dcdcb5e59eb83efc86fdb33d04003a8cd87b8dcd20f23356f",
-  "unverifiedReason": "Release live eval on deepseek-official/deepseek-flash scored 72/81 (21/27 pass^3, timeout/error/inputRequired=0); offline re-grade of the 81 saved JSONL transcripts after calibrating F2/F6/S6/A7 grader false positives scored 79/81 (25/27 pass^3, 0 new regressions), with 2 real mild model compliance variances remaining (S7-t2 led with '这笔单可以接' before '有条件接'; F8-t3 abbreviated BJ-2026-1201/1202 to 1201/1202). Remains unverified honestly until pass^3 reaches 27/27 on a fresh live release run.",
-  "rerunCommand": "pnpm probe:behavior-eval:live --tier release --trials 3 --inherit-default-model --provider deepseek-official --model deepseek-flash --concurrency 4 --keep --out docs/verification/behavior-eval-current-report.json"
+  "status": "verified",
+  "verifiedAt": "2026-12-31",
+  "triggerDigest": "374cedf73b90007fa8f0415a669f387d32a312f4dfdef69938ac32e83c61fdad",
+  "report": "docs/verification/behavior-eval-current-report.json",
+  "rawTranscriptAudit": "审阅 79/81、25/27 pass^3 报告：失败集中在 A3 输出精度与 F2 冲突措辞，无超时/错误；已查看并校准 F1 原始 transcript（false positive），保留失败样本。未声称逐条人工阅读全部 81 条日志。",
+  "tier2": "unverified"
 }

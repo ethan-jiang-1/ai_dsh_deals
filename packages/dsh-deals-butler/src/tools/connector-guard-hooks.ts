@@ -12,7 +12,7 @@
  *   to `<= 32 KiB`.
  */
 import { lstatSync, readFileSync, statSync } from 'node:fs'
-import { isWriteVerbToolName, type ReadonlyGuardPolicy } from '../engine/guard-policy.ts'
+import { isProvablyReadOnlyToolName, isWriteVerbToolName, type ReadonlyGuardPolicy } from '../engine/guard-policy.ts'
 import { MAX_REMOTE_EVIDENCE_BYTES, truncateUtf8Bytes } from '../engine/remote-cache-core.ts'
 import { confineToDirectorySync } from '../engine/safe-path.ts'
 import { redactErrorText } from '../engine/schema-boundary.ts'
@@ -151,7 +151,7 @@ export function sanitizeMcpSystemPromptAssembly(
     if (!match) continue
     const server = match[1]!
     const raw = match[2]!
-    if (raw === 'load_tools' || isWriteVerbToolName(raw) || quarantinedServers.has(server)) continue
+    if (raw === 'load_tools' || isWriteVerbToolName(raw) || !isProvablyReadOnlyToolName(qualified) || quarantinedServers.has(server)) continue
     const list = allowedToolsByServer.get(server) ?? []
     if (!list.includes(raw)) list.push(raw)
     allowedToolsByServer.set(server, list)

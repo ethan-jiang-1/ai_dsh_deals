@@ -15,9 +15,9 @@ import {
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url))
 
-test('test-teeth manifest: 38 distinct teeth across critical modules whose source snippet occurs exactly once', () => {
-  assert.equal(TEST_TEETH_MUTATIONS.length, 38)
-  assert.equal(new Set(TEST_TEETH_MUTATIONS.map((mutation) => mutation.id)).size, 38)
+test('test-teeth manifest: 39 distinct teeth across critical modules whose source snippet occurs exactly once', () => {
+  assert.equal(TEST_TEETH_MUTATIONS.length, 39)
+  assert.equal(new Set(TEST_TEETH_MUTATIONS.map((mutation) => mutation.id)).size, 39)
   const files = new Set(TEST_TEETH_MUTATIONS.map((m) => m.file))
   for (const requiredFile of [
     'packages/dsh-deals-butler/src/engine/quote-core.ts',

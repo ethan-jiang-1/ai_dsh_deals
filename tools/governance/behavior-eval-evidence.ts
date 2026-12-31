@@ -13,7 +13,7 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { zstdDecompressSync } from 'node:zlib'
 import { CORE_RELEASE_MIN_SCENARIOS, SCENARIO_IDS, SCENARIO_META, type ScenarioId } from '../../checks/lib/behavior-eval-scenarios.ts'
-import { computeBehaviorEvalTriggerDigest } from '../../checks/rules/behavior-eval-evidence.ts'
+import { computeBehaviorEvalTriggerDigest, releaseReportProblems } from '../../checks/rules/behavior-eval-evidence.ts'
 import { hasResidualSecret, redactSecrets } from './behavior-eval-redact.ts'
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
@@ -681,14 +681,7 @@ function main(): void {
     }
     const inferred: 'partial' | 'failed' = passedRuns > 0 ? 'partial' : 'failed'
     const status = args.status ?? inferred
-    const isFullReleaseClean = report.schema === 1
-      && scenarioCount === SCENARIO_IDS.length
-      && passAllKScenarios === scenarioCount
-      && Number(meta.trialsPerScenario ?? 0) >= 3
-      && timeoutCount === 0
-      && errorCount === 0
-      && inputRequiredCount === 0
-      && meta.tier !== 'smoke'
+  const isFullReleaseClean = releaseReportProblems(report).length === 0
     if (status === 'partial' && passedRuns <= 0) {
       throw new Error('cannot record status=partial when passedRuns is 0 (use failed)')
     }
@@ -735,8 +728,9 @@ function main(): void {
   if (SCENARIO_IDS.length < CORE_RELEASE_MIN_SCENARIOS) {
     throw new Error(`SCENARIO_IDS (${SCENARIO_IDS.length}) is below release floor (${CORE_RELEASE_MIN_SCENARIOS})`)
   }
-  if (summary.scenarioCount !== SCENARIO_IDS.length || summary.passAllKScenarios !== SCENARIO_IDS.length) {
-    throw new Error(`behavior-eval report is not ${SCENARIO_IDS.length}/${SCENARIO_IDS.length} pass^k; refusing to record a partial baseline`)
+  const releaseProblems = releaseReportProblems(report)
+  if (releaseProblems.length > 0) {
+    throw new Error(`behavior-eval report fails Release quality gate: ${releaseProblems.join('；')}`)
   }
   if (Number(meta.trialsPerScenario ?? 0) < 3) {
     throw new Error('behavior-eval report must use trialsPerScenario >= 3')

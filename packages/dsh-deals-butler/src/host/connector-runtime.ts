@@ -29,6 +29,7 @@ import {
   computeToolCatalogHash,
   evaluateGuardDecision,
   evaluateMcpServerInstructions,
+  isProvablyReadOnlyToolName,
   isWriteVerbToolName,
   normalizeGuardPolicy,
   sha256Hex,
@@ -546,7 +547,7 @@ export function createDealsConnectorRuntime(
       if (!match || match[2] === 'load_tools') continue
       const serverName = match[1]!
       const rawName = match[2]!
-      const readOnly = !isWriteVerbToolName(rawName)
+      const readOnly = isProvablyReadOnlyToolName(def.name)
       const liveHash = computeToolCatalogHash({
         name: def.name,
         description: typeof def.description === 'string' ? def.description : '',
@@ -1095,7 +1096,7 @@ export function createDealsConnectorRuntime(
    * toolCatalogHash is pinned. Strictly rejects write verbs and enforces 8s / 4 MiB caps.
    */
   async function invokeReadOnlySampleTool(liveDef: HostToolDefLike, rawName: string): Promise<{ readonly ok: true; readonly payload: unknown } | { readonly ok: false }> {
-    if (isWriteVerbToolName(rawName) || rawName === 'load_tools' || typeof liveDef.execute !== 'function') {
+    if (!isProvablyReadOnlyToolName(liveDef.name) || rawName === 'load_tools' || typeof liveDef.execute !== 'function') {
       return { ok: false }
     }
     let timer: ReturnType<typeof setTimeout> | null = null
@@ -1152,7 +1153,7 @@ export function createDealsConnectorRuntime(
       }
       if (!/^[A-Za-z0-9_.-]{1,128}$/.test(rawName)) continue
       const description = typeof def.description === 'string' ? def.description : ''
-      if (isWriteVerbToolName(rawName)) {
+      if (isWriteVerbToolName(rawName) || !isProvablyReadOnlyToolName(def.name)) {
         blockedWriteTools.push({ rawName, qualifiedName: def.name, description })
       } else {
         const hash = computeToolCatalogHash({
@@ -1341,7 +1342,7 @@ export function createDealsConnectorRuntime(
       if (rawName === '' || rawName === 'load_tools' || !/^[A-Za-z0-9_.-]{1,128}$/.test(rawName)) continue
       const qualifiedName = `mcp__${serverName}__${rawName}`
       const description = typeof item.description === 'string' ? item.description : ''
-      if (isWriteVerbToolName(rawName)) {
+      if (isWriteVerbToolName(rawName) || !isProvablyReadOnlyToolName(qualifiedName)) {
         blockedWriteTools.push({ rawName, qualifiedName, description })
       } else {
         const hash = computeToolCatalogHash({

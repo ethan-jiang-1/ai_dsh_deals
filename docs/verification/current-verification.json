@@ -1,23 +1,77 @@
 {
-  "schema": 2,
+  "schema": 3,
   "verifiedAt": "2026-12-31",
   "command": "pnpm check:full",
   "exit": 0,
   "dsh": "0.3.0-rc.4",
-  "node": "24.23.0",
-  "sourceDigest": "f7deaf205b8a15129e3546a9bf05919a80c08bd1f6a5fc69e046cd71e371e3b2",
+  "node": "v24.23.0",
+  "sourceDigest": "13b533b1bd83bd6bc0df3f58335f37ddbca77a92312dac02a66b98ae1f94162d",
+  "provenance": {
+    "runner": "tools/verification/check-full.ts",
+    "runId": "b9ac3fd8-b740-46f1-9dc3-26e206c7602c",
+    "startedAt": "2026-12-31T09:17:43.999Z",
+    "completedAt": "2026-12-31T09:26:25.080Z",
+    "steps": [
+      {
+        "id": "typecheck",
+        "exit": 0,
+        "durationMs": 13746
+      },
+      {
+        "id": "build",
+        "exit": 0,
+        "durationMs": 18504
+      },
+      {
+        "id": "tests",
+        "exit": 0,
+        "durationMs": 89754
+      },
+      {
+        "id": "verify",
+        "exit": 0,
+        "durationMs": 5606
+      },
+      {
+        "id": "gate-negative",
+        "exit": 0,
+        "durationMs": 48114
+      },
+      {
+        "id": "test-teeth",
+        "exit": 0,
+        "durationMs": 16869
+      },
+      {
+        "id": "runtime",
+        "exit": 0,
+        "durationMs": 234760
+      },
+      {
+        "id": "build-dist",
+        "exit": 0,
+        "durationMs": 6453
+      },
+      {
+        "id": "dist-smoke",
+        "exit": 0,
+        "durationMs": 85207
+      }
+    ]
+  },
   "counts": {
-    "tests": 1477,
-    "pass": 1477,
+    "tests": 1481,
+    "pass": 1481,
     "fail": 0,
     "xfail": 0,
     "bugs": 542,
     "activeBugs": 0,
-    "notes": 56,
+    "notes": 57,
     "issues": 118,
     "methods": 7,
     "contractRows": 24,
-    "gateNegative": 118,
+    "gateNegative": 119,
+    "testTeeth": 39,
     "testFiles": 218
   }
 }

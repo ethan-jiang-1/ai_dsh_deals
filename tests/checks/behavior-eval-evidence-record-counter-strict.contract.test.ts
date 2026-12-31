@@ -28,7 +28,20 @@ function reportJson(root: string, summary: Record<string, unknown>, extra: Recor
     schema: 1,
     meta: { tier: 'release', trialsPerScenario: 3, triggerDigest: computeBehaviorEvalTriggerDigest(root) },
     summary,
-    runs: [],
+    scenarios: SCENARIO_IDS.map((scenarioId) => ({
+      scenarioId,
+      trials: 3,
+      passed: 3,
+      inputRequiredCount: 0,
+      timeoutCount: 0,
+      errorCount: 0,
+    })),
+    runs: SCENARIO_IDS.flatMap((scenarioId) => [1, 2, 3].map((trial) => ({
+      runKey: `${scenarioId}-t${trial}`,
+      scenarioId,
+      trial,
+      ok: true,
+    }))),
     ...extra,
   })
 }

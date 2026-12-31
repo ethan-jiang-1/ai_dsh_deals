@@ -6,7 +6,7 @@
 |---|---|
 | [verify.ts](verify.ts) | 静态门禁总编排入口（`pnpm verify`）：串联 `rules/` 下全部检查模块 |
 | [gate-negative.ts](gate-negative.ts) | 门禁负控变异套件入口（`pnpm gate:negative`）：在临时副本里按实时变异套件运行（实时数量见 current-verification.json），验证门禁会真正变红（启动时经 `tools/test/cpu-budget.ts` 幂等降为 `nice 10` 并限制并发） |
-| [test-teeth.ts](test-teeth.ts) | 测试敏感度 canary（`pnpm test:teeth`，已接入 `pnpm check` 与 `pnpm check:full`）：固定 25 个语义变异覆盖 6 大核心模块（`quote-core`、`deal-economics-core`、`host/index`、`workflow/lib/{gates,host-operators}`、`ledger/` + `safe-path`、`tools/tooling`），经单次 base 快照 + 并发 per-worker `COPYFILE_FICLONE` 隔离副本执行，严格唯一子串替换 → 必须变红 → 还原校验；失配或存活退出非 0 |
+| [test-teeth.ts](test-teeth.ts) | 测试敏感度 canary（`pnpm test:teeth`，已接入 `pnpm check` 与 `pnpm check:full`）：固定 39 个语义变异覆盖 6 大核心模块（`quote-core`、`deal-economics-core`、`host/index`、`workflow/lib/{gates,host-operators}`、`ledger/` + `safe-path`、`tools/tooling`、`guard-policy`），经单次 base 快照 + 并发 per-worker `COPYFILE_FICLONE` 隔离副本执行，严格唯一子串替换 → 必须变红 → 还原校验；失配或存活退出非 0 |
 | [lib/shared-fs.ts](lib/shared-fs.ts) | 仓内共享文件遍历器（统一跳过生成 `lib/`、保留 `src/lib` 与 `tests/lib`） |
 | [lib/shared-markdown.ts](lib/shared-markdown.ts) | CommonMark 代码围栏状态机，以及不可变 `_backlog/_archived/` 历史路径豁免单 owner |
 | [lib/module-specifiers.ts](lib/module-specifiers.ts) | 基于 `typescript@5.9.3` AST 的模块说明符扫描（静/动态 import、require、`getBuiltinModule`、`createRequire` 别名） |
@@ -23,12 +23,12 @@
 | [rules/client-contracts.ts](rules/client-contracts.ts) | 客户端 TS AST 契约门禁（11 条零容忍规则，清单以 `CLIENT_CONTRACT_RULE_IDS` 为唯一事实源）：虚构 DSH API、假暗色选择器、`:root` `--dbt-*` 冻结、未定义 `dbt-*` 类名、直调剪贴板、未守卫 Enter、未隔离 standalone 品牌/启动跳转、条件 Hook、未知图标、无标签图标按钮 |
 | [rules/module-boundaries.ts](rules/module-boundaries.ts) | TS AST 模块边界门禁（7 条规则：零循环依赖、禁 `src/` `export *` Barrel、单向分层、`client` 传递浏览器安全含裸 `isBuiltin`、`tools/` 禁引 `probes/`、包源码 `package-src-containment`、非测试代码 `tests-folder-is-private`） |
 | [rules/test-architecture.ts](rules/test-architecture.ts) | 测试架构 3.0 单一规则源：禁 `tests/repro`、AST 校验 `knownBug()` 仅绑活跃卡、禁新建批次命名测试文件 |
-| [rules/verification-current.ts](rules/verification-current.ts) | `docs/verification/current-verification.json` 的 `sourceDigest` 与可重算计数 freshness（`pnpm verification:digest`）；sourceDigest 只哈希代码/配置/4 份契约文档，不哈希 docs 散文/notes/.agents/_backlog/AGENTS/README/CHARTER |
+| [rules/verification-current.ts](rules/verification-current.ts) | `docs/verification/current-verification.json` 的 schema-3 `provenance` 机器回执、`sourceDigest` 与可重算计数 freshness；仅 `tools/verification/check-full.ts` 成功跑完整链后写记录。sourceDigest 只哈希代码/配置/4 份契约文档；计数不得手填 |
 | [rules/behavior-eval-evidence.ts](rules/behavior-eval-evidence.ts) | `behavior-eval` 的 `triggerDigest` 与 `docs/verification/behavior-eval-current.json` freshness（`pnpm behavior-eval:digest`） |
 
 入口来自根 `package.json`：`pnpm verify`、`pnpm notes:verify`、`pnpm backlog:verify`、`pnpm gate:negative`、`pnpm test:teeth`；日常完整本地门禁用 `pnpm check`（typecheck + test + verify + gate-negative + test-teeth）。本目录只做静态/源目录检查，真实安装/页面由 [`probes/`](../probes/README.md) 负责。
 
-`pnpm test:teeth` 已正式接入 `pnpm check`、`pnpm check:full` 与 `.github/workflows/verify.yml`：25 个跨 6 大核心模块的固定语义变异必须让对应公开 Seam 边界/安全测试变红。
+`pnpm test:teeth` 已正式接入 `pnpm check`、`pnpm check:full` 与 `.github/workflows/verify.yml`：39 个跨 6 大核心模块的固定语义变异必须让对应公开 Seam 边界/安全测试变红。
 
 `checks/verify.ts` 支持 `--only=<VerifyRuleId,...>` 做子集审计（`gate-negative` 的 mustSpawn 子进程只传该变异需要的规则）：未知或空规则名必须退出非 0（fail-closed），无参数时仍是全量 `pnpm verify`。实测数字与证据见 [issue](../_backlog/_archived/settled_issues/2026-12-28-what-and-eval-round-2-e1-gate-negative-speed.md) 与 [VERIFICATION.md](../docs/verification/VERIFICATION.md)。
 
