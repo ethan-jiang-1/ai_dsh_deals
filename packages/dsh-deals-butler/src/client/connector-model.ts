@@ -1217,11 +1217,30 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
       }
     }
 
+    const quarantinedCount = s.hostQuarantinedServers.length
+      + s.hostManagedServers.filter((srv) => srv.status === 'quarantined' && !s.hostQuarantinedServers.includes(srv.serverName)).length
+    const needsAuthCount = s.hostManagedServers.filter((srv) => srv.enabled && srv.status !== 'quarantined' && (
+      srv.status === 'waiting-authorization'
+      || srv.status === 'waiting-credentials'
+      || (srv.authMode === 'oauth' && (srv.authorizationPhase === 'disconnected' || srv.authorizationPhase === 'error'))
+    )).length
+
     return {
       extraSources: extra,
       heroInlinePrompt: inlinePrompt,
       heroCardMetaByAnchor: heroMeta,
       inputMenuSourcesSection: connectedForMenu,
+      chatConnectorStatus: (s.offlineMode || quarantinedCount > 0 || needsAuthCount > 0)
+        ? {
+          offlineMode: s.offlineMode,
+          lastSyncedAt: s.lastSyncedAt,
+          quarantinedCount,
+          needsAuthCount,
+          onOpenAssistant: (perspective?: 'ai' | 'it', originLabel?: string) => (
+            api.openConfigHub('advanced', perspective ?? 'ai', undefined, originLabel ? { originLabel } : undefined)
+          ),
+        }
+        : null,
       settingsDataSourcesEntry: extra.length > 0
         ? {
           title: t('settingsSourcesTitle'),

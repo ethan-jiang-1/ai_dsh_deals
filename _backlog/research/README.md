@@ -39,7 +39,11 @@ opened: YYYY-MM-DD
 
 ## 索引
 
-当前无活跃研究题；归档题名见 [_archived/research/README.md](../_archived/research/README.md)。
+| 研究题 | 状态 | 开题 | 消费者 / 去向 |
+|---|---|---|---|
+| — | — | — | 当前无活跃研究题 |
+
+归档题名见 [_archived/research/README.md](../_archived/research/README.md)。
 
 ## 收什么 / 不收什么
 

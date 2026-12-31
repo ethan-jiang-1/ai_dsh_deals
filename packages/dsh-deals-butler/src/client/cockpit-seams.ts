@@ -191,6 +191,14 @@ export interface SettingsDataSourcesEntrySpec {
   onOpen: () => void
 }
 
+export interface ChatConnectorStatusSpec {
+  readonly offlineMode: boolean
+  readonly lastSyncedAt: string
+  readonly quarantinedCount: number
+  readonly needsAuthCount: number
+  readonly onOpenAssistant: (perspective?: 'ai' | 'it', originLabel?: string) => void
+}
+
 /** Single extension registry consumed by Issue 02 without modifying Issue 01 components. */
 export interface CockpitSeamExtensions {
   extraSources?: readonly LedgerSourceSummary[]
@@ -199,6 +207,7 @@ export interface CockpitSeamExtensions {
   inputMenuSourcesSection?: InputMenuSection | null
   dossierReconnectByAnchor?: Readonly<Record<string, DossierReconnectHook>>
   settingsDataSourcesEntry?: SettingsDataSourcesEntrySpec | null
+  chatConnectorStatus?: ChatConnectorStatusSpec | null
   onOpenCommonIntake?: (() => void) | null
   onOpenConfigBay?: (() => void) | null
   onSessionViewed?: ((sessionId: string) => void) | null

@@ -160,6 +160,44 @@ export function formatAnchorMention(
   return isEnglishTranslator(t) ? `@${shortLabel} (${id}) ` : `@${shortLabel}（${id}） `
 }
 
+export type ConnectorHandoffTarget = 'finance' | 'sales' | 'comms'
+
+export function buildConnectorHandoffMessage(
+  t: HandoffTranslateFn | undefined,
+  target: ConnectorHandoffTarget,
+): string {
+  if (isEnglishTranslator(t)) {
+    const label = target === 'finance'
+      ? 'Accounting & Collections system'
+      : (target === 'sales' ? 'Sales Pipeline system' : 'Corporate Email & Meeting Notes')
+    const sampleUrl = target === 'finance'
+      ? 'https://erp.company.example/mcp'
+      : (target === 'sales' ? 'https://crm.company.example/mcp' : 'https://mail-ro.company.example/mcp')
+    return [
+      `Hi, could you enable a READ-ONLY data source for our "${label}" (standard read-only MCP endpoint or Data Connector) so Minke can read figures without writing back?`,
+      '',
+      'Three safety requirements:',
+      '1. Query/read permissions only — disable all create, edit, delete, approval, messaging, and external share/export permissions.',
+      '2. Never send plaintext passwords or secrets in chat; prefer browser sign-in or a local credential variable name.',
+      `3. Once ready, share the read-only endpoint URL (e.g. ${sampleUrl}) so I can preview 3 sample rows and verify amount units in Data Assistant.`,
+    ].join('\n')
+  }
+  const label = target === 'finance'
+    ? '财务回款系统'
+    : (target === 'sales' ? '销售跟进系统' : '企业邮箱与纪要系统')
+  const sampleUrl = target === 'finance'
+    ? 'https://erp.company.example/mcp'
+    : (target === 'sales' ? 'https://crm.company.example/mcp' : 'https://mail-ro.company.example/mcp')
+  return [
+    `麻烦帮我把公司外面的「${label}」给生意管家开一个【只读】数据通道（支持标准 MCP 只读接口或 Data Connector），只用来查账和看进度，绝不改写原系统。`,
+    '',
+    '三个安全要求：',
+    '1. 只开查询/读取权限，关闭全部修改、删除、审批、发消息与外发导出权限；',
+    '2. 不要把明文密码发微信，优先开启企业浏览器授权登录，或单独配本机只读口令变量；',
+    `3. 开好后把只读接口地址（如 ${sampleUrl}）发我，我在「数据助手 → 公司业务系统」里试拉 3 条样本核对金额单位就行。`,
+  ].join('\n')
+}
+
 export function buildHeroQuotePrompt(
   t: HandoffTranslateFn | undefined,
   params: { readonly shortName: string; readonly quoteId: string; readonly marginText: string },

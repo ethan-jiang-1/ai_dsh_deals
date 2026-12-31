@@ -251,7 +251,6 @@ export function createConnectorIntakeView(React: ReactLike, ui: Pick<UiPrimitive
 
     if (section === 'office-compact') {
       return h('div', { className: 'dbt-hub-inline-pane', 'data-testid': 'deals-office-compact' },
-        connectedCloudSection,
         installedApps.length > 0
           ? h('div', { className: 'dbt-intake-grid is-compact', 'data-testid': 'intake-installed-office-grid' },
             installedApps.map(renderOfficeAppCard),

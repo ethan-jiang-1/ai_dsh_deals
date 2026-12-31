@@ -86,8 +86,8 @@ async function openConfigHubTab(browser: CdpPageHandle, tab: 'sources' | 'rules'
   const selector = tab === 'rules'
     ? 'button[aria-label="生意规矩"], button[aria-label="Deal Rules"]'
     : (tab === 'advanced'
-      ? 'button[aria-label="接入与高级"], button[aria-label="Connections"]'
-      : 'button[aria-label="资料账本"], button[aria-label="Ledger"]')
+      ? 'button[aria-label="数据助手"], button[aria-label="Data Assistant"]'
+      : 'button[aria-label="知识地图"], button[aria-label="Knowledge Map"]')
   await waitUntil(async () => {
     const alreadyOnTarget = await browser.evaluate<boolean>(`document.querySelector('[data-testid="deals-config-hub"]')?.getAttribute('data-hub-panel') === ${JSON.stringify(panelKey)}`)
     if (alreadyOnTarget) return true

@@ -140,7 +140,7 @@ test('V11 Config Hub (Scheme A): registers standalone-only 4-item panellist + tr
   const ledgerNav = panellists.find((r) => r.opts.id === 'deals-ledger')
   assert.ok(ledgerNav, 'panellist must include id=deals-ledger')
   assert.equal(ledgerNav.opts.order, 10)
-  assert.equal(typeof ledgerNav.opts.label === 'function' ? ledgerNav.opts.label() : ledgerNav.opts.label, '资料账本')
+  assert.equal(typeof ledgerNav.opts.label === 'function' ? ledgerNav.opts.label() : ledgerNav.opts.label, '知识地图')
   assert.ok(env.activeRegs().some((r) => r.opts.name === 'sidebar.panellist.trailing' && r.opts.id === 'deals-ledger'), 'ledger trailing slot must mount in standalone mode')
 
   // Healthy/demo snapshot renders tabular count in wide mode, zero error dot noise, and hides count in 56px rail
@@ -262,7 +262,7 @@ test('V11 Config Hub (Scheme A): renders dedicated Ledger, Rules, and Integratio
   const enVisible = maskFixtureDocTitles(enWithoutRaw.replace(/<[^>]+>/g, ' '), STANDALONE_SNAPSHOT)
   assert.equal(/[\u4e00-\u9fff]/.test(enVisible), false, `EN Ledger leaked CJK: ${enVisible.match(/[\u4e00-\u9fff]+/g)?.join(', ')}`)
   const enNav = envEn.activeRegs().find((r) => r.opts.name === 'sidebar.panellist' && r.opts.id === 'deals-ledger')!
-  assert.equal(typeof enNav.opts.label === 'function' ? enNav.opts.label() : enNav.opts.label, 'Ledger')
+  assert.equal(typeof enNav.opts.label === 'function' ? enNav.opts.label() : enNav.opts.label, 'Knowledge Map')
   envEn.disposeAll()
 })
 

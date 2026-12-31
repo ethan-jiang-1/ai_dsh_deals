@@ -379,7 +379,7 @@ async function runDemoAssertions(chromeBinary: string, reusable: ReusableProfile
             hasQuickLaunch: Boolean(document.querySelector('[data-testid="deals-quick-launch-trigger"]')),
             hasRoPerm: Boolean(document.querySelector('[data-testid="deals-readonly-permission-badge"]')),
             hasInputPlusBtn: Boolean(document.querySelector('[data-testid="deals-input-plus-btn"]')),
-            hasSettingsNav: Boolean(document.querySelector('button[aria-label="资料账本"], button[aria-label="Ledger"]')),
+            hasSettingsNav: Boolean(document.querySelector('button[aria-label="知识地图"], button[aria-label="Knowledge Map"]')),
             hasAnchor: Boolean(document.querySelector('[data-testid="deals-detected-anchor"]')),
             hasPreflight: Boolean(document.querySelector('[data-testid="deals-preflight-preview"]')),
             eyebrowCount: document.querySelectorAll('.dbt-starter-eyebrow').length,
@@ -395,7 +395,7 @@ async function runDemoAssertions(chromeBinary: string, reusable: ReusableProfile
       )
       const finalLauncher = launcherState as { hasLauncher: boolean; hasComposerDock: boolean; hasLedgerDock: boolean; hasQuickLaunch: boolean; hasRoPerm: boolean; hasInputPlusBtn: boolean; hasSettingsNav: boolean; hasAnchor: boolean; hasPreflight: boolean; eyebrowCount: number; arrowCount: number; heroCardCount: number; starterSubs: string[]; bodyText: string } | null
       if (!finalLauncher?.hasLauncher || !finalLauncher.hasSettingsNav || !finalLauncher.hasQuickLaunch) {
-        throw new Error(`intent launcher, 资料账本 nav, or ⚡ quick-launch missing on standalone blank deals session: ${JSON.stringify(launcherState)}`)
+        throw new Error(`intent launcher, 知识地图 nav, or ⚡ quick-launch missing on standalone blank deals session: ${JSON.stringify(launcherState)}`)
       }
       if (finalLauncher.hasComposerDock) {
         throw new Error('standalone blank deals session must NOT duplicate inline composer dock footnote')
@@ -419,12 +419,12 @@ async function runDemoAssertions(chromeBinary: string, reusable: ReusableProfile
       if (!hasQuickPop) throw new Error('quick-launch ⚡ popover did not open')
       await browser.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`)
       await waitForFrames(browser.evaluate, 2)
-      await browser.evaluate(`document.querySelector('button[aria-label="资料账本"], button[aria-label="Ledger"]')?.click()`)
+      await browser.evaluate(`document.querySelector('button[aria-label="知识地图"], button[aria-label="Knowledge Map"]')?.click()`)
       await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-config-hub"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'deals-config-hub' })
       const hasConfigHub = await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-config-hub"]'))`)
-      if (!hasConfigHub) throw new Error('left-sidebar 资料账本 did not jump directly to full-width deals-ledger')
+      if (!hasConfigHub) throw new Error('left-sidebar 知识地图 did not jump directly to full-width deals-ledger')
       const directReturnBtn = await browser.evaluate(`Boolean(document.querySelector('[data-testid="config-hub-return-btn"]'))`)
-      if (directReturnBtn) throw new Error('direct left-nav entry to 资料账本 must not render config-hub-return-btn')
+      if (directReturnBtn) throw new Error('direct left-nav entry to 知识地图 must not render config-hub-return-btn')
       await browser.evaluate(`document.querySelector('button[aria-label="眼前生意"], button[aria-label="Deals"]')?.click()`)
       await waitForDom(browser.evaluate, `!document.querySelector('[data-testid="deals-config-hub"]')`, { timeoutMs: 3000, intervalMs: 50, label: 'config hub closed' })
       await browser.evaluate(`document.querySelector('[data-deals-new-session-guard="standalone"] button')?.click()`)
@@ -542,12 +542,12 @@ async function runDemoAssertions(chromeBinary: string, reusable: ReusableProfile
     }
     const mobileConfigClicked = await browser.evaluate(`(() => {
       const btn = [...document.querySelectorAll('[data-testid="deals-mobile-bottom-nav"] button')]
-        .find((b) => /^(资料账本|Ledger)$/.test((b.textContent || '').trim()));
+        .find((b) => /^(知识地图|Map|Knowledge Map)$/.test((b.textContent || '').trim()));
       if (!btn) return false;
       btn.click();
       return true;
     })()`)
-    if (!mobileConfigClicked) throw new Error('390px mobile bottom nav had no 资料账本 button')
+    if (!mobileConfigClicked) throw new Error('390px mobile bottom nav had no 知识地图 button')
     await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-config-hub"]'))`, { timeoutMs: 5000, intervalMs: 100, label: 'mobile bottom nav -> ConfigHub' })
     if (!(await browser.evaluate(`Boolean(document.querySelector('[data-testid="deals-config-hub"]'))`))) {
       throw new Error('390px mobile bottom nav 管家设置 button did not open ConfigHub')
@@ -1068,7 +1068,7 @@ export function apply(ctx) {
       hasQuickLaunch: Boolean(document.querySelector('[data-testid="deals-quick-launch-trigger"]')),
       hasRoPerm: Boolean(document.querySelector('[data-testid="deals-readonly-permission-badge"]')),
       hasLedgerDock: Boolean(document.querySelector('[data-testid="deals-ledger-dock"]')),
-      hasHubNav: Boolean(document.querySelector('button[aria-label="资料账本"], button[aria-label="Ledger"]')),
+      hasHubNav: Boolean(document.querySelector('button[aria-label="知识地图"], button[aria-label="Knowledge Map"]')),
       hasPasteToSandbox: Boolean(document.querySelector('[data-testid="deals-paste-to-sandbox-btn"]')),
     })`)
     if (darkLauncherCheck.eyebrows < 1 || !darkLauncherCheck.hasQuickLaunch || !darkLauncherCheck.hasHubNav || darkLauncherCheck.hasRoPerm || darkLauncherCheck.hasLedgerDock) {
@@ -1159,8 +1159,8 @@ export function apply(ctx) {
       const btn = [...document.querySelectorAll('button')].find((b) => /收起侧边栏|collapse sidebar|toggle sidebar/i.test(b.getAttribute('aria-label') || b.getAttribute('title') || ''));
       btn?.click();
     })()`)
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('button[aria-label="眼前生意"], button[aria-label="Deals"]') && document.querySelector('button[aria-label="资料账本"], button[aria-label="Ledger"]') && document.querySelector('button[aria-label="生意规矩"], button[aria-label="Deal Rules"]') && document.querySelector('button[aria-label="接入与高级"], button[aria-label="Connections"]'))`, { timeoutMs: 4000, intervalMs: 100, label: 'collapsed rail 4 panellist entries' })
-    const railDockCheck = await browser.evaluate(`Boolean(document.querySelector('button[aria-label="眼前生意"], button[aria-label="Deals"]') && document.querySelector('button[aria-label="资料账本"], button[aria-label="Ledger"]') && document.querySelector('button[aria-label="生意规矩"], button[aria-label="Deal Rules"]') && document.querySelector('button[aria-label="接入与高级"], button[aria-label="Connections"]'))`)
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('button[aria-label="眼前生意"], button[aria-label="Deals"]') && document.querySelector('button[aria-label="知识地图"], button[aria-label="Knowledge Map"]') && document.querySelector('button[aria-label="生意规矩"], button[aria-label="Deal Rules"]') && document.querySelector('button[aria-label="数据助手"], button[aria-label="Data Assistant"]'))`, { timeoutMs: 4000, intervalMs: 100, label: 'collapsed rail 4 panellist entries' })
+    const railDockCheck = await browser.evaluate(`Boolean(document.querySelector('button[aria-label="眼前生意"], button[aria-label="Deals"]') && document.querySelector('button[aria-label="知识地图"], button[aria-label="Knowledge Map"]') && document.querySelector('button[aria-label="生意规矩"], button[aria-label="Deal Rules"]') && document.querySelector('button[aria-label="数据助手"], button[aria-label="Data Assistant"]'))`)
     if (!railDockCheck) throw new Error('narrow-rail collapsed sidebar missing Scheme A 4 panellist buttons')
     await browser.screenshot('13-dark-collapsed-rail.png')
     const clickedRailSearch = await browser.evaluate(`(() => {
@@ -1220,11 +1220,11 @@ export function apply(ctx) {
     await browser.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`)
     await waitForFrames(browser.evaluate, 2)
 
-    // Click left-sidebar 资料账本 -> verify V11 Scheme A Ledger panel (local hero + lineage above fold, zero jargon, zero L1 tabs, raw paths collapsed, zero overflow)
-    const l1DockBtnText = await browser.evaluate<string>(`document.querySelector('button[aria-label="资料账本"], button[aria-label="Ledger"]')?.getAttribute('aria-label') ?? ''`)
-    assertNoBossJargon(l1DockBtnText, 'Layer 1 left-sidebar 资料账本 nav')
-    await browser.evaluate(`document.querySelector('button[aria-label="资料账本"], button[aria-label="Ledger"]')?.click()`)
-    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-common-intake"]') && document.querySelector('[data-testid="lineage-card-view"]'))`, { timeoutMs: 4000, intervalMs: 100, label: 'V11 Ledger panel' })
+    // Click left-sidebar 知识地图 -> verify UI/UX 1.0 Knowledge Map panel (hero ring + 5 domains + local hero + collapsed raw lineage, zero jargon, zero overflow)
+    const l1DockBtnText = await browser.evaluate<string>(`document.querySelector('button[aria-label="知识地图"], button[aria-label="Knowledge Map"]')?.getAttribute('aria-label') ?? ''`)
+    assertNoBossJargon(l1DockBtnText, 'Layer 1 left-sidebar 知识地图 nav')
+    await browser.evaluate(`document.querySelector('button[aria-label="知识地图"], button[aria-label="Knowledge Map"]')?.click()`)
+    await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="knowledge-map-hero"]') && document.querySelector('[data-testid="deals-common-intake"]') && document.querySelector('[data-testid="lineage-card-view"]'))`, { timeoutMs: 4000, intervalMs: 100, label: 'UI/UX 1.0 Knowledge Map panel' })
     const l2Audit = await browser.evaluate<{ hubPresent: boolean; present: boolean; lineagePresent: boolean; hasOldTabs: boolean; rawPathsCollapsed: boolean; hasConnectCta: boolean; overflow: number; text: string }>(`(() => {
       const hub = document.querySelector('[data-testid="deals-config-hub"]');
       const el = document.querySelector('[data-testid="deals-common-intake"]');
@@ -1351,8 +1351,8 @@ export function apply(ctx) {
       throw new Error(`Config Hub Tab 3 card switch to trade-epc failed: ${JSON.stringify(tradeSwitchAudit)}`)
     }
 
-    // Return to Ledger and click "+ 接入办公软件 / 企业系统 →" -> Integrations Connect wizard + quiet office connectors
-    await browser.evaluate(`document.querySelector('button[aria-label="资料账本"], button[aria-label="Ledger"]')?.click()`)
+    // Return to Knowledge Map and click "+ 接入办公软件 / 企业系统 →" -> Data Assistant workbench + quiet office connectors
+    await browser.evaluate(`document.querySelector('button[aria-label="知识地图"], button[aria-label="Knowledge Map"]')?.click()`)
     await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="ledger-connect-more-btn"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'ledger-connect-more-btn' })
     await browser.evaluate(`document.querySelector('[data-testid="ledger-connect-more-btn"]')?.click()`)
     await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="deals-config-bay"] [data-testid="bay-ai-pane"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'bay-ai-pane' })
@@ -1427,7 +1427,7 @@ export function apply(ctx) {
     // Mobile 390px zero-horizontal-overflow check across all 3 V11 Scheme A panels via mobile 4-tab bottom nav
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
     await waitForFrames(browser.evaluate, 3)
-    for (const [tabKey, mobileLabel] of [['sources', '资料账本'], ['rules', '生意规矩'], ['advanced', '接入']] as const) {
+    for (const [tabKey, mobileLabel] of [['sources', '知识地图'], ['rules', '生意规矩'], ['advanced', '数据助手']] as const) {
       await browser.evaluate(`(() => {
         const btn = [...document.querySelectorAll('[data-testid="deals-mobile-bottom-nav"] button')]
           .find((b) => (b.textContent || '').trim() === ${JSON.stringify(mobileLabel)});
@@ -1455,7 +1455,7 @@ export function apply(ctx) {
 
     // Connector bundle is absent in this isolated harness (BUG-108): quiet office connectors inside Integrations
     // stay collapsed by default and once expanded, the connect button must be disabled and must not fake-connect.
-    await browser.evaluate(`document.querySelector('button[aria-label="接入与高级"], button[aria-label="Connections"]')?.click()`)
+    await browser.evaluate(`document.querySelector('button[aria-label="数据助手"], button[aria-label="Data Assistant"]')?.click()`)
     await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="bay-perspective-ai"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'bay-perspective-ai' })
     await browser.evaluate(`document.querySelector('[data-testid="bay-perspective-ai"]')?.click()`)
     await waitForDom(browser.evaluate, `Boolean(document.querySelector('[data-testid="quiet-office-connectors"]'))`, { timeoutMs: 3000, intervalMs: 50, label: 'quiet-office-connectors' })

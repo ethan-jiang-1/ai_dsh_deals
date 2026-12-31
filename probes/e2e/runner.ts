@@ -137,7 +137,7 @@ function formatBoardMoney(cents: number, locale: 'zh' | 'en'): string {
   return formatCompactMoney(cents, '', locale === 'en' ? 'en' : 'zh')
 }
 
-/** V11 Scheme A: left-sidebar 资料账本 / 生意规矩 / 接入与高级 opens dedicated panel directly (standalone). */
+/** UI/UX 1.0: left-sidebar 知识地图 / 生意规矩 / 数据助手 opens dedicated panel directly (standalone). */
 async function openConfigHubFromSidebar(session: E2eSession, tab: 'sources' | 'rules' | 'advanced' = 'sources'): Promise<void> {
   if (tab === 'rules') {
     await session.click('button[aria-label="生意规矩"], button[aria-label="Deal Rules"]')
@@ -145,11 +145,11 @@ async function openConfigHubFromSidebar(session: E2eSession, tab: 'sources' | 'r
     return
   }
   if (tab === 'advanced') {
-    await session.click('button[aria-label="接入与高级"], button[aria-label="Connections"]')
+    await session.click('button[aria-label="数据助手"], button[aria-label="Data Assistant"]')
     await session.waitForSelector('[data-testid="deals-config-bay"]')
     return
   }
-  await session.click('button[aria-label="资料账本"], button[aria-label="Ledger"]')
+  await session.click('button[aria-label="知识地图"], button[aria-label="Knowledge Map"]')
   await session.waitForSelector('[data-testid="deals-config-hub"]')
 }
 
@@ -1413,14 +1413,17 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       }
     })
 
-    await session.step('confighub-jargon-secret-and-it-tabs', 'Audit Ledger 21-term zero-jargon, unknowns, AI secret block, and IT 4 tabs', async () => {
+    await session.step('confighub-jargon-secret-and-it-tabs', 'Audit Knowledge Map 21-term zero-jargon, unknowns, AI secret block, and IT 4 tabs', async () => {
       await openConfigHubFromSidebar(session, 'sources')
       await waitForFrames(session.evaluate, 3)
       const srcText = await session.evaluate<string>('document.querySelector(\'[data-testid="deals-config-hub"]\')?.innerText ?? ""')
       const leakedJargon = BOSS_BANNED_JARGON.filter((w) => srcText.includes(w))
       const snap = await session.fetchSnapshot<SnapshotPayload>()
       const dealBoardUnknownCount = snap.payload?.dealBoard?.unknowns?.length ?? 0
-      const lineageShowsDealBoardUnknown = dealBoardUnknownCount > 0 && (srcText.includes('商机行解析异常') || srcText.includes('expectedClose') || srcText.includes('预计签约日'))
+      await session.evaluate(`(() => { const d = document.querySelector('[data-testid="hub-sources-lineage"]'); if (d && !d.open) d.open = true; })()`)
+      await waitForFrames(session.evaluate, 2)
+      const expandedSrcText = await session.evaluate<string>('document.querySelector(\'[data-testid="deals-config-hub"]\')?.innerText ?? ""')
+      const lineageShowsDealBoardUnknown = dealBoardUnknownCount > 0 && (expandedSrcText.includes('商机行解析异常') || expandedSrcText.includes('expectedClose') || expandedSrcText.includes('预计签约日'))
       await openConfigHubFromSidebar(session, 'advanced')
       await session.waitForSelector('[data-testid="deals-config-bay"]')
       await session.fillInput('[data-testid="wizard-server-name"]', 'demo_crm')

@@ -181,9 +181,9 @@ test('V11 Scheme A: standalone shell registers 4 ordered sidebar.panellist items
     panellists.map((r) => ({ id: r.opts.id, order: r.opts.order, label: typeof r.opts.label === 'function' ? r.opts.label() : r.opts.label })),
     [
       { id: 'deals', order: 5, label: '眼前生意' },
-      { id: 'deals-ledger', order: 10, label: '资料账本' },
+      { id: 'deals-ledger', order: 10, label: '知识地图' },
       { id: 'deals-rules', order: 15, label: '生意规矩' },
-      { id: 'deals-integrations', order: 20, label: '接入与高级' },
+      { id: 'deals-integrations', order: 20, label: '数据助手' },
     ],
   )
 

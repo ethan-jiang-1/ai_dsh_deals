@@ -383,9 +383,9 @@ async function runStandaloneMatrix(runBase: string, templateProfile: ReusablePro
       };
       return [
         checkBtn('sidebar.panellist:deals', 'button[aria-label="眼前生意"], button[aria-label="Deals"]'),
-        checkBtn('sidebar.panellist:deals-ledger', 'button[aria-label="资料账本"], button[aria-label="Ledger"]'),
+        checkBtn('sidebar.panellist:deals-ledger', 'button[aria-label="知识地图"], button[aria-label="Knowledge Map"]'),
         checkBtn('sidebar.panellist:deals-rules', 'button[aria-label="生意规矩"], button[aria-label="Deal Rules"]'),
-        checkBtn('sidebar.panellist:deals-integrations', 'button[aria-label="接入与高级"], button[aria-label="Connections"]'),
+        checkBtn('sidebar.panellist:deals-integrations', 'button[aria-label="数据助手"], button[aria-label="Data Assistant"]'),
       ];
     })()`)
     const navIconCheck = evaluateEmptySvgOracle(navIconRes)
@@ -401,7 +401,7 @@ async function runStandaloneMatrix(runBase: string, templateProfile: ReusablePro
       throw new Error(`V10 retired Home controls leaked: ${JSON.stringify(retiredHomeChecks)}`)
     }
     await auditSurfaceInvariants(session, 'home@1346x779', {
-      keySelectors: ['[data-testid="v8-search-input"]', 'button[aria-label="资料账本"], button[aria-label="Ledger"]'],
+      keySelectors: ['[data-testid="v8-search-input"]', 'button[aria-label="知识地图"], button[aria-label="Knowledge Map"]'],
       contrastSelectors: ['.dbt-v8-title', '.dbt-v8-w-label', '.dbt-v8-pill', '.dbt-v8-urgent-meta'],
       fullDomContrast: true,
       requireLightAndDark: true,
@@ -447,11 +447,11 @@ async function runStandaloneMatrix(runBase: string, templateProfile: ReusablePro
       { timeoutMs: 4000, intervalMs: 100, label: 'drawer closed' },
     )
 
-    // 3. V11 Scheme A dedicated panels (资料账本 / 生意规矩 / 接入与高级) @ 1346x779 light + true dark.
-    await session.realClick('button[aria-label="资料账本"], button[aria-label="Ledger"]')
+    // 3. UI/UX 1.0 dedicated panels (知识地图 / 生意规矩 / 数据助手) @ 1346x779 light + true dark.
+    await session.realClick('button[aria-label="知识地图"], button[aria-label="Knowledge Map"]')
     await session.waitForSelector('[data-testid="deals-config-hub"][data-hub-panel="deals-ledger"]', 8000)
     const directReturnBtn = await session.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="config-hub-return-btn"]'))`)
-    if (directReturnBtn) throw new Error('V11: direct left-nav entry to 资料账本 must not render config-hub-return-btn')
+    if (directReturnBtn) throw new Error('UI/UX 1.0: direct left-nav entry to 知识地图 must not render config-hub-return-btn')
     // Verify quick-refresh transient .is-done state inside Ledger header renders a real SVG checkmark (emptySvg === 0).
     await session.realClick('[data-testid="deals-ledger-quick-refresh"]')
     await waitFor(
@@ -484,8 +484,8 @@ async function runStandaloneMatrix(runBase: string, templateProfile: ReusablePro
       const title = rect('.dbt-hub-title');
       const rightAction = rect('[data-testid="deals-ledger-quick-refresh"], [data-testid="intake-offline-toggle"]');
       const body = rect('.dbt-hub-body');
-      const bayHead = rect('.dbt-overlay-head');
-      const bayPane = rect('[data-testid="bay-ai-pane"], [data-testid="bay-it-pane"]');
+      const bayHead = rect('[data-testid="assistant-source-topology"]');
+      const bayPane = rect('[data-testid="assistant-active-hub"]');
       if (!root || !topbar || !title || !body) {
         throw new Error('ConfigHub geometry probe missing required element: ' + JSON.stringify({
           root: Boolean(root), topbar: Boolean(topbar), title: Boolean(title), body: Boolean(body),
@@ -506,9 +506,9 @@ async function runStandaloneMatrix(runBase: string, templateProfile: ReusablePro
     const hubFailures: string[] = []
     let baseBodyTop: number | null = null
     const panelSteps = [
-      { id: 'sources', panel: 'deals-ledger', nav: 'button[aria-label="资料账本"], button[aria-label="Ledger"]', keySel: '[data-testid="deals-ledger-quick-refresh"]' },
+      { id: 'sources', panel: 'deals-ledger', nav: 'button[aria-label="知识地图"], button[aria-label="Knowledge Map"]', keySel: '[data-testid="deals-ledger-quick-refresh"]' },
       { id: 'rules', panel: 'deals-rules', nav: 'button[aria-label="生意规矩"], button[aria-label="Deal Rules"]', keySel: '[data-testid="archetype-card-fixed-delivery"]' },
-      { id: 'advanced', panel: 'deals-integrations', nav: 'button[aria-label="接入与高级"], button[aria-label="Connections"]', keySel: '[data-testid="bay-perspective-ai"]' },
+      { id: 'advanced', panel: 'deals-integrations', nav: 'button[aria-label="数据助手"], button[aria-label="Data Assistant"]', keySel: '[data-testid="assistant-source-topology"]' },
     ] as const
     for (const step of panelSteps) {
       await session.realClick(step.nav)
@@ -550,20 +550,23 @@ async function runStandaloneMatrix(runBase: string, templateProfile: ReusablePro
           }
         }
         checkBayGap('advanced-ai', geom)
+        await session.evaluate(`document.querySelector('[data-testid="bay-perspective-it"]')?.scrollIntoView({ block: 'center' })`)
+        await waitForFrames(session.evaluate, 2)
         await session.realClick('[data-testid="bay-perspective-it"]')
         await waitForFrames(session.evaluate, 2)
-        const itGeom = await sampleHubGeometry()
-        if (baseBodyTop !== null && Math.abs(itGeom.body.top - baseBodyTop) > 2) {
-          hubFailures.push(`body-y-jump(advanced-it): body.top=${itGeom.body.top.toFixed(1)} vs base=${baseBodyTop.toFixed(1)}`)
-        }
-        checkBayGap('advanced-it', itGeom)
+        const itExpanded = await session.evaluate<boolean>(`Boolean(document.querySelector('[data-testid="bay-it-pane"]'))`)
+        if (!itExpanded) hubFailures.push('advanced-it: bay-it-pane did not expand after clicking bay-perspective-it')
+        await session.evaluate(`document.querySelector('[data-testid="bay-perspective-ai"]')?.scrollIntoView({ block: 'center' })`)
+        await waitForFrames(session.evaluate, 2)
         await session.realClick('[data-testid="bay-perspective-ai"]')
+        await waitForFrames(session.evaluate, 2)
+        await session.evaluate(`const hub = document.querySelector('[data-testid="deals-config-hub"]'); if (hub) hub.scrollTop = 0;`)
         await waitForFrames(session.evaluate, 2)
       }
       await auditSurfaceInvariants(session, `config-hub-${step.id}@1346x779`, {
         keySelectors: [step.keySel],
         contrastSelectors: ['.dbt-hub-title'],
-        requireLightAndDark: step.id === 'sources' || step.id === 'rules',
+        requireLightAndDark: true,
       })
     }
     if (hubFailures.length > 0) {
@@ -974,7 +977,7 @@ async function runSharedIsolationCheck(runBase: string): Promise<void> {
       hasCommonIntake: Boolean(document.querySelector('[data-testid="deals-common-intake"]')),
       hasConfigBay: Boolean(document.querySelector('[data-testid="deals-config-bay"]')),
       hasConfigGear: Boolean(document.querySelector('[data-testid="deals-ledger-config-gear"]')),
-      hasHubNav: Boolean(document.querySelector('button[aria-label="资料账本"], button[aria-label="Ledger"], button[aria-label="生意规矩"], button[aria-label="Deal Rules"], button[aria-label="接入与高级"], button[aria-label="Connections"]')),
+      hasHubNav: Boolean(document.querySelector('button[aria-label="知识地图"], button[aria-label="Knowledge Map"], button[aria-label="生意规矩"], button[aria-label="Deal Rules"], button[aria-label="数据助手"], button[aria-label="Data Assistant"]')),
     })`)
     if (afterNew.hasLauncher || afterNew.hasComposerDock || afterNew.hasLedgerDock || afterNew.hasRoPerm || afterNew.hasCommonIntake || afterNew.hasConfigBay || afterNew.hasConfigGear || afterNew.hasHubNav) {
       throw new Error(`Inv7(shared): leaked deals slots into standard session: ${JSON.stringify(afterNew)}`)

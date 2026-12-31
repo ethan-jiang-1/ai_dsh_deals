@@ -939,26 +939,61 @@ export function createSessionFusion(React: ReactLike, ui: Pick<UiPrimitives, 'h'
           const isChecked = typeof item.isCheckedForSession === 'function' ? item.isCheckedForSession(sid) : item.checked
           return isChecked === false && !item.disabled
         })
-        if (excluded.length === 0) return null
-        return h('div', { className: 'dbt-excluded-sources-bar', 'data-testid': 'deals-excluded-sources-bar' },
-          excluded.map((item) => {
-            const rawId = item.id.replace(/^src-toggle-/, '')
-            return h('span', {
-              key: item.id,
-              className: 'dbt-excluded-source-chip',
-              'data-testid': 'deals-excluded-source-chip',
-            },
-              h('span', null, `${translate('excludedSourcePrefix')}${item.label}`),
-              h('button', {
-                type: 'button',
-                className: 'dbt-excluded-source-restore',
-                'data-testid': `deals-excluded-source-restore-${rawId}`,
-                'aria-label': translate('excludedSourceRestoreAria').replace('{label}', item.label),
-                onClick: () => item.onSelect(sid),
-              }, '×'),
-            )
-          }),
+        const connStatus = fusion.seamExtensions?.chatConnectorStatus ?? null
+        const hasConnStatus = Boolean(
+          connStatus && (connStatus.offlineMode || connStatus.quarantinedCount > 0 || connStatus.needsAuthCount > 0),
         )
+        if (excluded.length === 0 && !hasConnStatus) return null
+
+        const statusBar = hasConnStatus && connStatus
+          ? h('div', {
+            className: `dbt-chat-conn-bar${connStatus.quarantinedCount > 0 ? ' is-danger' : ''}`,
+            role: connStatus.quarantinedCount > 0 ? 'alert' : 'status',
+            'data-testid': 'deals-chat-connector-status',
+          },
+            h('span', null,
+              connStatus.quarantinedCount > 0
+                ? translate('chatStatusPaused').replace('{count}', String(connStatus.quarantinedCount))
+                : (connStatus.offlineMode
+                  ? `${translate('chatStatusOffline')}${connStatus.lastSyncedAt ? ` (${connStatus.lastSyncedAt})` : ''}`
+                  : translate('chatStatusNeedsAuth').replace('{count}', String(connStatus.needsAuthCount))),
+            ),
+            h('button', {
+              type: 'button',
+              className: 'dbt-chat-conn-link',
+              'data-testid': 'deals-chat-open-assistant-btn',
+              onClick: () => connStatus.onOpenAssistant(
+                connStatus.quarantinedCount > 0 ? 'it' : 'ai',
+                summary?.displayTitle || summary?.title || translate('fusionPanelTitle'),
+              ),
+            }, translate('chatStatusOpenAssistant')),
+          )
+          : null
+
+        const excludedBar = excluded.length > 0
+          ? h('div', { className: 'dbt-excluded-sources-bar', 'data-testid': 'deals-excluded-sources-bar' },
+            excluded.map((item) => {
+              const rawId = item.id.replace(/^src-toggle-/, '')
+              return h('span', {
+                key: item.id,
+                className: 'dbt-excluded-source-chip',
+                'data-testid': 'deals-excluded-source-chip',
+              },
+                h('span', null, `${translate('excludedSourcePrefix')}${item.label}`),
+                h('button', {
+                  type: 'button',
+                  className: 'dbt-excluded-source-restore',
+                  'data-testid': `deals-excluded-source-restore-${rawId}`,
+                  'aria-label': translate('excludedSourceRestoreAria').replace('{label}', item.label),
+                  onClick: () => item.onSelect(sid),
+                }, '×'),
+              )
+            }),
+          )
+          : null
+
+        if (statusBar && excludedBar) return h('div', null, statusBar, excludedBar)
+        return statusBar ?? excludedBar
       }
       const snap = fusion.snapshot
       if (!snap || snap.ok === false) {

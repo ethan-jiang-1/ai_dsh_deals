@@ -189,7 +189,7 @@ test('Wave B-2: Config Hub unifies name to 管家设置, consolidates Tab 1 sour
   // Ledger panel: active local folder hero + single connect CTA + 已读取 + collapsed raw paths + zero banned jargon
   conn.setHubTab('sources')
   const tab1Html = renderHub(tZh)
-  assert.match(tab1Html, /资料账本/)
+  assert.match(tab1Html, /知识地图/)
   assert.match(tab1Html, /data-testid="intake-local-hero"/)
   assert.match(tab1Html, /data-testid="lineage-card-view"/)
   assert.match(tab1Html, /已读取/, 'Ledger panel must localize rulesSource status to 已读取')

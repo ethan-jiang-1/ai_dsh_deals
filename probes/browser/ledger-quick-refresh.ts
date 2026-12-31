@@ -86,14 +86,14 @@ async function main(): Promise<void> {
     writeFileSync(oppFile, before.replace('江北机场智慧运维一期', marker), 'utf8')
     must(!initial.includes(marker), 'marker unexpectedly already on the page')
 
-    // V11 Scheme A: quick-refresh lives in the 资料账本 / Ledger panel header.
+    // UI/UX 1.0: quick-refresh lives in the 知识地图 / Knowledge Map panel header.
     const openedHub = await page.evaluate<boolean>(`(() => {
-      const btn = document.querySelector('button[aria-label="资料账本"], button[aria-label="Ledger"]');
+      const btn = document.querySelector('button[aria-label="知识地图"], button[aria-label="Knowledge Map"]');
       if (!btn) return false;
       btn.click();
       return true;
     })()`)
-    must(openedHub, 'V11 left-sidebar 资料账本 / Ledger entry is missing')
+    must(openedHub, 'UI/UX 1.0 left-sidebar 知识地图 / Knowledge Map entry is missing')
     await waitForDom(
       page.evaluate,
       `Boolean(document.querySelector('[data-testid="deals-config-hub"] [data-testid="deals-ledger-quick-refresh"]'))`,

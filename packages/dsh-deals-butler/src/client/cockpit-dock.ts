@@ -1636,10 +1636,10 @@ export function createCockpitDock(
   }
 
   /**
-   * V11 Scheme A standalone-only `main` panels + `sidebar.panellist` entries:
-   * - `deals-ledger` (order 10, 资料账本, trailing live count when wide / alert dot)
-   * - `deals-rules` (order 15, 生意规矩)
-   * - `deals-integrations` (order 20, 接入与高级, trailing alert dot only when attention needed)
+   * Minke UI/UX 1.0 standalone-only `main` panels + `sidebar.panellist` entries:
+   * - `deals-ledger` (order 10, 知识地图 / Knowledge Map, trailing live count when wide / alert dot)
+   * - `deals-rules` (order 15, 生意规矩 / Deal Rules)
+   * - `deals-integrations` (order 20, 数据助手 / Data Assistant, trailing alert dot only when attention needed)
    * Zero registration in shared profiles; cleanly disposes on mode switch / unload.
    */
   function registerDynamicConfigHubPanel(ctx: ClientHostContextLike, ns: string, fallbackT: TranslatorFn) {
