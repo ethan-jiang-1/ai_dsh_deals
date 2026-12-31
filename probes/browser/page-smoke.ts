@@ -3,7 +3,8 @@
  * Repeatable real-page probe against the isolated harness.
  *
  * It creates a throwaway DSH_HOME/profile with tools/harness/harness.ts, starts it
- * through the same start command as the owner (tools/harness/harness.ts start), opens
+ * through the same start command as the owner (tools/harness/harness.ts start) but
+ * pins `--port 0` so the isolated probe never collides with the owner's default 3087, opens
  * the printed URL in a throwaway headless Chrome profile, dismisses the preview
  * notice, and asserts that the Business butler panel is already the landing
  * view without clicking the sidebar and without a credentials onboarding modal

@@ -125,10 +125,11 @@ pnpm install
 # 1. 建立本地隔离 DSH_HOME（runtime/harness-home/）与专用 profile 并安装本包
 pnpm harness setup
 
-# 2. 启动并自动选择空闲端口打印 URL（默认不自动打开浏览器、不碰全局 ~/.dsh）
+# 2. 启动并打印 URL（默认端口 3087，不自动打开浏览器、不碰全局 ~/.dsh）
 pnpm start
 ```
 
+- `pnpm start` 默认使用端口 `3087`；可用 `DEALS_RUN_PORT=<port>` 或 `--port <port>` 覆盖，`--port 0` 交给系统分配空闲端口。3087 被占用时换端口。
 - 未设置 `DEALS_DATA_DIR` 时默认读取仓库合成演示目录 `deals-workspace/生意管家/`；查看真实本地目录可传 `DEALS_DATA_DIR=/absolute/path/to/公司/生意管家`。
 - 默认隔离 `runtime/harness-home/` 启动时优先**只读**复用 `~/.dsh` 中的 DSH 内置 DeepSeek provider（`deepseek-official` / `deepseek-account` 最小凭据引用；无凭据时再回退 `~/.dsh` 默认模型，零写入 `~/.dsh`；传 `--no-inherit-model` 可关闭，自定义 `--home` 仍默认不读 `~/.dsh`）。
 

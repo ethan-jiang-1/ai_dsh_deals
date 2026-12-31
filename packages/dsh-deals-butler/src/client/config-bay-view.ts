@@ -31,6 +31,7 @@ import {
 import { buildConnectorHandoffMessage, isEnglishTranslator, type ConnectorHandoffTarget } from './handoff-prompts.ts'
 import { copyTextWithFeedback, isImeEnter } from './interaction-primitives.ts'
 import { collectSnapshotSources, type SnapshotSummaryInput } from './snapshot-summary.ts'
+import { deriveSourceLedger } from './source-ledger.ts'
 
 type SourceFilterCategory = 'all' | 'directory' | 'connector' | 'mcp' | 'agent'
 type IntakeTabId = 'dir-office' | 'mcp-system' | 'ext-agent'
@@ -162,7 +163,8 @@ export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h'
     }
 
     const collected = snapshot?.ok ? collectSnapshotSources(snapshot as SnapshotSummaryInput) : null
-    const localFileCount = collected ? collected.tables.length + collected.docs.length + collected.snapshots.length : 0
+    const sourceLedger = snapshot?.ok ? deriveSourceLedger(snapshot as SnapshotSummaryInput, state) : null
+    const localFileCount = sourceLedger ? sourceLedger.local.total : 0
     const connectedOfficial = state.official.filter((item) => item.bossVisible && item.phase === 'connected')
     const quarantinedSet = new Set(state.hostQuarantinedServers ?? [])
     const quarantinedCount = state.hostQuarantinedServers.length
@@ -172,8 +174,7 @@ export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h'
     const fwTotalCount = fw.redTeamCases.length
     const fwAllBlocked = fwTotalCount > 0 && fwPassedCount === fwTotalCount
     const managedCount = state.hostManagedServers.length
-    const activeExternalCount = connectedOfficial.length
-      + state.hostManagedServers.filter((srv) => srv.enabled && srv.status === 'connected' && !quarantinedSet.has(srv.serverName)).length
+    const activeExternalCount = sourceLedger ? sourceLedger.externalCount : 0
     const totalOnlineSources = (localFileCount > 0 ? 1 : 0) + activeExternalCount
 
     const toggleFilter = (cat: SourceFilterCategory) => {
@@ -1219,7 +1220,7 @@ export function createConfigBayView(React: ReactLike, ui: Pick<UiPrimitives, 'h'
       h('section', { className: 'dbt-da-hub', 'data-testid': 'assistant-active-hub' },
         h('div', { className: 'dbt-da-hub-head', 'data-testid': 'wizard-persisted-controls' },
           h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
-            h('strong', { style: { fontSize: 14 } }, `${t('daHubTitle')} (${totalOnlineSources} ${t('daHubCountSuffix')})`),
+            h('strong', { style: { fontSize: 14 } }, `${t('daHubTitle')} (${totalOnlineSources} ${t(state.offlineMode ? 'daHubOfflineCountSuffix' : 'daHubCountSuffix')})`),
             state.lastSyncedAt ? h('span', { className: 'dbt-detail-note', style: { margin: 0 } }, `${t('intakeSyncedAtPrefix')} ${state.lastSyncedAt}`) : null,
           ),
           h('div', { className: 'dbt-da-hub-controls' },

@@ -65,7 +65,7 @@ test('harness start skips inheriting ~/.dsh when --no-inherit-model or DEALS_INH
     })
     assert.equal(customHomeRun.status, 0)
     assert.deepEqual(readFileSync(argsFile, 'utf8').trim().split('\n'), [
-      '--profile', profile, '--patch', OVERLAY, '--port', '0', '--no-open',
+      '--profile', profile, '--patch', OVERLAY, '--port', '3087', '--no-open',
     ])
 
     const explicitOptIn = spawnSync(process.execPath, [HARNESS, 'start', '--home', home, '--profile', profile, '--inherit-default-model'], {
@@ -400,7 +400,7 @@ test('harness start defaults the home-panel data folder but respects an explicit
   }
 })
 
-test('harness start keeps the browser closed, applies the harness overlay, and forwards explicit port and open options', () => {
+test('harness start keeps the browser closed, applies the harness overlay, and uses the 3087 default port with env and flag overrides', () => {
   const root = mkdtempSync(join(tmpdir(), 'deals-harness-port-'))
   const home = join(root, 'home')
   const profile = 'preview-port'
@@ -422,6 +422,7 @@ test('harness start keeps the browser closed, applies the harness overlay, and f
     }
     delete baseEnv.DEALS_DATA_DIR
     delete baseEnv.DEALS_DEMO
+    delete baseEnv.DEALS_RUN_PORT
 
     const automatic = spawnSync(process.execPath, [HARNESS, 'start', '--home', home, '--profile', profile], {
       env: baseEnv,
@@ -429,17 +430,46 @@ test('harness start keeps the browser closed, applies the harness overlay, and f
     })
     assert.equal(automatic.status, 0)
     assert.deepEqual(readFileSync(argsFile, 'utf8').trim().split('\n'), [
-      '--profile', profile, '--patch', OVERLAY, '--port', '0', '--no-open',
+      '--profile', profile, '--patch', OVERLAY, '--port', '3087', '--no-open',
+    ])
+
+    const fromEnv = spawnSync(process.execPath, [HARNESS, 'start', '--home', home, '--profile', profile], {
+      env: { ...baseEnv, DEALS_RUN_PORT: '3198' },
+      encoding: 'utf8',
+    })
+    assert.equal(fromEnv.status, 0)
+    assert.deepEqual(readFileSync(argsFile, 'utf8').trim().split('\n'), [
+      '--profile', profile, '--patch', OVERLAY, '--port', '3198', '--no-open',
     ])
 
     const explicit = spawnSync(process.execPath, [HARNESS, 'start', '--home', home, '--profile', profile, '--port', '3199', '--open'], {
-      env: baseEnv,
+      env: { ...baseEnv, DEALS_RUN_PORT: '3198' },
       encoding: 'utf8',
     })
     assert.equal(explicit.status, 0)
     assert.deepEqual(readFileSync(argsFile, 'utf8').trim().split('\n'), [
       '--profile', profile, '--patch', OVERLAY, '--port', '3199',
     ])
+
+    const automaticPort = spawnSync(process.execPath, [HARNESS, 'start', '--home', home, '--profile', profile, '--port', '0'], {
+      env: { ...baseEnv, DEALS_RUN_PORT: '3198' },
+      encoding: 'utf8',
+    })
+    assert.equal(automaticPort.status, 0)
+    assert.deepEqual(readFileSync(argsFile, 'utf8').trim().split('\n'), [
+      '--profile', profile, '--patch', OVERLAY, '--port', '0', '--no-open',
+    ])
+
+    for (const bad of ['-1', '65536', 'not-a-port']) {
+      writeFileSync(argsFile, '')
+      const invalid = spawnSync(process.execPath, [HARNESS, 'start', '--home', home, '--profile', profile], {
+        env: { ...baseEnv, DEALS_RUN_PORT: bad },
+        encoding: 'utf8',
+      })
+      assert.notEqual(invalid.status, 0, `DEALS_RUN_PORT=${bad} must be rejected`)
+      assert.match(invalid.stderr, /DEALS_RUN_PORT/)
+      assert.equal(readFileSync(argsFile, 'utf8'), '', `DEALS_RUN_PORT=${bad} must not launch dsh`)
+    }
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

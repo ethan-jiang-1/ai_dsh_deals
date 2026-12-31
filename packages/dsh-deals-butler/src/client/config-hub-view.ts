@@ -22,6 +22,7 @@ import {
 import type { RulesConfigDraft } from './customization-view.ts'
 import { formatDateTime, type UiPrimitives } from './helpers.ts'
 import { collectSnapshotSources, resolveDisplayRulesSource } from './snapshot-summary.ts'
+import { deriveSourceLedger } from './source-ledger.ts'
 
 export function createConfigHubView(
   React: ReactLike,
@@ -83,9 +84,8 @@ export function createConfigHubView(
     const snapshot = fusion.snapshot
     const collected = snapshot?.ok ? collectSnapshotSources(snapshot) : null
     const rulesSource = snapshot?.ok ? resolveDisplayRulesSource(snapshot) : null
-    const lineageCount = collected
-      ? collected.tables.length + collected.docs.length + collected.snapshots.length + (rulesSource ? 1 : 0)
-      : 0
+    const sourceLedger = snapshot?.ok ? deriveSourceLedger(snapshot, conn) : null
+    const lineageCount = sourceLedger ? sourceLedger.local.total : 0
 
     const handleRefresh = () => {
       if (typeof fetch !== 'function' || typeof deps.fusionStore?.forceRefresh !== 'function' || refreshing) return
@@ -177,7 +177,7 @@ export function createConfigHubView(
       }
       const connectedExternal = conn.hostManagedServers.filter((s) => s.enabled && s.status === 'connected' && !conn.hostQuarantinedServers.includes(s.serverName))
       const connectedOfficial = conn.official.filter((o) => o.phase === 'connected')
-      const externalTotal = connectedExternal.length + connectedOfficial.length
+      const externalTotal = sourceLedger ? sourceLedger.externalCount : 0
       const hasQuarantined = conn.hostQuarantinedServers.length > 0 || conn.hostManagedServers.some((s) => s.status === 'quarantined')
 
       const domains = [

@@ -10,7 +10,8 @@ import type {
 import type { ConnectorOverlayStore } from './connector-model.ts'
 import { safeRenderConnectorAccountSlot } from './connector-oauth-flow.ts'
 import { countPhrase, type UiPrimitives } from './helpers.ts'
-import { collectSnapshotSources } from './snapshot-summary.ts'
+import { collectSnapshotSources, type SnapshotSummaryInput } from './snapshot-summary.ts'
+import { deriveSourceLedger } from './source-ledger.ts'
 
 /**
  * Layer 2「资料接入」view:
@@ -37,18 +38,11 @@ export function createConnectorIntakeView(React: ReactLike, ui: Pick<UiPrimitive
     const bossApps = state.official.filter((item) => item.bossVisible)
     const connectedCount = bossApps.filter((item) => item.phase === 'connected').length
     const collected = snapshot?.ok ? collectSnapshotSources(snapshot) : null
-    const localCountText = collected
-      ? `${t('intakeLocalCountsPrefix')} ${countPhrase(t, collected.tables.length, 'dockTablesUnit', 'dockTablesUnitOne')} · ${countPhrase(t, collected.docs.length, 'dockDocsUnit', 'dockDocsUnitOne')}`
+    const sourceLedger = snapshot?.ok ? deriveSourceLedger(snapshot as SnapshotSummaryInput, state) : null
+    const localCountText = sourceLedger && collected
+      ? `${t('intakeLocalCountsPrefix')} ${sourceLedger.local.total} · ${countPhrase(t, collected.tables.length, 'dockTablesUnit', 'dockTablesUnitOne')} · ${countPhrase(t, collected.docs.length, 'dockDocsUnit', 'dockDocsUnitOne')} · ${sourceLedger.local.snapshots + sourceLedger.local.rules} ${t('intakeLocalRulesSnapshotsUnit')}`
       : null
-    const remoteCache = snapshot?.remoteCache && typeof snapshot.remoteCache === 'object'
-      ? snapshot.remoteCache as {
-        readonly configured?: unknown
-        readonly sources?: readonly { readonly id?: unknown; readonly providerLabel?: unknown; readonly fetchedAt?: unknown; readonly readOnlyVerified?: unknown }[]
-      }
-      : null
-    const cacheSources = remoteCache?.configured === true && Array.isArray(remoteCache.sources)
-      ? remoteCache.sources
-      : []
+    const cacheSources = sourceLedger ? sourceLedger.remoteCache : []
     const quarantinedSet = new Set(state.hostQuarantinedServers ?? [])
     const connectedCloudCards: Array<{
       readonly id: string
@@ -64,7 +58,7 @@ export function createConnectorIntakeView(React: ReactLike, ui: Pick<UiPrimitive
     const seenCloudIds = new Set<string>()
     for (const srv of state.hostManagedServers ?? []) {
       seenCloudIds.add(srv.serverName)
-      const cacheHit = cacheSources.find((s) => String(s?.id ?? '') === srv.serverName)
+      const cacheHit = cacheSources.find((s) => s.id === srv.serverName)
       const quarantined = quarantinedSet.has(srv.serverName) || srv.status === 'quarantined'
       const needsAuth = srv.enabled && !quarantined && (
         srv.status === 'waiting-authorization'
@@ -84,13 +78,13 @@ export function createConnectorIntakeView(React: ReactLike, ui: Pick<UiPrimitive
       })
     }
     for (const src of cacheSources) {
-      const id = String(src?.id ?? '').trim()
+      const id = src.id
       if (!id || seenCloudIds.has(id)) continue
       seenCloudIds.add(id)
       connectedCloudCards.push({
         id,
-        label: String(src?.providerLabel ?? id),
-        fetchedAt: String(src?.fetchedAt ?? ''),
+        label: src.label,
+        fetchedAt: src.fetchedAt,
         active: true,
         quarantined: quarantinedSet.has(id),
         adopted: false,

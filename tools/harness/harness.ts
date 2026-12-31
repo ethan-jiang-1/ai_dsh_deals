@@ -13,6 +13,7 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const pluginDir = join(repoRoot, 'packages', 'dsh-deals-butler')
 const defaultHome = join(repoRoot, 'runtime', 'harness-home')
 const defaultProfile = 'business-butler'
+const defaultRunPort = '3087'
 const demoDataDir = join(repoRoot, 'deals-workspace', '生意管家')
 const harnessOverlay = join(repoRoot, 'tools', 'harness', 'harness.patch.yml')
 const pluginPackageName = JSON.parse(readFileSync(join(pluginDir, 'package.json'), 'utf8')).name
@@ -31,8 +32,9 @@ setup  Create the dedicated harness profile (from the shipped web template)
        existing profile directory. An existing profile in a shared DSH home
        is modified only with explicit --reuse-existing; shipped DSH profiles
        (web, desktop, sdk, ...) are always refused.
-start  Start that dedicated harness. Uses an OS-assigned free port unless
-       --port is passed, so another DSH Web UI can keep its port. It prints
+start  Start that dedicated harness on port ${defaultRunPort} by default
+       (override with DEALS_RUN_PORT or --port; --port 0 lets the OS assign
+       a free port, so another DSH Web UI can keep its port). It prints
        the URL without opening a browser; pass --open to open the default
        browser. Applies tools/harness/harness.patch.yml to keep the landing view clear
        of automatic model-credential onboarding. For the default repository
@@ -44,7 +46,7 @@ start  Start that dedicated harness. Uses an OS-assigned free port unless
        passed. Custom --home runs stay keyless unless --inherit-default-model
        (or DEALS_INHERIT_DEFAULT_MODEL=1) is passed.
 
-Defaults: profile=${defaultProfile}, home=${defaultHome}
+Defaults: profile=${defaultProfile}, home=${defaultHome}, port=${defaultRunPort} (0 = OS-assigned)
 The default home is isolated under this repository; re-running setup there
 updates its own harness without --reuse-existing.`)
 }
@@ -253,6 +255,11 @@ if (command === 'setup') {
       startEnv.DEALS_DEMO = '1'
     }
   }
+  const requestedPort = values.port ?? (startEnv.DEALS_RUN_PORT?.trim() || defaultRunPort)
+  if (!/^\d{1,5}$/.test(requestedPort) || Number(requestedPort) > 65535) {
+    console.error(`Invalid port "${requestedPort}". Use --port <0-65535> or DEALS_RUN_PORT=<0-65535>; 0 lets the OS assign a free port.`)
+    process.exit(1)
+  }
   console.log(`Starting harness "${profile}" from ${home}`)
   console.log(`Home panel data: ${startEnv.DEALS_DATA_DIR}`)
   const args = ['--profile', profile, '--patch', harnessOverlay]
@@ -285,7 +292,7 @@ if (command === 'setup') {
       }
     }
   }
-  args.push('--port', values.port ?? '0')
+  args.push('--port', requestedPort)
   if (values.open !== true) args.push('--no-open')
   runDsh(args, { env: startEnv })
 } else {

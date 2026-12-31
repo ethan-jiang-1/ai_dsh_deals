@@ -1264,6 +1264,14 @@ export async function openE2eSession(options: {
   }
 
   const auditContrast = async (selectors: readonly string[]): Promise<ContrastAuditItem[]> => {
+    // A 120ms colour transition (e.g. the companion toggle when the rightbar opens) can
+    // otherwise be sampled mid-flight and report ~1.18 contrast on an AA control.
+    const transitionsSettled = await waitFor(async () => await evaluate<boolean>(
+      `(() => typeof document.getAnimations !== 'function' || document.getAnimations().every((a) => {
+        try { return (a.constructor && a.constructor.name === 'CSSTransition') ? a.playState !== 'running' : true } catch { return true }
+      }))()`,
+    ), { timeoutMs: 1200, intervalMs: 50, label: 'contrast transitions settled' }).then(() => true).catch(() => false)
+    if (!transitionsSettled) await waitForFrames(evaluate, 1)
     return await evaluate<ContrastAuditItem[]>(`(() => {
       const parseRgb = (c) => {
         const m = /rgba?\\((\\d+(?:\\.\\d+)?),\\s*(\\d+(?:\\.\\d+)?),\\s*(\\d+(?:\\.\\d+)?)(?:,\\s*([\\d.]+))?/.exec(c || '');

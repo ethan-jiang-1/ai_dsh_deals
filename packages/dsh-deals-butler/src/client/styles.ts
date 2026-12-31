@@ -1854,7 +1854,9 @@ ol.dbt-must-list > li { display: grid; grid-template-columns: 18px minmax(0, 1fr
 .dbt-sb-matter-glyph {
   display: inline-grid;
   place-items: center;
-  width: 15px;
+  min-width: 15px;
+  width: max-content;
+  padding: 0 2px;
   height: 15px;
   border-radius: 4px;
   font-size: 10px;
@@ -1863,6 +1865,8 @@ ol.dbt-must-list > li { display: grid; grid-template-columns: 18px minmax(0, 1fr
   color: var(--dsw-alias-label-secondary, #61666b);
 }
 .dbt-sb-matter-glyph[data-kind="quote"] { color: var(--dbt-danger-text); }
+/* Host sidebar session-row slot is a fixed 16px column; EN glyph labels need their own width. */
+span:has([data-testid="deals-row-glyph"]) { width: auto; min-width: 16px; }
 .dbt-sb-matter-glyph[data-kind="deal"] { color: var(--dbt-warn-text); }
 .dbt-sb-matter-glyph[data-kind="overview"] { color: var(--dbt-brand-text); }
 .dbt-sb-drift-chip {

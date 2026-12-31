@@ -13,6 +13,7 @@ import { createSessionStore } from '../../packages/dsh-deals-butler/src/client/s
 import { createUiPrimitives } from '../../packages/dsh-deals-butler/src/client/helpers.ts'
 import { getActiveModalStackIds, handleStackedDialogKeyDown } from '../../packages/dsh-deals-butler/src/client/dialog-focus-trap.ts'
 import { en, zh } from '../../packages/dsh-deals-butler/src/client/locales.ts'
+import { SHELL_CSS } from '../../packages/dsh-deals-butler/src/client/styles.ts'
 import type { ClientComponent, ClientSnapshotLike, UnknownRecord } from '../../packages/dsh-deals-butler/src/client/client-types.ts'
 
 const require = createRequire(import.meta.url)
@@ -448,4 +449,45 @@ test('UI/UX 1.0: Data Assistant interactive topology filter, 3-tab intake, Hub u
   } finally {
     for (const cleanup of effectCleanups) cleanup?.()
   }
+})
+
+test('source ledger: Knowledge Map hero external sync includes remoteCache source and the directory topo badge uses the 20-file ledger total', () => {
+  const env = loadClient({ lang: 'zh', initialPanelId: 'deals-ledger' })
+  const beforeHtml = env.renderPanel('deals-ledger')
+  assert.match(beforeHtml, /外部同步 0 处/)
+
+  env.fusionStore.setSnapshotData({
+    ...STANDALONE_SNAPSHOT,
+    remoteCache: {
+      configured: true,
+      sources: [{ id: 'crm-cache', providerLabel: 'CRM 缓存镜像', fetchedAt: '2026-12-16T08:00:00Z' }],
+    },
+  } as ClientSnapshotLike)
+
+  const afterHtml = env.renderPanel('deals-ledger')
+  assert.match(afterHtml, /外部同步 1 处/, 'remoteCache source must count toward the hero external-sync badge')
+  assert.match(afterHtml, /工作区已读 20 份/, 'local read total stays 20 after the ledger change')
+
+  const assistantHtml = env.renderPanel('deals-integrations')
+  const topo = assistantHtml.split('data-testid="topo-cat-directory"')[1] ?? ''
+  assert.match(topo.slice(0, 1200), /20\s*<\/span>/, 'directory topo badge must use the same 20-file ledger total (was 19 before the ledger)')
+})
+
+
+test('Data Assistant offline cache mode heading no longer says "active"/"在线" while offline is on', () => {
+  const env = loadClient({ lang: 'zh', initialPanelId: 'deals-integrations' })
+  const before = env.renderPanel('deals-integrations')
+  assert.match(before, /已接入的数据源头 \(1 处在线\)/)
+  env.connectorStore.setOfflineMode(true)
+  const after = env.renderPanel('deals-integrations')
+  assert.match(after, /已接入的数据源头 \(1 处 · 离线镜像\)/)
+  assert.doesNotMatch(after, /已接入的数据源头 \(1 处在线\)/)
+  env.connectorStore.setOfflineMode(false)
+})
+
+
+test('EN sidebar row glyph CSS can grow beyond the 16px host slot (guard against the 15px clip regression)', () => {
+  assert.match(SHELL_CSS, /\.dbt-sb-matter-glyph \{[^}]*min-width:\s*15px/, 'glyph must reserve at least the 15px single-CJK seat')
+  assert.match(SHELL_CSS, /\.dbt-sb-matter-glyph \{[^}]*width:\s*max-content/, 'glyph must size to its EN label (Quote/Ask)')
+  assert.match(SHELL_CSS, /span:has\(\[data-testid="deals-row-glyph"\]\)\s*\{[^}]*width:\s*auto/, 'the host 16px row slot must yield to the EN glyph width')
 })

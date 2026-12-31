@@ -438,6 +438,9 @@ export async function startIsolatedHarness(options: IsolatedHarnessOptions): Pro
       options.home,
       '--profile',
       options.profile,
+      // Isolated probes must not collide with the owner's fixed default port.
+      '--port',
+      '0',
       ...(options.inheritModelFlag === false ? ['--no-inherit-model'] : []),
     ]
   const proc = spawn(cmd, args, {

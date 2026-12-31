@@ -9,13 +9,13 @@
 ```sh
 pnpm install
 pnpm harness setup   # 本地 runtime/harness-home/：DSH_HOME + business-butler profile + 本插件
-pnpm start           # 自动选空闲端口并打印 URL，不自动打开浏览器；自动先 build
+pnpm start           # 默认端口 3087 并打印 URL，不自动打开浏览器；自动先 build
 ```
 
 - **零审批启动：** 用户说「启动/重启一下这个插件」时，第一动作直接 `pnpm harness setup`，然后后台 `pnpm start`。不要先用 `plugin_manager`（含只读 `list_plugins`）摸底；它每个 action 都要求 danger-full-access 审批，workspace-write 下会弹授权卡。`harness.ts` 把 pnpm store 固定在仓库 `.pnpm-store`，避免沙箱里退回另一 store 报 `ERR_PNPM_UNEXPECTED_STORE`。
 - 默认 `DSH_HOME` 是仓库内的 `runtime/harness-home/`，不读写全局 DSH profile。`pnpm start` 对该默认隔离 home 会按最小 allowlist **只读**继承 `~/.dsh`：优先使用 DSH 内置 DeepSeek provider（`deepseek-official` / `deepseek-account`，保留已选 DeepSeek 模型，默认 `deepseek-flash`；清理旧 `.inherited-providers`），无内置 DeepSeek 凭据时再回退到 `~/.dsh` 当前默认 provider（回退 `dsh-agy-link` 时启用会话级 `mcpConfigScope: 'acp'` 工具桥与 `forwardSystemPrompt`）；`--no-inherit-model` 或 `DEALS_INHERIT_DEFAULT_MODEL=0` 可关闭。任何显式自定义 `--home`（探针/CI）默认不读取 `~/.dsh`，仅显式 `--inherit-default-model` 或 `DEALS_INHERIT_DEFAULT_MODEL=1` 才继承。复用自己的 DSH home 须先获用户授权：`--home ~/.dsh` 加一个尚不存在的专用 profile 名；共享 home 中目标 profile 存在时拒绝，除非显式 `--reuse-existing`。shipped profile（`web`/`desktop`/`sdk` 等）始终被拒绝。边界见 [AGENTS.md 的操作权限矩阵](../../AGENTS.md#操作权限矩阵)。
 - bundle 的 `cordis.patch.yml` 默认中文（`locale.preference: zh`）；`start` 默认叠加 `tools/harness/harness.patch.yml`：`agent-preset-registry.config.default: 'deals'`、禁用 developer 终端/插件管理与 `ui-trajectory`、`permission.config.defaultPreset: 'read-only'`、`deals-butler.config.standaloneShell: true`。首屏即生意管家首页；默认 `pnpm start` 优先只读复用 `~/.dsh` 内置 DeepSeek 模型（无凭据时回退默认模型，无本机配置时在设置里登录或配置 API key，或用 `--no-inherit-model` 跳过）。
-- 启动只出 URL（`pnpm start` 不加 `--open`）：验证后把 URL 发给用户，**由用户自己选择**何时打开，**不要替用户弹出浏览器**（仅当次明确要求才 `--open`）。停止旧实例后再 `pnpm start`。`--port 0` 自动选空闲端口；需固定端口用 `--port <port>`。
+- 启动只出 URL（`pnpm start` 不加 `--open`）：验证后把 URL 发给用户，**由用户自己选择**何时打开，**不要替用户弹出浏览器**（仅当次明确要求才 `--open`）。停止旧实例后再 `pnpm start`。默认端口 `3087`，可用 `DEALS_RUN_PORT=<port>` 或 `--port <port>` 覆盖；`--port 0` 自动选空闲端口。3087 被占用时换端口。
 - 交 URL 前对实际实例跑 `pnpm probe:page --url '<完整 URL>'`（临时 headless Chrome，直开该 URL；可加 `--screenshot-dir <目录>` 保存 01-home/01-data-drawer 截图）。同一 URL 用 `pnpm probe:firefox-link --url '<完整 URL>'` 在真实 Firefox 里取证：从本地页 userActivation 点击链接必须到「生意管家」首屏。只跑隔离 probe 时，要说实际 URL 未验证。
 - **跨站入口（forbidden）：** DSH Host/Origin fence 拒绝 `Sec-Fetch-Site: cross-site`；Firefox 的 token 交换会被标成 cross-site 而返回 403 `forbidden`。`src/host/entry-bootstrap.ts` 在 `webserver/request`（prepend）只对「GET `/` + 恰好一个 `token` + 回环 Host + 跨站/同站标记（含跨 authority Origin）」返回同源 refresh 页并跳回带 `deals-butler-entry=same-origin` 的 URL；不放宽 fence，其它路由/无 token 仍 403。若仍 forbidden，用 `pnpm probe:firefox-link --url '<完整 URL>'` 复现并重跑 `pnpm harness setup`/`pnpm start`。
 - 未设 `DEALS_DATA_DIR` 时 `start` 默认指向本仓 `deals-workspace/生意管家/` 并设 `DEALS_DEMO=1`；真实数据设 `DEALS_DATA_DIR=/absolute/path/to/公司/生意管家`。`start` 是前台常驻服务，自动化应放后台；停止后 `runtime/` 的登录态/会话数据不自动清理。更新本仓代码后重跑 `setup`（remove 后 add）、重启 harness，并在新会话验证。

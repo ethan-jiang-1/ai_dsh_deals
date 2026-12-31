@@ -729,6 +729,26 @@ export const OFFICIAL_CONNECTOR_CATALOG: readonly OfficialConnectorItem[] = Obje
   },
 ])
 
+const OFFLINE_MODE_STORAGE_KEY = 'deals-butler.offline-cache-mode.v1'
+
+function readOfflineModePreference(): boolean {
+  try {
+    if (typeof localStorage === 'undefined') return false
+    return localStorage.getItem(OFFLINE_MODE_STORAGE_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function writeOfflineModePreference(offline: boolean): void {
+  try {
+    if (typeof localStorage === 'undefined') return
+    localStorage.setItem(OFFLINE_MODE_STORAGE_KEY, offline ? '1' : '0')
+  } catch {
+    /* private browsing / quota denied */
+  }
+}
+
 function initialState(): ConnectorOverlayState {
   return {
     activeView: 'none',
@@ -738,7 +758,7 @@ function initialState(): ConnectorOverlayState {
     deepLinkOrigin: null,
     configPerspective: 'ai',
     configTab: 'systems',
-    offlineMode: false,
+    offlineMode: readOfflineModePreference(),
     unitConfirmed: 'pending',
     official: OFFICIAL_CONNECTOR_CATALOG.map((item) => ({ ...item })),
     custom: [],
@@ -3157,6 +3177,7 @@ export function createConnectorOverlayStore(fusionStore: FusionStoreRef | null |
       }
     },
     setOfflineMode(offline: boolean) {
+      writeOfflineModePreference(offline)
       state = { ...state, offlineMode: offline }
       emit()
     },

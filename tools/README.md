@@ -16,7 +16,7 @@
 
 - `pnpm harness setup`、`pnpm start`、`pnpm harness:doctor`：默认使用仓库自有 `runtime/harness-home/` 与专用 profile `business-butler`，永远拒绝 shipped profile（`web`、`desktop`、`sdk` 等）；共享 home 中复用既有 profile 必须显式 `--reuse-existing`。
 - `setup`/`start` 的 `dsh` 子进程带 `pnpm_config_store_dir=<repo>/.pnpm-store`（来自 [pnpm-store.ts](harness/pnpm-store.ts)），防止 workspace-write 沙箱写 `~/Library/pnpm/store` 失败。
-- `start` 默认监听系统分配的空闲端口（`--port 0`），不自动打开浏览器，只打印带 token 的本机 URL；同时叠加 [harness.patch.yml](harness/harness.patch.yml)（关闭首次登录引导、禁用终端与开发者 trajectory、独立壳默认只读），对默认 `runtime/harness-home/` 优先按最小 allowlist 只读继承 `~/.dsh` 内置 DeepSeek（`deepseek-official` / `deepseek-account`，无凭据再回退默认模型，`--no-inherit-model` 可关），并默认把 `DEALS_DATA_DIR` 指向 `deals-workspace/生意管家/`（`DEALS_DEMO=1`）。
+- `start` 默认监听 `3087`（`DEALS_RUN_PORT` 或 `--port` 可改；`--port 0` 让系统分配空闲端口），不自动打开浏览器，只打印带 token 的本机 URL；同时叠加 [harness.patch.yml](harness/harness.patch.yml)（关闭首次登录引导、禁用终端与开发者 trajectory、独立壳默认只读），对默认 `runtime/harness-home/` 优先按最小 allowlist 只读继承 `~/.dsh` 内置 DeepSeek（`deepseek-official` / `deepseek-account`，无凭据再回退默认模型，`--no-inherit-model` 可关），并默认把 `DEALS_DATA_DIR` 指向 `deals-workspace/生意管家/`（`DEALS_DEMO=1`）。
 - `start` 是前台长驻服务；自动化请放后台或另一个终端运行。
 - [mock-mcp/server.ts](mock-mcp/server.ts)（`pnpm mcp:sim`）：零依赖标准 MCP `2025-03-26` Streamable-HTTP 模拟企业服务端（默认 `127.0.0.1:4310/mcp`，支持 `--schema cn-erp|en-saas`、6 写陷阱计数、`GET /health`、`GET /admin/stats`、`POST /admin/rug-pull`、`POST /admin/modes` 及 6 种对抗模式）；手工体验剧本与参数速查见 [MCP-SIMULATOR-PLAYBOOK.md](../docs/operations/MCP-SIMULATOR-PLAYBOOK.md)。
 - [export-overlay.ts](deals/export-overlay.ts)：管理员只读 CLI，生成 DSH `0.3.0-rc.4` Cordis overlay YAML（LLM + 可选只读 MCP `${credential:REF}` + 默认禁用未守卫内置 preset）与校验通过的 `readonly-guard-policy.json`；拒绝明文密钥与写动作动词，不改任何 DSH profile。

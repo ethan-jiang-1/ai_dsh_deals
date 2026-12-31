@@ -19,7 +19,7 @@
 | [dist-smoke.ts](../../probes/dsh/dist-smoke.ts) | `probe:dist` · DSH | clean-profile TGZ 安装 + 页面 | 真打包/安装/启动 | —（`check:full` 的 `probe:dist`） |
 | [firefox-link-access.ts](../../probes/browser/firefox-link-access.ts) | 手工 · Browser | Firefox Fetch Metadata 403 入口 | Chrome 不能替代 Firefox 的 Fetch Metadata 行为；手工证据 | —（手工） |
 | [cdp-driver.ts](../../probes/shared/cdp-driver.ts) | shared · CDP 驱动 | 统一 `CdpCommandQueue`、`createCdpPage`（含 `/json/new`/WS 超时、`JSON.parse` 防护、`forbiddenScratchDirs`）、`startIsolatedHarness`、`runHarnessSetup`、`cloneReusableProfile` 与 WCAG 对比度算子（零 `any`） | 消除 6+1 套手写重复 CDP / WebSocket / Harness 启动器（含 `probes/e2e/session.ts` `openE2eSession`） | 共享库 |
-| [e2e/](../../probes/e2e/) (`charters` / `fixtures` / `oracles` / `recorder` / `replay-identity` / `runner` / `seeder` / `session`) | opt-in · Story Charters | 16 条 V8/V7.2/EN/Session/XLSX/Scale/对抗场景、原生 DSH `locale.preference` 切换、LLM-free `seeder.ts`、Inspector/slot-inspector、脱敏 `trace.jsonl`/`receipt.json`/`failure-dump.json` 与 `--replay` | 探索/复现工作台，暂不进 `check:runtime` | ~6–13s/场景 |
+| [e2e/](../../probes/e2e/) (`charters` / `fixtures` / `oracles` / `recorder` / `replay-identity` / `runner` / `seeder` / `session` / `snapshot-read`) | opt-in · Story Charters | 16 条 V8/V7.2/EN/Session/XLSX/Scale/对抗场景、原生 DSH `locale.preference` 切换、LLM-free `seeder.ts`、Inspector/slot-inspector、脱敏 `trace.jsonl`/`receipt.json`/`failure-dump.json` 与 `--replay` | 探索/复现工作台，暂不进 `check:runtime` | ~6–13s/场景 |
 
 ## 断言级 Top 候选（下一次下沉优先）
 

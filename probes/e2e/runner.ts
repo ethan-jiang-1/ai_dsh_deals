@@ -16,7 +16,7 @@ import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { waitFor, waitForFrames } from '../shared/wait-for.ts'
 import { BOSS_BANNED_JARGON, V8_L0_BANNED_JARGON } from '../../packages/dsh-deals-butler/src/client/connector-model.ts'
-import { formatCompactMoney, formatMoney } from '../../packages/dsh-deals-butler/src/client/helpers.ts'
+import { formatCompactMoney, formatMoney, friendlyFileTitle } from '../../packages/dsh-deals-butler/src/client/helpers.ts'
 import { REPO_ROOT } from '../shared/runtime-fixture.ts'
 import { getCharterById, STORY_CHARTERS, validateCharterRunnerCoverage, validateStoryCharters, type StoryCharter } from './charters.ts'
 import { evaluateWonNoContractOracle, freezeFixtureToBundle, materializeFixture, restoreFixtureFromBundle, type FixtureId } from './fixtures.ts'
@@ -29,6 +29,7 @@ import {
   residualCjkTokens,
 } from './oracles.ts'
 import { E2eRecorder, finalizeValidatedE2eRun, type RunManifest } from './recorder.ts'
+import { readSnapshotSources, snapshotJargonLeaks } from './snapshot-read.ts'
 import {
   assertReplayFixtureMatch,
   resolveReplayIdentity,
@@ -424,6 +425,47 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
         oracle: {
           ok: hit.ok && singleLayer && !afterEsc1.originalOpen && afterEsc1.drawerOpen && afterEsc1.triggerFocused && !drawerOpenAfterEsc2,
           summary: `hitTest=${hit.ok}(z=${hit.targetZ}), singleLayer=${singleLayer}, afterEsc1=(original:${afterEsc1.originalOpen},drawer:${afterEsc1.drawerOpen},focus:${afterEsc1.activeId}), afterEsc2=(drawer:${drawerOpenAfterEsc2},focus:${activeIdAfterClose})`,
+        },
+      }
+    })
+    await session.step('first-escape-closes-drawer', 'Fresh load → open drawer → a single Escape closes the drawer (focus tooltip must not eat it)', async () => {
+      await session.navigate(session.url)
+      await session.waitForReady()
+      await session.waitForSelector('[data-testid="v8-deal-card-OPP-1101"]')
+      await session.click('[data-testid="v8-deal-card-OPP-1101"]')
+      await session.waitForSelector('[data-testid="v8-deal-drawer"]')
+      await session.pressKey('Escape')
+      const closed = await waitFor(() => session.evaluate<boolean>('!document.querySelector(\'[data-testid="v8-deal-drawer"]\')'), { timeoutMs: 2500, intervalMs: 50, label: 'drawer closed by the first Escape' }).then(() => true).catch(() => false)
+      return {
+        oracle: {
+          ok: closed,
+          summary: `drawerOpenAfterFirstEscape=${!closed}`,
+        },
+      }
+    })
+    await session.step('offline-cache-pref-persists-reload', 'Data Assistant offline cache mode survives reload and the hub heading flips to offline copy', async () => {
+      await session.navigate(session.url)
+      await session.waitForReady()
+      await session.waitForSelector('[data-testid="v8-deal-board"]')
+      await session.click('button[aria-label="数据助手"], button[aria-label="Data Assistant"]')
+      await session.waitForSelector('[data-testid="deals-config-bay"]')
+      const toggled = await session.evaluate<boolean>(`(() => { const el = document.querySelector('[data-testid="intake-offline-toggle"]'); if (!el) return false; if (!el.checked) el.click(); return true })()`)
+      await waitFor(() => session.evaluate<boolean>('Boolean(document.querySelector(\'[data-testid="intake-offline-toggle"]\')?.checked)'), { timeoutMs: 2000, intervalMs: 50, label: 'offline toggle checked' })
+      const headingOffline = await session.evaluate<string>('document.querySelector(\'[data-testid="assistant-active-hub"]\')?.innerText ?? ""')
+      await session.reload()
+      for (let i = 0; i < 40; i += 1) {
+        if (await session.evaluate<boolean>('Boolean(document.querySelector(\'[data-testid="deals-config-bay"]\') || document.querySelector(\'[data-testid="v8-deal-board"]\'))')) break
+        await waitForFrames(session.evaluate, 2)
+      }
+      if (!(await session.evaluate<boolean>('Boolean(document.querySelector(\'[data-testid="deals-config-bay"]\'))'))) {
+        await session.click('button[aria-label="数据助手"], button[aria-label="Data Assistant"]')
+        await session.waitForSelector('[data-testid="deals-config-bay"]')
+      }
+      const stillChecked = await session.evaluate<boolean>('Boolean(document.querySelector(\'[data-testid="intake-offline-toggle"]\')?.checked)')
+      return {
+        oracle: {
+          ok: toggled && headingOffline.includes('离线镜像') && stillChecked,
+          summary: `toggled=${toggled}, headingOffline=${headingOffline.includes('离线镜像')}, stillCheckedAfterReload=${stillChecked}`,
         },
       }
     })
@@ -998,20 +1040,27 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
         const lineageHeading = document.querySelector('[data-testid="hub-sources-lineage"] .dbt-hub-section-title')?.innerText ?? '';
         return [header, lineageHeading].filter(Boolean).join('\\n');
       })()`)
+      await session.evaluate(`(() => { const d = document.querySelector('[data-testid="hub-sources-lineage"]'); if (d && !d.open) d.open = true; })()`)
+      await waitForFrames(session.evaluate, 2)
       const lineageText = await session.evaluate<string>('document.querySelector(\'[data-testid="lineage-card-view"]\')?.innerText ?? ""')
       const snapForLineage = await session.fetchSnapshot<{
-        readonly overview?: { readonly sources?: readonly { readonly file?: string; readonly sheet?: string }[]; readonly unknowns?: readonly { readonly item?: string; readonly reason?: string; readonly needed?: string }[] }
-        readonly health?: { readonly sources?: readonly { readonly file?: string; readonly sheet?: string }[]; readonly unknowns?: readonly { readonly item?: string; readonly reason?: string; readonly needed?: string }[] }
-        readonly quotes?: { readonly sources?: readonly { readonly file?: string; readonly sheet?: string }[]; readonly unknowns?: readonly { readonly item?: string; readonly reason?: string; readonly needed?: string }[] }
+        readonly overview?: { readonly sources?: unknown; readonly unknowns?: readonly { readonly item?: string; readonly reason?: string; readonly needed?: string }[] }
+        readonly health?: { readonly sources?: unknown; readonly unknowns?: readonly { readonly item?: string; readonly reason?: string; readonly needed?: string }[] }
+        readonly quotes?: { readonly sources?: unknown; readonly unknowns?: readonly { readonly item?: string; readonly reason?: string; readonly needed?: string }[] }
         readonly dealBoard?: { readonly unknowns?: readonly { readonly item?: string; readonly reason?: string; readonly needed?: string }[] }
         readonly rulesSource?: { readonly file?: string }
       }>()
       const rawSnap = snapForLineage.payload
-      const lineageDataValues = [
-        ...(rawSnap?.overview?.sources ?? []),
-        ...(rawSnap?.health?.sources ?? []),
-        ...(rawSnap?.quotes?.sources ?? []),
-      ].flatMap((s) => [s.file, s.sheet])
+      const lineageSourceRows = [
+        ...readSnapshotSources(rawSnap?.overview).read,
+        ...readSnapshotSources(rawSnap?.health).read,
+        ...readSnapshotSources(rawSnap?.quotes).read,
+      ]
+      const lineageDataValues = lineageSourceRows.flatMap((s) => [
+        s.file,
+        s.sheet,
+        ...(s.kind === 'document' && typeof s.file === 'string' ? [friendlyFileTitle(s.file, s.kind, true)] : []),
+      ])
         .concat(
           rawSnap?.rulesSource?.file ?? '',
           ...(rawSnap?.overview?.unknowns ?? []).flatMap((u) => [u.item, u.reason, u.needed]),
@@ -1022,6 +1071,10 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       const intakeCjkAll = intakeText.match(/[\u4e00-\u9fff]+/g) ?? []
       const hubChromeCjkAll = hubChromeText.match(/[\u4e00-\u9fff]+/g) ?? []
       const lineageResidualCjk = residualCjkTokens(lineageText, lineageDataValues)
+      const enGlyphs = await session.evaluate<Array<{ readonly text: string; readonly clientWidth: number; readonly scrollWidth: number }>>(
+        `[...document.querySelectorAll('[data-testid="deals-row-glyph"]')].map((el) => ({ text: el.textContent ?? '', clientWidth: el.clientWidth, scrollWidth: el.scrollWidth }))`,
+      )
+      const enGlyphsFit = enGlyphs.length === 0 || enGlyphs.every((g) => g.scrollWidth <= g.clientWidth)
       await openConfigHubFromSidebar(session, 'rules')
       await session.waitForSelector('[data-testid="archetype-hub-view"]')
       const studioText = await session.evaluate<string>('document.querySelector(\'[data-testid="archetype-hub-view"]\')?.innerText ?? ""')
@@ -1036,8 +1089,8 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       const bayCjk = bayCjkAll.slice(0, 6)
       return {
         oracle: {
-          ok: hubChromeText.length > 10 && intakeText.length > 20 && lineageText.length > 20 && studioText.length > 50 && bayText.length > 50 && hubChromeCjkAll.length === 0 && intakeCjkAll.length === 0 && lineageResidualCjk.length === 0 && studioCjkAll.length === 0 && bayCjkAll.length === 0,
-          summary: `chromeLen=${hubChromeText.length}, intakeCjkCount=${intakeCjkAll.length}, chromeCjkCount=${hubChromeCjkAll.length}, lineageResidualCjkCount=${lineageResidualCjk.length}, lineageResidualSample=[${lineageResidualCjk.slice(0, 6).join('|')}], studioLen=${studioText.length}, bayLen=${bayText.length}, studioCjkCount=${studioCjkAll.length}, bayCjkCount=${bayCjkAll.length}, studioCjkSample=[${studioCjk.join('|')}], bayCjkSample=[${bayCjk.join('|')}]`,
+          ok: hubChromeText.length > 10 && intakeText.length > 20 && lineageText.length > 20 && studioText.length > 50 && bayText.length > 50 && hubChromeCjkAll.length === 0 && intakeCjkAll.length === 0 && lineageResidualCjk.length === 0 && studioCjkAll.length === 0 && bayCjkAll.length === 0 && enGlyphsFit,
+          summary: `chromeLen=${hubChromeText.length}, intakeCjkCount=${intakeCjkAll.length}, chromeCjkCount=${hubChromeCjkAll.length}, lineageResidualCjkCount=${lineageResidualCjk.length}, lineageResidualSample=[${lineageResidualCjk.slice(0, 6).join('|')}], studioLen=${studioText.length}, bayLen=${bayText.length}, studioCjkCount=${studioCjkAll.length}, bayCjkCount=${bayCjkAll.length}, studioCjkSample=[${studioCjk.join('|')}], bayCjkSample=[${bayCjk.join('|')}], enGlyphs=${enGlyphs.map((g) => `${g.text}:${g.scrollWidth}/${g.clientWidth}`).join(',')}`,
         },
       }
     })
@@ -1417,8 +1470,8 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       await openConfigHubFromSidebar(session, 'sources')
       await waitForFrames(session.evaluate, 3)
       const srcText = await session.evaluate<string>('document.querySelector(\'[data-testid="deals-config-hub"]\')?.innerText ?? ""')
-      const leakedJargon = BOSS_BANNED_JARGON.filter((w) => srcText.includes(w))
       const snap = await session.fetchSnapshot<SnapshotPayload>()
+      const leakedJargon = [...snapshotJargonLeaks(srcText, snap.payload, BOSS_BANNED_JARGON)]
       const dealBoardUnknownCount = snap.payload?.dealBoard?.unknowns?.length ?? 0
       await session.evaluate(`(() => { const d = document.querySelector('[data-testid="hub-sources-lineage"]'); if (d && !d.open) d.open = true; })()`)
       await waitForFrames(session.evaluate, 2)
@@ -1426,6 +1479,7 @@ async function runScenarioBody(ctx: ScenarioContext): Promise<void> {
       const lineageShowsDealBoardUnknown = dealBoardUnknownCount > 0 && (expandedSrcText.includes('商机行解析异常') || expandedSrcText.includes('expectedClose') || expandedSrcText.includes('预计签约日'))
       await openConfigHubFromSidebar(session, 'advanced')
       await session.waitForSelector('[data-testid="deals-config-bay"]')
+      await session.click('[data-testid="intake-tab-mcp-system"]')
       await session.fillInput('[data-testid="wizard-server-name"]', 'demo_crm')
       await session.fillInput('[data-testid="wizard-endpoint-url"]', 'https://example.com/mcp')
       await session.fillInput('[data-testid="wizard-cred-ref"]', 'sk-live-secret-1234567890abcdef')

@@ -100,6 +100,7 @@ export function handleEscapeDismissibleKeyDown(
   },
 ): 'escape' | 'ignored' {
   if (event.key !== 'Escape') return 'ignored'
+  if (hasAnyStackedDialogOpen()) return 'ignored'
   const top = escapeDismissibles.length > 0 ? escapeDismissibles[escapeDismissibles.length - 1] : null
   if (!top || top.id !== id) return 'ignored'
   event.preventDefault?.()
@@ -175,20 +176,31 @@ function listFocusable(container: DialogContainerLike | null): DialogFocusableLi
 }
 
 export function focusInitialInsideDialog(entry: StackedDialogEntry): void {
-  const explicit = entry.getInitialFocus?.()
-  if (explicit && typeof explicit.focus === 'function') {
-    runProgrammaticDialogFocus(() => explicit.focus?.())
-    return
+  try {
+    const explicit = entry.getInitialFocus?.()
+    if (explicit && typeof explicit.focus === 'function') {
+      runProgrammaticDialogFocus(() => explicit.focus?.())
+      return
+    }
+    const container = entry.getContainer()
+    const focusables = listFocusable(container)
+    if (focusables.length > 0 && typeof focusables[0].focus === 'function') {
+      runProgrammaticDialogFocus(() => focusables[0].focus?.())
+      return
+    }
+    if (container && typeof container.focus === 'function') {
+      runProgrammaticDialogFocus(() => container.focus?.())
+    }
+  } finally {
+    // A dialog's initial focus must not leave a focus tooltip armed to eat the first Escape.
+    dismissEscapeDismissibles()
   }
-  const container = entry.getContainer()
-  const focusables = listFocusable(container)
-  if (focusables.length > 0 && typeof focusables[0].focus === 'function') {
-    runProgrammaticDialogFocus(() => focusables[0].focus?.())
-    return
-  }
-  if (container && typeof container.focus === 'function') {
-    runProgrammaticDialogFocus(() => container.focus?.())
-  }
+}
+
+/** Close every open tooltip-style dismissible without touching the dialog stack. */
+function dismissEscapeDismissibles(): void {
+  for (const item of [...escapeDismissibles]) item.onEscape()
+  escapeDismissibles.length = 0
 }
 
 export function handleStackedDialogKeyDown(
@@ -206,13 +218,6 @@ export function handleStackedDialogKeyDown(
   if (!entry) return 'ignored'
   const top = getTopEntry()
   if (!top || top.id !== id) {
-    return 'blocked-by-upper'
-  }
-  if (event.key === 'Escape' && escapeDismissibles.length > 0) {
-    event.preventDefault?.()
-    event.stopPropagation?.()
-    event.stopImmediatePropagation?.()
-    escapeDismissibles[escapeDismissibles.length - 1].onEscape()
     return 'blocked-by-upper'
   }
   if (event.key === 'Escape') {

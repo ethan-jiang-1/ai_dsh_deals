@@ -38,7 +38,8 @@ import {
 } from './handoff-prompts.ts'
 import { formatCollectionRatio, formatCompactMoney, formatMoney, formatPct, friendlyFileTitle, safeIntOrNull } from './helpers.ts'
 import { formatRiskLabelById, formatStructuredMessage } from './locales.ts'
-import { collectSnapshotSources, resolveDisplayRulesSource, type SnapshotSourceEntry } from './snapshot-summary.ts'
+import { collectSnapshotSources, type SnapshotSourceEntry } from './snapshot-summary.ts'
+import { deriveSourceLedger } from './source-ledger.ts'
 import {
   SESSION_DESK_VIEW_ID,
   createSessionDeskView,
@@ -1686,9 +1687,7 @@ export function createCockpitDock(
       if (props?.wide === false) return null
       const snapshot = fusion.snapshot
       if (!snapshot?.ok) return null
-      const collected = collectSnapshotSources(snapshot)
-      const rulesSource = resolveDisplayRulesSource(snapshot)
-      const count = collected.tables.length + collected.docs.length + collected.snapshots.length + (rulesSource ? 1 : 0)
+      const count = deriveSourceLedger(snapshot, null).local.total
       if (count <= 0) return null
       return h('span', { className: 'dbt-panellist-count dbt-tabular', 'data-testid': 'deals-ledger-count' },
         String(count),

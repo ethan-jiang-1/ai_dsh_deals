@@ -13,7 +13,9 @@ import { createDealBoardViews } from '../../packages/dsh-deals-butler/src/client
 import * as interactionPrimitives from '../../packages/dsh-deals-butler/src/client/interaction-primitives.ts'
 import {
   focusInitialInsideDialog,
+  handleEscapeDismissibleKeyDown,
   handleStackedDialogKeyDown,
+  registerEscapeDismissible,
   registerStackedDialog,
   resetStackedDialogRegistry,
 } from '../../packages/dsh-deals-butler/src/client/dialog-focus-trap.ts'
@@ -185,14 +187,13 @@ test('FIX-03/08/09: PortalTooltip handles Escape stopPropagation, child aria-des
       stopPropagation: () => { firstStopped = true },
       stopImmediatePropagation: () => { firstStoppedImmediate = true },
     })
-    assert.equal(firstResult, 'blocked-by-upper', 'drawer Escape must yield to open tooltip dismissible')
-    assert.equal(firstPrevented && firstStopped && firstStoppedImmediate, true, 'first Escape must be fully consumed by tooltip')
-    assert.equal(state, false, 'first Escape must dismiss open tooltip')
-    assert.equal(drawerClosed, false, 'first Escape must leave enclosing drawer open')
+    assert.equal(firstResult, 'escape', 'dialog Escape takes precedence over a passive tooltip (a focus hint must not eat the first Escape)')
+    assert.equal(firstPrevented && firstStopped && firstStoppedImmediate, true, 'dialog Escape is fully consumed')
+    assert.equal(state, true, 'tooltip state stays until its anchor unmounts/closes; the Escape belongs to the dialog')
+    assert.equal(drawerClosed, true, 'first Escape must invoke drawer onEscape')
+    ;(opened.props.onBlur as () => void)()
+    assert.equal(state, false, 'blur closes the lingering tooltip after the drawer takes the Escape')
     while (cleanups.length > 0) cleanups.pop()?.()
-    const secondResult = handleStackedDialogKeyDown('test-drawer', { key: 'Escape' })
-    assert.equal(secondResult, 'escape', 'second Escape must close drawer after tooltip closes')
-    assert.equal(drawerClosed, true, 'second Escape must invoke drawer onEscape')
     drawerHandle.unregister()
     // Programmatic dialog initial focus must NOT auto-open tooltip or intercept the first Escape.
     let autoDrawerClosed = false
@@ -226,4 +227,40 @@ test('FIX-03/08/09: PortalTooltip handles Escape stopPropagation, child aria-des
     Object.defineProperty(globalThis, 'document', { value: prevDoc, configurable: true })
     Object.defineProperty(globalThis, 'window', { value: prevWin, configurable: true })
   }
+})
+
+test('dialog initial focus dismisses a leftover focus tooltip so the first Escape closes the dialog', () => {
+  let dialogClosed = false
+  let tooltipClosed = false
+  const dialog = registerStackedDialog({
+    id: 'focus-dismiss-dialog',
+    getContainer: () => null,
+    getInitialFocus: () => ({ focus: () => {} }),
+    onEscape: () => { dialogClosed = true },
+  })
+  const tip = registerEscapeDismissible('focus-dismiss-tip', () => { tooltipClosed = true })
+  focusInitialInsideDialog({
+    id: 'focus-dismiss-dialog',
+    getContainer: () => null,
+    getInitialFocus: () => ({ focus: () => {} }),
+    onEscape: () => { dialogClosed = true },
+  })
+  assert.equal(tooltipClosed, true, 'dialog initial focus must dismiss an already-open tooltip')
+  assert.equal(handleStackedDialogKeyDown('focus-dismiss-dialog', { key: 'Escape' }), 'escape', 'first Escape must reach the dialog after initial focus')
+  assert.equal(dialogClosed, true)
+  tip.unregister()
+  dialog.unregister()
+})
+
+
+test('tooltip Escape listener yields whenever a dialog is on the modal stack (listener-order independent)', () => {
+  let dismissed = false
+  const tip = registerEscapeDismissible('stack-guard-tip', () => { dismissed = true })
+  const dialog = registerStackedDialog({ id: 'stack-guard-dialog', getContainer: () => null, onEscape: () => {} })
+  assert.equal(handleEscapeDismissibleKeyDown('stack-guard-tip', { key: 'Escape' }), 'ignored')
+  assert.equal(dismissed, false, 'a tooltip listener must not consume Escape while a dialog is open')
+  dialog.unregister()
+  assert.equal(handleEscapeDismissibleKeyDown('stack-guard-tip', { key: 'Escape' }), 'escape')
+  assert.equal(dismissed, true)
+  tip.unregister()
 })
