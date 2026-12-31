@@ -41,7 +41,7 @@ opened: YYYY-MM-DD
 
 | 研究题 | 状态 | 开题 | 消费者 / 去向 |
 |---|---|---|---|
-| — | — | — | 当前无活跃研究题 |
+| [ui-1-0-reality-e2e-audit](ui-1-0-reality-e2e-audit/README.md) | 调研中 | 2026-12-31 | 用户直派全界面端到端走查（只报不修） |
 
 归档题名见 [_archived/research/README.md](../_archived/research/README.md)。
 
